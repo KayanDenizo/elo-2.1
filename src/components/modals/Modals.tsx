@@ -1,0 +1,611 @@
+import { Copy, Hash, ImageSquare, SpeakerHigh, Trash } from '@phosphor-icons/react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { useShallow } from 'zustand/react/shallow';
+import { ACCENTS, LIMITS, type ID, type Invite, type InvitePreview } from '../../../shared/protocol.ts';
+import {
+  createChannel,
+  createInvite,
+  createServer,
+  deleteChannel,
+  deleteServer,
+  joinInvite,
+  kickMember,
+  previewInvite,
+  setMemberRole,
+  updateChannel,
+  updateServer,
+} from '../../lib/actions.ts';
+import { PRESENCE_LABEL, plural } from '../../lib/format.ts';
+import { imageToAvatar, pickImage } from '../../lib/image.ts';
+import { openModal, toast, useStore, type Modal as ModalState } from '../../lib/store.ts';
+import { GoLiveModal } from '../voice/GoLiveModal.tsx';
+import { Avatar, Button, Field, Modal, Segmented, ServerIcon } from '../ui/index.tsx';
+
+export function Modals() {
+  const modal = useStore((s) => s.modal);
+  if (!modal) return null;
+  const close = () => openModal(null);
+  switch (modal.kind) {
+    case 'create-server':
+      return <CreateServer onClose={close} />;
+    case 'join-server':
+      return <JoinServer onClose={close} initial={modal.code} />;
+    case 'invite':
+      return <InviteModal onClose={close} serverId={modal.serverId} />;
+    case 'create-channel':
+      return <ChannelModal onClose={close} serverId={modal.serverId} type={modal.type} />;
+    case 'edit-channel':
+      return <ChannelModal onClose={close} channelId={modal.channelId} />;
+    case 'server-settings':
+      return <ServerSettings onClose={close} serverId={modal.serverId} initialTab={modal.tab} />;
+    case 'go-live':
+      return <GoLiveModal />;
+    case 'profile':
+      return <ProfileModal onClose={close} userId={modal.userId} />;
+    case 'confirm':
+      return <Confirm onClose={close} modal={modal} />;
+  }
+}
+
+// ----------------------------------------------------- criar servidor ----
+const TEMPLATES = [
+  { value: 'blank', label: 'Do zero', detail: '#geral e uma sala de voz' },
+  { value: 'games', label: 'Jogatina', detail: '#geral, #clipes, Partida, Partida 2, AFK' },
+  { value: 'study', label: 'Estudos', detail: '#geral, #materiais, Foco, Pausa' },
+] as const;
+
+function CreateServer({ onClose }: { onClose: () => void }) {
+  const me = useStore((s) => s.me);
+  const [name, setName] = useState(me ? `Servidor de ${me.displayName.split(' ')[0]}` : '');
+  const [icon, setIcon] = useState<string | null>(null);
+  const [template, setTemplate] = useState<'blank' | 'games' | 'study'>('games');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await createServer({ name: name.trim(), icon, template });
+      onClose();
+    } catch (err: any) {
+      setError(err.message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      title="Criar servidor"
+      eyebrow="novo lugar"
+      onClose={onClose}
+      width={500}
+      footer={
+        <>
+          <Button variant="quiet" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button variant="primary" onClick={submit} loading={busy} disabled={!name.trim()}>
+            Criar
+          </Button>
+        </>
+      }
+    >
+      <form onSubmit={submit} className="form-stack">
+        <div className="icon-picker-row">
+          <IconPicker value={icon} onChange={setIcon} fallback={{ name: name || '?', accent: ACCENTS[0] }} />
+          <div className="grow">
+            <Field label="Nome" htmlFor="srv-name" error={error}>
+              <input id="srv-name" className="input" value={name} maxLength={LIMITS.serverNameMax} onChange={(e) => setName(e.target.value)} />
+            </Field>
+          </div>
+        </div>
+        <div className="field">
+          <span className="label field-label">Começar com</span>
+          <div className="template-list" role="radiogroup">
+            {TEMPLATES.map((t) => (
+              <button
+                key={t.value}
+                type="button"
+                role="radio"
+                aria-checked={template === t.value}
+                className={`template${template === t.value ? ' is-on' : ''}`}
+                onClick={() => setTemplate(t.value)}
+              >
+                <strong>{t.label}</strong>
+                <small>{t.detail}</small>
+              </button>
+            ))}
+          </div>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function IconPicker({
+  value,
+  onChange,
+  fallback,
+}: {
+  value: string | null;
+  onChange: (v: string | null) => void;
+  fallback: { name: string; accent: string };
+}) {
+  const pick = async () => {
+    const file = await pickImage();
+    if (!file) return;
+    try {
+      onChange(await imageToAvatar(file, 192));
+    } catch (err: any) {
+      toast(err.message, 'error');
+    }
+  };
+  return (
+    <div className="icon-picker">
+      <button type="button" className="icon-picker-btn" onClick={pick} aria-label="Escolher ícone">
+        <ServerIcon server={{ ...fallback, icon: value }} size={72} />
+        <span className="icon-picker-overlay">
+          <ImageSquare size={20} weight="bold" />
+        </span>
+      </button>
+      {value && (
+        <button type="button" className="link-btn icon-picker-clear" onClick={() => onChange(null)}>
+          remover
+        </button>
+      )}
+    </div>
+  );
+}
+
+// ----------------------------------------------------- entrar por convite
+function JoinServer({ onClose, initial }: { onClose: () => void; initial?: string }) {
+  const [code, setCode] = useState(initial ?? '');
+  const [preview, setPreview] = useState<InvitePreview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const clean = code
+    .toUpperCase()
+    .replace(/^.*\//, '')
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 8);
+
+  useEffect(() => {
+    setPreview(null);
+    setError(null);
+    if (clean.length !== 8) return;
+    let alive = true;
+    previewInvite(clean)
+      .then((p) => alive && setPreview(p))
+      .catch((err) => alive && setError(err.message));
+    return () => {
+      alive = false;
+    };
+  }, [clean]);
+
+  const join = async () => {
+    setBusy(true);
+    try {
+      await joinInvite(clean);
+      toast(preview ? `Você entrou em ${preview.server.name}.` : 'Pronto, você entrou.', 'ok');
+      onClose();
+    } catch (err: any) {
+      setError(err.message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      title="Entrar com convite"
+      eyebrow="código de 8 letras"
+      onClose={onClose}
+      width={460}
+      footer={
+        <>
+          <Button variant="quiet" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button variant="primary" onClick={join} loading={busy} disabled={!preview || preview.alreadyMember}>
+            {preview?.alreadyMember ? 'Você já está nele' : 'Entrar'}
+          </Button>
+        </>
+      }
+    >
+      <input
+        className="input code-input mono"
+        value={code}
+        onChange={(e) => setCode(e.target.value)}
+        onKeyDown={(e) => e.key === 'Enter' && preview && !preview.alreadyMember && join()}
+        placeholder="K7Q2X9MB"
+        spellCheck={false}
+        aria-label="Código do convite"
+        autoFocus
+      />
+      {error && <p className="field-error">{error}</p>}
+      {preview && (
+        <div className="invite-preview">
+          <ServerIcon server={preview.server} size={52} />
+          <div>
+            <strong>{preview.server.name}</strong>
+            <small>{plural(preview.server.memberCount, 'membro', 'membros')}</small>
+          </div>
+        </div>
+      )}
+      {!preview && !error && <p className="field-hint">Cole o código ou o convite inteiro que te mandaram.</p>}
+    </Modal>
+  );
+}
+
+// ------------------------------------------------------------ convite ----
+function InviteModal({ onClose, serverId }: { onClose: () => void; serverId: ID }) {
+  const server = useStore((s) => s.servers[serverId]);
+  const [expiry, setExpiry] = useState<'24' | '168' | 'never'>('168');
+  const [invite, setInvite] = useState<Invite | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    setInvite(null);
+    createInvite(serverId, null, expiry === 'never' ? null : Number(expiry))
+      .then((i) => alive && setInvite(i))
+      .catch((err) => toast(err.message, 'error'));
+    return () => {
+      alive = false;
+    };
+  }, [serverId, expiry]);
+
+  const pretty = invite ? `${invite.code.slice(0, 4)}-${invite.code.slice(4)}` : '····-····';
+  const message = invite ? `Entra no "${server?.name}" no Elo — código do convite: ${invite.code}` : '';
+
+  const copy = async () => {
+    if (!invite) return;
+    await navigator.clipboard.writeText(message).catch(() => {});
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1600);
+  };
+
+  return (
+    <Modal title={`Chamar a galera para ${server?.name ?? ''}`} eyebrow="convite" onClose={onClose} width={480}>
+      <div className="invite-code">
+        <span className="mono">{pretty}</span>
+        <Button variant="primary" onClick={copy} icon={<Copy size={16} weight="bold" />} disabled={!invite}>
+          {copied ? 'Copiado' : 'Copiar'}
+        </Button>
+      </div>
+      <p className="field-hint">
+        Manda por WhatsApp, SMS, grito no corredor. A pessoa abre o Elo, clica em <b>Entrar com convite</b> e cola.
+      </p>
+      <div className="field">
+        <span className="label field-label">Vale por</span>
+        <Segmented
+          label="Validade"
+          value={expiry}
+          onChange={setExpiry}
+          options={[
+            { value: '24', label: '1 dia' },
+            { value: '168', label: '7 dias' },
+            { value: 'never', label: 'Sem prazo' },
+          ]}
+        />
+      </div>
+    </Modal>
+  );
+}
+
+// -------------------------------------------------------------- canal ----
+function ChannelModal({ onClose, serverId, type, channelId }: { onClose: () => void; serverId?: ID; type?: 'text' | 'voice'; channelId?: ID }) {
+  const existing = useStore((s) => (channelId ? s.channels[channelId] : null));
+  const [kind, setKind] = useState<'text' | 'voice'>(existing?.type ?? type ?? 'text');
+  const [name, setName] = useState(existing?.name ?? '');
+  const [topic, setTopic] = useState(existing?.topic ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const preview = kind === 'text' ? name.toLowerCase().trim().replace(/\s+/g, '-') : name;
+
+  const submit = async (e?: FormEvent) => {
+    e?.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      if (existing) await updateChannel(existing.id, { name, topic });
+      else await createChannel(serverId!, name, kind, topic);
+      onClose();
+    } catch (err: any) {
+      setError(err.message);
+      setBusy(false);
+    }
+  };
+
+  const remove = () =>
+    openModal({
+      kind: 'confirm',
+      title: `Apagar ${existing!.type === 'text' ? '#' : ''}${existing!.name}?`,
+      body: existing!.type === 'text' ? 'Todas as mensagens desse canal somem junto. Não tem volta.' : 'Quem estiver na sala é desconectado.',
+      confirm: 'Apagar canal',
+      danger: true,
+      onConfirm: () => deleteChannel(existing!.id),
+    });
+
+  return (
+    <Modal
+      title={existing ? 'Editar canal' : 'Criar canal'}
+      eyebrow={kind === 'text' ? 'canal de texto' : 'canal de voz'}
+      onClose={onClose}
+      width={460}
+      footer={
+        <>
+          {existing && (
+            <Button variant="quiet" className="foot-left is-danger" onClick={remove} icon={<Trash size={16} weight="bold" />}>
+              Apagar
+            </Button>
+          )}
+          <Button variant="quiet" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button variant="primary" onClick={() => submit()} loading={busy} disabled={!name.trim()}>
+            {existing ? 'Salvar' : 'Criar'}
+          </Button>
+        </>
+      }
+    >
+      <form onSubmit={submit} className="form-stack">
+        {!existing && (
+          <div className="channel-kinds" role="radiogroup">
+            <button type="button" role="radio" aria-checked={kind === 'text'} className={`template${kind === 'text' ? ' is-on' : ''}`} onClick={() => setKind('text')}>
+              <Hash size={20} weight="bold" />
+              <strong>Texto</strong>
+              <small>Mensagens, links, zoeira.</small>
+            </button>
+            <button type="button" role="radio" aria-checked={kind === 'voice'} className={`template${kind === 'voice' ? ' is-on' : ''}`} onClick={() => setKind('voice')}>
+              <SpeakerHigh size={20} weight="bold" />
+              <strong>Voz</strong>
+              <small>Conversa, câmera e transmissão.</small>
+            </button>
+          </div>
+        )}
+        <Field label="Nome" htmlFor="ch-name" error={error} hint={kind === 'text' && name ? `Vai ficar #${preview}` : undefined}>
+          <input id="ch-name" className="input" value={name} maxLength={LIMITS.channelNameMax} onChange={(e) => setName(e.target.value)} autoFocus />
+        </Field>
+        {kind === 'text' && (
+          <Field label="Assunto (opcional)" htmlFor="ch-topic">
+            <input id="ch-topic" className="input" value={topic} maxLength={LIMITS.topicMax} onChange={(e) => setTopic(e.target.value)} placeholder="Do que se fala aqui" />
+          </Field>
+        )}
+      </form>
+    </Modal>
+  );
+}
+
+// ------------------------------------------------ configurações servidor -
+function ServerSettings({ onClose, serverId, initialTab }: { onClose: () => void; serverId: ID; initialTab?: 'overview' | 'members' }) {
+  const server = useStore((s) => s.servers[serverId]);
+  const [tab, setTab] = useState<'overview' | 'members'>(initialTab ?? 'overview');
+  const [name, setName] = useState(server?.name ?? '');
+  const [accent, setAccent] = useState(server?.accent ?? ACCENTS[0]);
+  const [icon, setIcon] = useState<string | null>(server?.icon ?? null);
+  const [busy, setBusy] = useState(false);
+  if (!server) return null;
+  const owner = server.role === 'owner';
+  const dirty = name !== server.name || accent !== server.accent || icon !== server.icon;
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      await updateServer(serverId, { name: name.trim(), accent, icon });
+      toast('Servidor atualizado.', 'ok');
+    } catch (err: any) {
+      toast(err.message, 'error');
+    }
+    setBusy(false);
+  };
+
+  return (
+    <Modal
+      title={server.name}
+      eyebrow="configurações do servidor"
+      onClose={onClose}
+      width={600}
+      footer={
+        tab === 'overview' ? (
+          <>
+            {owner && (
+              <Button
+                variant="quiet"
+                className="foot-left is-danger"
+                icon={<Trash size={16} weight="bold" />}
+                onClick={() =>
+                  openModal({
+                    kind: 'confirm',
+                    title: `Apagar ${server.name}?`,
+                    body: 'Canais, mensagens e convites somem para todo mundo. Não tem como desfazer.',
+                    confirm: 'Apagar servidor',
+                    danger: true,
+                    onConfirm: () => deleteServer(serverId),
+                  })
+                }
+              >
+                Apagar servidor
+              </Button>
+            )}
+            <Button variant="quiet" onClick={onClose}>
+              Fechar
+            </Button>
+            <Button variant="primary" onClick={save} loading={busy} disabled={!dirty || !name.trim()}>
+              Salvar
+            </Button>
+          </>
+        ) : undefined
+      }
+    >
+      <Segmented
+        label="Seção"
+        value={tab}
+        onChange={setTab}
+        options={[
+          { value: 'overview', label: 'Visão geral' },
+          { value: 'members', label: 'Membros' },
+        ]}
+      />
+      {tab === 'overview' ? (
+        <div className="form-stack">
+          <div className="icon-picker-row">
+            <IconPicker value={icon} onChange={setIcon} fallback={{ name, accent }} />
+            <div className="grow">
+              <Field label="Nome" htmlFor="ss-name">
+                <input id="ss-name" className="input" value={name} maxLength={LIMITS.serverNameMax} onChange={(e) => setName(e.target.value)} />
+              </Field>
+            </div>
+          </div>
+          <div className="field">
+            <span className="label field-label">Cor</span>
+            <Swatches value={accent} onChange={setAccent} />
+          </div>
+        </div>
+      ) : (
+        <MemberAdmin serverId={serverId} />
+      )}
+    </Modal>
+  );
+}
+
+export function Swatches({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <div className="swatches" role="radiogroup" aria-label="Cor">
+      {ACCENTS.map((c) => (
+        <button
+          key={c}
+          role="radio"
+          aria-checked={value === c}
+          aria-label={c}
+          className={`swatch${value === c ? ' is-on' : ''}`}
+          style={{ '--c': c } as React.CSSProperties}
+          onClick={() => onChange(c)}
+        />
+      ))}
+    </div>
+  );
+}
+
+function MemberAdmin({ serverId }: { serverId: ID }) {
+  const members = useStore(useShallow((s) => Object.values(s.members[serverId] ?? {})));
+  const users = useStore((s) => s.users);
+  const myRole = useStore((s) => s.servers[serverId]?.role);
+  const meId = useStore((s) => s.me?.id);
+  const order = { owner: 0, admin: 1, member: 2 };
+  return (
+    <ul className="member-admin">
+      {[...members]
+        .sort((a, b) => order[a.role] - order[b.role] || (users[a.userId]?.displayName ?? '').localeCompare(users[b.userId]?.displayName ?? ''))
+        .map((m) => {
+          const u = users[m.userId];
+          const canKick = m.userId !== meId && m.role !== 'owner' && (myRole === 'owner' || (myRole === 'admin' && m.role === 'member'));
+          return (
+            <li key={m.userId}>
+              <Avatar user={u} size={34} />
+              <span className="grow">
+                <strong>{u?.displayName}</strong>
+                <small className="mono">@{u?.username}</small>
+              </span>
+              {myRole === 'owner' && m.role !== 'owner' ? (
+                <Segmented
+                  label="Papel"
+                  value={m.role === 'admin' ? 'admin' : 'member'}
+                  onChange={(role) => setMemberRole(serverId, m.userId, role).catch((err) => toast(err.message, 'error'))}
+                  options={[
+                    { value: 'member', label: 'Membro' },
+                    { value: 'admin', label: 'Admin' },
+                  ]}
+                />
+              ) : (
+                <span className="role-chip label">{m.role === 'owner' ? 'dono' : m.role === 'admin' ? 'admin' : 'membro'}</span>
+              )}
+              {canKick && (
+                <Button
+                  size="sm"
+                  variant="quiet"
+                  className="is-danger"
+                  onClick={() =>
+                    openModal({
+                      kind: 'confirm',
+                      title: `Remover ${u?.displayName}?`,
+                      body: 'A pessoa sai do servidor. Ela pode voltar se receber outro convite.',
+                      confirm: 'Remover',
+                      danger: true,
+                      onConfirm: () => kickMember(serverId, m.userId),
+                    })
+                  }
+                >
+                  Remover
+                </Button>
+              )}
+            </li>
+          );
+        })}
+    </ul>
+  );
+}
+
+// -------------------------------------------------------------- perfil ---
+function ProfileModal({ onClose, userId }: { onClose: () => void; userId: ID }) {
+  const user = useStore((s) => s.users[userId]);
+  const status = useStore((s) => s.presence[userId] ?? 'offline');
+  const me = useStore((s) => s.me);
+  const shared = useStore(useShallow((s) => s.serverOrder.filter((sid) => s.members[sid]?.[userId]).map((sid) => s.servers[sid]?.name)));
+  if (!user) return null;
+  return (
+    <Modal title="" onClose={onClose} width={380} className="profile">
+      <div className="profile-banner" style={{ '--accent': user.accent } as React.CSSProperties} />
+      <div className="profile-main">
+        <Avatar user={user} size={88} status={status} ring="var(--ink-2)" />
+        <h2>{user.displayName}</h2>
+        <p className="mono profile-handle">@{user.username}</p>
+        <p className="profile-status">{PRESENCE_LABEL[status]}</p>
+        {user.bio && <p className="profile-bio">{user.bio}</p>}
+        {shared.length > 0 && userId !== me?.id && (
+          <div className="profile-shared">
+            <span className="label">servidores em comum</span>
+            <p>{shared.join(' · ')}</p>
+          </div>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+// ---------------------------------------------------------- confirmar ----
+function Confirm({ onClose, modal }: { onClose: () => void; modal: Extract<ModalState, { kind: 'confirm' }> }) {
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    try {
+      await modal.onConfirm();
+      onClose();
+    } catch (err: any) {
+      toast(err.message, 'error');
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      title={modal.title}
+      onClose={onClose}
+      width={420}
+      footer={
+        <>
+          <Button variant="quiet" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button variant={modal.danger ? 'danger' : 'primary'} onClick={go} loading={busy}>
+            {modal.confirm}
+          </Button>
+        </>
+      }
+    >
+      <p className="confirm-body">{modal.body}</p>
+    </Modal>
+  );
+}
+

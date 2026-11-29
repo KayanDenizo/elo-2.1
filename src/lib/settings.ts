@@ -1,0 +1,97 @@
+import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
+
+/**
+ * De onde vem o som de uma transmissão:
+ *  app      → só o processo da janela escolhida (o jogo). Sem eco nenhum.
+ *  system   → o PC inteiro, menos o próprio Elo (as vozes da chamada ficam de fora).
+ *  loopback → o PC inteiro, vozes incluídas. Era o único modo antes — é o que dava eco.
+ *  none     → transmissão muda.
+ */
+export type StreamAudioMode = 'app' | 'system' | 'loopback' | 'none';
+export type StreamQuality = '720p30' | '1080p30' | '1080p60' | 'source60';
+
+export const QUALITY: Record<StreamQuality, { label: string; height: number | null; fps: number; bitrate: number }> = {
+  '720p30': { label: '720p · 30', height: 720, fps: 30, bitrate: 2_500_000 },
+  '1080p30': { label: '1080p · 30', height: 1080, fps: 30, bitrate: 4_500_000 },
+  '1080p60': { label: '1080p · 60', height: 1080, fps: 60, bitrate: 7_000_000 },
+  source60: { label: 'Original · 60', height: null, fps: 60, bitrate: 10_000_000 },
+};
+
+export interface Settings {
+  inputDeviceId: string;
+  outputDeviceId: string;
+  cameraDeviceId: string;
+  inputGain: number; // 0..2
+  sensitivity: number; // 0..1 — abaixo disso, o microfone manda silêncio
+  autoSensitivity: boolean;
+  echoCancellation: boolean;
+  noiseSuppression: boolean;
+  autoGainControl: boolean;
+
+  streamAudioMode: StreamAudioMode;
+  streamQuality: StreamQuality;
+  streamGameVolume: number; // 0..1 — quanto o jogo vai alto na transmissão
+  watchVolume: number; // 0..1 — volume padrão das transmissões que eu assisto
+
+  soundJoinLeave: boolean;
+  soundMessages: boolean;
+  desktopNotifications: boolean;
+  flashTaskbar: boolean;
+
+  density: 'cozy' | 'compact';
+  chatFontSize: number;
+  reduceMotion: boolean;
+  scene3d: boolean;
+
+  userVolumes: Record<string, number>; // userId → 0..1
+  locallyMuted: Record<string, boolean>;
+}
+
+const DEFAULTS: Settings = {
+  inputDeviceId: 'default',
+  outputDeviceId: 'default',
+  cameraDeviceId: '',
+  inputGain: 1,
+  sensitivity: 0.12,
+  autoSensitivity: true,
+  echoCancellation: true,
+  noiseSuppression: true,
+  autoGainControl: true,
+
+  streamAudioMode: 'app',
+  streamQuality: '1080p30',
+  streamGameVolume: 0.9,
+  watchVolume: 0.8,
+
+  soundJoinLeave: true,
+  soundMessages: true,
+  desktopNotifications: true,
+  flashTaskbar: true,
+
+  density: 'cozy',
+  chatFontSize: 15,
+  reduceMotion: false,
+  scene3d: true,
+
+  userVolumes: {},
+  locallyMuted: {},
+};
+
+interface SettingsStore extends Settings {
+  set: (patch: Partial<Settings>) => void;
+  reset: () => void;
+}
+
+export const useSettings = create<SettingsStore>()(
+  persist(
+    (set) => ({
+      ...DEFAULTS,
+      set: (patch) => set(patch),
+      reset: () => set(DEFAULTS),
+    }),
+    { name: 'elo:settings', version: 1 },
+  ),
+);
+
+export const settings = () => useSettings.getState();

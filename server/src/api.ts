@@ -1,0 +1,468 @@
+// ============================================================================
+// API REST. Tudo que muda dado passa por aqui; o hub só espalha o resultado.
+// Autenticação: header "Authorization: Bearer <token>".
+// ============================================================================
+
+import { Hono, type Context } from 'hono';
+import { cors } from 'hono/cors';
+import { z } from 'zod';
+import { ACCENTS, LIMITS, type ApiError, type Role } from '../../shared/protocol.ts';
+import { allow, burnPasswordTime, hashPassword, hashToken, newToken, verifyPassword } from './auth.ts';
+import { config } from './config.ts';
+import { toMe, type ServerTemplate, type Store, type UserRow } from './db.ts';
+import type { Hub } from './hub.ts';
+
+type Env = { Variables: { user: UserRow; tokenHash: string } };
+
+class HttpError extends Error {
+  readonly status: 400 | 401 | 403 | 404 | 409 | 413 | 429;
+  readonly code: string;
+  readonly field?: string;
+  constructor(status: HttpError['status'], code: string, message: string, field?: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.field = field;
+  }
+}
+
+const fail = (status: HttpError['status'], code: string, message: string, field?: string): never => {
+  throw new HttpError(status, code, message, field);
+};
+
+// ----------------------------------------------------------- validação ----
+const imageData = z
+  .string()
+  .max(Math.ceil(LIMITS.imageBytesMax * 1.37) + 64, 'Imagem grande demais (máx. 96 KB).')
+  .regex(/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/, 'Formato de imagem inválido.');
+
+const accent = z.enum(ACCENTS as unknown as [string, ...string[]]);
+
+const username = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(LIMITS.usernameMin, `O nome de usuário precisa de pelo menos ${LIMITS.usernameMin} caracteres.`)
+  .max(LIMITS.usernameMax, `No máximo ${LIMITS.usernameMax} caracteres.`)
+  .regex(/^[a-z0-9_.]+$/, 'Use só letras minúsculas, números, ponto e _.');
+
+const displayName = z
+  .string()
+  .trim()
+  .min(1, 'Escolha um nome de exibição.')
+  .max(LIMITS.displayNameMax, `No máximo ${LIMITS.displayNameMax} caracteres.`);
+
+const password = z
+  .string()
+  .min(LIMITS.passwordMin, `A senha precisa de pelo menos ${LIMITS.passwordMin} caracteres.`)
+  .max(200, 'Senha longa demais.');
+
+const channelName = z
+  .string()
+  .trim()
+  .min(1, 'Dê um nome ao canal.')
+  .max(LIMITS.channelNameMax, `No máximo ${LIMITS.channelNameMax} caracteres.`);
+
+const schemas = {
+  register: z.object({ username, password, displayName: displayName.optional() }),
+  login: z.object({ username: z.string().trim().toLowerCase().min(1), password: z.string().min(1) }),
+  updateMe: z.object({
+    displayName: displayName.optional(),
+    accent: accent.optional(),
+    avatar: imageData.nullable().optional(),
+    bio: z.string().trim().max(LIMITS.bioMax).optional(),
+  }),
+  password: z.object({ current: z.string().min(1), next: password }),
+  createServer: z.object({
+    name: z.string().trim().min(1, 'Dê um nome ao servidor.').max(LIMITS.serverNameMax),
+    accent: accent.optional(),
+    icon: imageData.nullable().optional(),
+    template: z.enum(['blank', 'games', 'study']).default('blank'),
+  }),
+  updateServer: z.object({
+    name: z.string().trim().min(1).max(LIMITS.serverNameMax).optional(),
+    accent: accent.optional(),
+    icon: imageData.nullable().optional(),
+  }),
+  createChannel: z.object({
+    name: channelName,
+    type: z.enum(['text', 'voice']),
+    topic: z.string().trim().max(LIMITS.topicMax).default(''),
+  }),
+  updateChannel: z.object({
+    name: channelName.optional(),
+    topic: z.string().trim().max(LIMITS.topicMax).optional(),
+  }),
+  message: z.object({
+    content: z
+      .string()
+      .trim()
+      .min(1, 'Mensagem vazia.')
+      .max(LIMITS.messageMax, `No máximo ${LIMITS.messageMax} caracteres.`),
+  }),
+  invite: z.object({
+    maxUses: z.number().int().min(1).max(1000).nullable().default(null),
+    expiresInHours: z.number().min(1).max(24 * 30).nullable().default(168),
+  }),
+  role: z.object({ role: z.enum(['admin', 'member']) }),
+};
+
+async function body<T extends z.ZodType>(c: Context, schema: T): Promise<z.infer<T>> {
+  let raw: unknown;
+  try {
+    raw = await c.req.json();
+  } catch {
+    fail(400, 'bad_json', 'Corpo da requisição inválido.');
+  }
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    fail(400, 'invalid', issue?.message || 'Dados inválidos.', issue?.path.join('.') || undefined);
+  }
+  return parsed.data as z.infer<T>;
+}
+
+function clientKey(c: Context) {
+  return c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || c.env?.incoming?.socket?.remoteAddress || 'local';
+}
+
+/** Canonicaliza o nome de canal de texto: "Memes Bons" → "memes-bons". */
+function slugChannel(name: string) {
+  return (
+    name
+      .toLowerCase()
+      .normalize('NFKC')
+      .replace(/\s+/g, '-')
+      .replace(/[^\p{L}\p{N}_-]/gu, '')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, LIMITS.channelNameMax) || 'canal'
+  );
+}
+
+// ---------------------------------------------------------------- app ----
+export function createApi(store: Store, hub: Hub) {
+  const app = new Hono<Env>();
+
+  app.use('*', cors({ origin: '*', allowHeaders: ['Authorization', 'Content-Type'], maxAge: 600 }));
+
+  app.onError((err, c) => {
+    if (err instanceof HttpError) {
+      const payload: ApiError = { error: err.code, message: err.message, field: err.field };
+      return c.json(payload, err.status);
+    }
+    console.error('[api]', c.req.method, c.req.path, err);
+    return c.json({ error: 'internal', message: 'Algo deu errado no servidor.' } satisfies ApiError, 500);
+  });
+
+  app.get('/health', (c) =>
+    c.json({ ok: true, app: 'elo', version: 3, registration: config.registrationOpen, ...hub.stats }),
+  );
+
+  // -------------------------------------------------------------- auth ---
+  async function issueSession(c: Context, user: UserRow) {
+    const token = newToken();
+    store.createSession(hashToken(token), user.id, c.req.header('user-agent') || '');
+    return { token, user: toMe(user) };
+  }
+
+  app.post('/auth/register', async (c) => {
+    if (!config.registrationOpen) fail(403, 'closed', 'Este servidor não está aceitando contas novas.');
+    if (!allow(`register:${clientKey(c)}`, 5, 1 / 60)) fail(429, 'slow_down', 'Muitas contas criadas daqui. Espere um pouco.');
+    const input = await body(c, schemas.register);
+    if (store.userByUsername(input.username)) fail(409, 'taken', 'Esse nome de usuário já tem dono.', 'username');
+    const user = store.createUser({
+      username: input.username,
+      displayName: input.displayName || input.username,
+      passwordHash: await hashPassword(input.password),
+      accent: ACCENTS[Math.floor(Math.random() * ACCENTS.length)],
+    });
+    return c.json(await issueSession(c, user), 201);
+  });
+
+  app.post('/auth/login', async (c) => {
+    const input = await body(c, schemas.login);
+    if (!allow(`login:${clientKey(c)}:${input.username}`, 8, 1 / 30)) {
+      fail(429, 'slow_down', 'Muitas tentativas. Espere meio minuto e tente de novo.');
+    }
+    const user = store.userByUsername(input.username);
+    if (!user) {
+      await burnPasswordTime(input.password);
+      fail(401, 'bad_credentials', 'Usuário ou senha não conferem.');
+    }
+    if (!(await verifyPassword(input.password, user!.password_hash))) {
+      fail(401, 'bad_credentials', 'Usuário ou senha não conferem.');
+    }
+    return c.json(await issueSession(c, user!));
+  });
+
+  // ------------------------------------------------- daqui pra baixo: logado
+  app.use('*', async (c, next) => {
+    if (c.req.method === 'OPTIONS') return next();
+    if (/\/invites\/[^/]+$/.test(c.req.path) && c.req.method === 'GET' && !c.req.header('authorization')) {
+      return next(); // prévia do convite funciona sem login
+    }
+    const header = c.req.header('authorization') || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+    if (!token) fail(401, 'unauthenticated', 'Faça login de novo.');
+    const tokenHash = hashToken(token);
+    const user = store.sessionUser(tokenHash, config.sessionDays * 86_400_000);
+    if (!user) fail(401, 'unauthenticated', 'Sua sessão expirou. Faça login de novo.');
+    c.set('user', user!);
+    c.set('tokenHash', tokenHash);
+    await next();
+  });
+
+  app.post('/auth/logout', (c) => {
+    store.deleteSession(c.get('tokenHash'));
+    return c.json({ ok: true });
+  });
+
+  app.get('/me', (c) => c.json(toMe(c.get('user'))));
+
+  app.patch('/me', async (c) => {
+    const me = c.get('user');
+    const patch = await body(c, schemas.updateMe);
+    const updated = store.updateUser(me.id, patch);
+    const pub = store.publicUser(me.id)!;
+    hub.toUsers(store.audienceOf(me.id), { t: 'user.update', user: pub });
+    return c.json(toMe(updated));
+  });
+
+  app.post('/me/password', async (c) => {
+    const me = c.get('user');
+    const input = await body(c, schemas.password);
+    if (!(await verifyPassword(input.current, me.password_hash))) {
+      fail(400, 'bad_password', 'A senha atual não confere.', 'current');
+    }
+    store.setPassword(me.id, await hashPassword(input.next));
+    store.deleteOtherSessions(me.id, c.get('tokenHash'));
+    return c.json({ ok: true });
+  });
+
+  // ------------------------------------------------------------ helpers ---
+  function requireMember(serverId: string, userId: string, roles?: Role[]) {
+    const m = store.member(serverId, userId);
+    if (!m) fail(404, 'not_found', 'Servidor não encontrado.');
+    if (roles && !roles.includes(m!.role)) fail(403, 'forbidden', 'Você não tem permissão para isso.');
+    return m!;
+  }
+
+  function requireChannel(channelId: string, userId: string, roles?: Role[]) {
+    const ch = store.channel(channelId);
+    if (!ch) fail(404, 'not_found', 'Canal não encontrado.');
+    const member = requireMember(ch!.serverId, userId, roles);
+    return { ch: ch!, member };
+  }
+
+  // ----------------------------------------------------------- servers ---
+  app.post('/servers', async (c) => {
+    const me = c.get('user');
+    const input = await body(c, schemas.createServer);
+    if (store.serverCountOf(me.id) >= LIMITS.serversPerUser) {
+      fail(403, 'limit', `Você já está em ${LIMITS.serversPerUser} servidores — o máximo.`);
+    }
+    const id = store.createServer(
+      me.id,
+      input.name,
+      input.accent || ACCENTS[Math.floor(Math.random() * ACCENTS.length)],
+      input.icon ?? null,
+      input.template as ServerTemplate,
+    );
+    const server = store.serverFor(id, me.id)!;
+    hub.toUser(me.id, { t: 'server.create', server, members: store.membersOf(id), users: store.usersOfServer(id) });
+    return c.json(server, 201);
+  });
+
+  app.patch('/servers/:id', async (c) => {
+    const me = c.get('user');
+    const id = c.req.param('id');
+    requireMember(id, me.id, ['owner', 'admin']);
+    const patch = await body(c, schemas.updateServer);
+    const server = store.updateServer(id, patch);
+    hub.toServer(id, { t: 'server.update', server });
+    return c.json(server);
+  });
+
+  app.delete('/servers/:id', (c) => {
+    const me = c.get('user');
+    const id = c.req.param('id');
+    requireMember(id, me.id, ['owner']);
+    const former = store.memberIds(id);
+    store.deleteServer(id);
+    hub.serverDeleted(id, former);
+    return c.json({ ok: true });
+  });
+
+  app.post('/servers/:id/leave', (c) => {
+    const me = c.get('user');
+    const id = c.req.param('id');
+    const m = requireMember(id, me.id);
+    if (m.role === 'owner') fail(400, 'owner', 'Quem criou o servidor não pode sair — apague o servidor ou passe a posse.');
+    hub.kickFromServerVoice(id, me.id);
+    hub.toServer(id, { t: 'member.remove', serverId: id, userId: me.id });
+    store.removeMember(id, me.id);
+    return c.json({ ok: true });
+  });
+
+  app.patch('/servers/:id/members/:userId', async (c) => {
+    const me = c.get('user');
+    const id = c.req.param('id');
+    requireMember(id, me.id, ['owner']);
+    const target = requireMember(id, c.req.param('userId'));
+    if (target.role === 'owner') fail(400, 'owner', 'O dono continua dono.');
+    const { role } = await body(c, schemas.role);
+    const member = store.setRole(id, target.userId, role);
+    hub.toServer(id, { t: 'member.update', member });
+    return c.json(member);
+  });
+
+  app.delete('/servers/:id/members/:userId', (c) => {
+    const me = c.get('user');
+    const id = c.req.param('id');
+    const actor = requireMember(id, me.id, ['owner', 'admin']);
+    const target = requireMember(id, c.req.param('userId'));
+    if (target.role === 'owner') fail(403, 'forbidden', 'Não dá para remover o dono do servidor.');
+    if (target.role === 'admin' && actor.role !== 'owner') fail(403, 'forbidden', 'Só o dono remove administradores.');
+    hub.kickFromServerVoice(id, target.userId);
+    hub.toServer(id, { t: 'member.remove', serverId: id, userId: target.userId });
+    store.removeMember(id, target.userId);
+    return c.json({ ok: true });
+  });
+
+  // ---------------------------------------------------------- channels ---
+  app.post('/servers/:id/channels', async (c) => {
+    const me = c.get('user');
+    const id = c.req.param('id');
+    requireMember(id, me.id, ['owner', 'admin']);
+    const input = await body(c, schemas.createChannel);
+    if (store.channelCount(id) >= LIMITS.channelsPerServer) fail(403, 'limit', 'Esse servidor já tem canais demais.');
+    const name = input.type === 'text' ? slugChannel(input.name) : input.name;
+    const channel = store.createChannel(id, name, input.type, input.topic);
+    hub.toServer(id, { t: 'channel.create', channel });
+    return c.json(channel, 201);
+  });
+
+  app.patch('/channels/:id', async (c) => {
+    const me = c.get('user');
+    const { ch } = requireChannel(c.req.param('id'), me.id, ['owner', 'admin']);
+    const patch = await body(c, schemas.updateChannel);
+    if (patch.name && ch.type === 'text') patch.name = slugChannel(patch.name);
+    const channel = store.updateChannel(ch.id, patch);
+    hub.toServer(ch.serverId, { t: 'channel.update', channel });
+    return c.json(channel);
+  });
+
+  app.delete('/channels/:id', (c) => {
+    const me = c.get('user');
+    const { ch } = requireChannel(c.req.param('id'), me.id, ['owner', 'admin']);
+    const remaining = store.channelsOf(ch.serverId).filter((x) => x.type === 'text' && x.id !== ch.id);
+    if (ch.type === 'text' && remaining.length === 0) fail(400, 'last', 'O servidor precisa de pelo menos um canal de texto.');
+    hub.kickChannelVoice(ch.id);
+    store.deleteChannel(ch.id);
+    hub.toServer(ch.serverId, { t: 'channel.delete', serverId: ch.serverId, channelId: ch.id });
+    return c.json({ ok: true });
+  });
+
+  // ---------------------------------------------------------- messages ---
+  app.get('/channels/:id/messages', (c) => {
+    const me = c.get('user');
+    const { ch } = requireChannel(c.req.param('id'), me.id);
+    if (ch.type !== 'text') fail(400, 'not_text', 'Canal de voz não tem mensagens.');
+    const limit = Math.min(100, Math.max(1, Number(c.req.query('limit')) || 50));
+    const before = c.req.query('before') || null;
+    const messages = store.messages(ch.id, before, limit);
+    return c.json({ messages, hasMore: messages.length === limit });
+  });
+
+  app.post('/channels/:id/messages', async (c) => {
+    const me = c.get('user');
+    const { ch } = requireChannel(c.req.param('id'), me.id);
+    if (ch.type !== 'text') fail(400, 'not_text', 'Canal de voz não tem mensagens.');
+    if (!allow(`msg:${me.id}`, 8, 2)) fail(429, 'slow_down', 'Calma! Você está mandando mensagens rápido demais.');
+    const { content } = await body(c, schemas.message);
+    const message = store.createMessage(ch.id, me.id, content);
+    hub.toServer(ch.serverId, { t: 'message.create', message, author: store.publicUser(me.id)! });
+    return c.json(message, 201);
+  });
+
+  app.patch('/messages/:id', async (c) => {
+    const me = c.get('user');
+    const msg = store.message(c.req.param('id'));
+    if (!msg) fail(404, 'not_found', 'Mensagem não encontrada.');
+    const { ch } = requireChannel(msg!.channelId, me.id);
+    if (msg!.authorId !== me.id) fail(403, 'forbidden', 'Só quem escreveu pode editar.');
+    const { content } = await body(c, schemas.message);
+    const message = store.editMessage(msg!.id, content);
+    hub.toServer(ch.serverId, { t: 'message.update', message });
+    return c.json(message);
+  });
+
+  app.delete('/messages/:id', (c) => {
+    const me = c.get('user');
+    const msg = store.message(c.req.param('id'));
+    if (!msg) fail(404, 'not_found', 'Mensagem não encontrada.');
+    const { ch, member } = requireChannel(msg!.channelId, me.id);
+    if (msg!.authorId !== me.id && member.role === 'member') fail(403, 'forbidden', 'Você não pode apagar isso.');
+    store.deleteMessage(msg!.id);
+    hub.toServer(ch.serverId, { t: 'message.delete', channelId: ch.id, id: msg!.id });
+    return c.json({ ok: true });
+  });
+
+  // ----------------------------------------------------------- invites ---
+  app.post('/servers/:id/invites', async (c) => {
+    const me = c.get('user');
+    const id = c.req.param('id');
+    requireMember(id, me.id);
+    const input = await body(c, schemas.invite);
+    const expiresAt = input.expiresInHours ? Date.now() + input.expiresInHours * 3_600_000 : null;
+    return c.json(store.createInvite(id, me.id, input.maxUses, expiresAt), 201);
+  });
+
+  function validInvite(code: string) {
+    const inv = store.invite(code);
+    if (!inv) fail(404, 'not_found', 'Esse convite não existe.');
+    if (inv!.expiresAt && inv!.expiresAt < Date.now()) fail(404, 'expired', 'Esse convite expirou. Peça um novo.');
+    if (inv!.maxUses && inv!.uses >= inv!.maxUses) fail(404, 'used_up', 'Esse convite já foi usado o máximo de vezes.');
+    return inv!;
+  }
+
+  app.get('/invites/:code', (c) => {
+    if (!allow(`invite-peek:${clientKey(c)}`, 30, 0.5)) fail(429, 'slow_down', 'Calma aí.');
+    const inv = validInvite(c.req.param('code'));
+    const s = store.serverRow(inv.serverId)!;
+    const user = c.get('user') as UserRow | undefined;
+    return c.json({
+      code: inv.code,
+      server: { id: s.id, name: s.name, accent: s.accent, icon: s.icon ?? null, memberCount: store.memberCount(s.id) },
+      alreadyMember: Boolean(user && store.member(s.id, user.id)),
+    });
+  });
+
+  app.post('/invites/:code/join', (c) => {
+    const me = c.get('user');
+    if (!allow(`invite-join:${me.id}`, 10, 0.2)) fail(429, 'slow_down', 'Calma aí.');
+    const inv = validInvite(c.req.param('code'));
+    const serverId = inv.serverId;
+    if (!store.member(serverId, me.id)) {
+      if (store.serverCountOf(me.id) >= LIMITS.serversPerUser) fail(403, 'limit', 'Você já está no máximo de servidores.');
+      const member = store.addMember(serverId, me.id);
+      store.useInvite(inv.code);
+      hub.toServer(serverId, { t: 'member.add', member, user: store.publicUser(me.id)! }, undefined);
+      hub.toServer(serverId, { t: 'presence', userId: me.id, status: hub.presenceOf(me.id) });
+    }
+    const server = store.serverFor(serverId, me.id)!;
+    hub.toUser(me.id, {
+      t: 'server.create',
+      server,
+      members: store.membersOf(serverId),
+      users: store.usersOfServer(serverId),
+    });
+    const snap = hub.snapshotFor(serverId);
+    for (const [userId, status] of Object.entries(snap.presence)) hub.toUser(me.id, { t: 'presence', userId, status });
+    for (const state of snap.voice) hub.toUser(me.id, { t: 'voice.state', state });
+    return c.json(server);
+  });
+
+  return app;
+}

@@ -1,0 +1,286 @@
+import {
+  ArrowsIn,
+  ArrowsOut,
+  CornersOut,
+  Headphones,
+  Microphone,
+  MicrophoneSlash,
+  MonitorArrowUp,
+  PhoneDisconnect,
+  SpeakerHigh,
+  SpeakerSlash,
+  VideoCamera,
+  VideoCameraSlash,
+} from '@phosphor-icons/react';
+import { useEffect, useRef, type CSSProperties } from 'react';
+import { useShallow } from 'zustand/react/shallow';
+import type { ID, VoiceState } from '../../../shared/protocol.ts';
+import { useSpeaking } from '../../lib/hooks.ts';
+import { useSettings } from '../../lib/settings.ts';
+import { openMenu, openModal, useStore, voiceIn } from '../../lib/store.ts';
+import { useVoice, voice } from '../../lib/voice/engine.ts';
+import { Avatar, Button, Slider, VuMeter } from '../ui/index.tsx';
+
+export const AUDIO_LABEL = {
+  app: 'som só do app',
+  system: 'som do PC, sem a chamada',
+  loopback: 'som do PC inteiro',
+  none: 'sem som',
+} as const;
+
+export function VoiceStage({ channelId }: { channelId: ID }) {
+  const channel = useStore((s) => s.channels[channelId]);
+  const server = useStore((s) => (channel ? s.servers[channel.serverId] : null));
+  const occupants = useStore(useShallow((s) => voiceIn(s, channelId)));
+  const mine = useVoice((s) => s.channelId === channelId);
+  const focus = useVoice((s) => s.focus);
+  const mySession = useStore((s) => s.sessionId);
+
+  if (!channel) return null;
+
+  if (!mine) {
+    return (
+      <div className="stage is-preview">
+        <div className="stage-preview">
+          <p className="label">{server?.name}</p>
+          <h1 className="display">{channel.name}</h1>
+          <div className="preview-people">
+            {occupants.length === 0 ? (
+              <p className="preview-empty">Ninguém aqui ainda. Entra e espera a galera.</p>
+            ) : (
+              occupants.map((o) => <PreviewPerson key={o.sessionId} userId={o.userId} streaming={o.streaming} />)
+            )}
+          </div>
+          <Button variant="primary" size="lg" icon={<SpeakerHigh size={20} weight="fill" />} onClick={() => voice.join(channelId)}>
+            Entrar na voz
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const streamers = occupants.filter((o) => o.streaming);
+  const focused = focus ? occupants.find((o) => o.sessionId === focus && o.streaming) : null;
+
+  return (
+    <div className={`stage${focused ? ' is-focus' : ''}`}>
+      <header className="stage-head">
+        <SpeakerHigh size={20} weight="fill" className="stage-head-icon" />
+        <h1>{channel.name}</h1>
+        <span className="stage-count label">{occupants.length} na sala</span>
+      </header>
+
+      {focused ? (
+        <div className="stage-focus">
+          <StreamTile state={focused} isMe={focused.sessionId === mySession} big />
+          <div className="stage-strip">
+            {streamers
+              .filter((s) => s.sessionId !== focused.sessionId)
+              .map((s) => (
+                <StreamTile key={`s-${s.sessionId}`} state={s} isMe={s.sessionId === mySession} />
+              ))}
+            {occupants.map((o) => (
+              <ParticipantTile key={o.sessionId} state={o} isMe={o.sessionId === mySession} />
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="stage-grid" style={{ '--n': occupants.length + streamers.length } as CSSProperties}>
+          {streamers.map((s) => (
+            <StreamTile key={`s-${s.sessionId}`} state={s} isMe={s.sessionId === mySession} />
+          ))}
+          {occupants.map((o) => (
+            <ParticipantTile key={o.sessionId} state={o} isMe={o.sessionId === mySession} />
+          ))}
+        </div>
+      )}
+
+      <Dock />
+    </div>
+  );
+}
+
+function PreviewPerson({ userId, streaming }: { userId: ID; streaming: boolean }) {
+  const user = useStore((s) => s.users[userId]);
+  return (
+    <span className="preview-person">
+      <Avatar user={user} size={44} ring="var(--ink-2)" />
+      <span>{user?.displayName}</span>
+      {streaming && <span className="live-tag">ao vivo</span>}
+    </span>
+  );
+}
+
+// ------------------------------------------------------------ vídeo -----
+function Video({ stream, mirror, contain }: { stream: MediaStream | null; mirror?: boolean; contain?: boolean }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    // Só as trilhas de vídeo: o áudio toca pelos <audio> do motor de voz.
+    const v = stream ? new MediaStream(stream.getVideoTracks()) : null;
+    el.srcObject = v;
+    if (v) el.play().catch(() => {});
+  }, [stream, stream?.getVideoTracks().map((t) => t.id).join()]);
+  return <video ref={ref} autoPlay playsInline muted className={`tile-video${mirror ? ' is-mirror' : ''}${contain ? ' is-contain' : ''}`} />;
+}
+
+function hasLiveVideo(stream: MediaStream | null | undefined) {
+  return Boolean(stream?.getVideoTracks().some((t) => t.readyState === 'live' && !t.muted));
+}
+
+// -------------------------------------------------------- participante ---
+function ParticipantTile({ state: v, isMe }: { state: VoiceState; isMe: boolean }) {
+  const user = useStore((s) => s.users[v.userId]);
+  const remote = useVoice((s) => s.remote[v.sessionId]);
+  const local = useVoice((s) => (isMe ? s.localVoice : null));
+  const peerState = useVoice((s) => s.peerState[v.sessionId]);
+  const levelKey = isMe ? 'self' : `voice:${v.sessionId}`;
+  const speaking = useSpeaking(levelKey) && !v.muted;
+  const stream = isMe ? local : remote?.voice ?? null;
+  const showVideo = v.camera && (isMe ? Boolean(local?.getVideoTracks().length) : hasLiveVideo(remote?.voice));
+  const connecting = !isMe && peerState !== 'connected';
+
+  return (
+    <div
+      className={`tile${speaking ? ' is-speaking' : ''}${connecting ? ' is-connecting' : ''}`}
+      style={{ '--accent': user?.accent } as CSSProperties}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        if (!isMe) openMenu({ x: e.clientX, y: e.clientY, kind: 'user', id: v.userId, serverId: v.serverId });
+      }}
+    >
+      {showVideo ? (
+        <Video stream={stream} mirror={isMe} />
+      ) : (
+        <div className="tile-avatar">
+          <Avatar user={user} size={84} speaking={speaking} ring="var(--ink-1)" />
+        </div>
+      )}
+      <div className="tile-foot">
+        <span className="tile-name">
+          {user?.displayName}
+          {isMe && <small> (você)</small>}
+        </span>
+        {v.deafened ? (
+          <SpeakerSlash size={16} weight="fill" className="tile-flag" />
+        ) : v.muted ? (
+          <MicrophoneSlash size={16} weight="fill" className="tile-flag" />
+        ) : null}
+      </div>
+      {connecting && <span className="tile-status label">conectando</span>}
+      <VuMeter levelKey={levelKey} segments={18} className="tile-vu" />
+    </div>
+  );
+}
+
+// -------------------------------------------------------- transmissão ----
+function StreamTile({ state: v, isMe, big }: { state: VoiceState; isMe: boolean; big?: boolean }) {
+  const user = useStore((s) => s.users[v.userId]);
+  const remote = useVoice((s) => s.remote[v.sessionId]);
+  const local = useVoice((s) => (isMe ? s.localScreen : null));
+  const info = useVoice((s) => (isMe ? s.stream : null));
+  const volume = useVoice((s) => s.streamVolumes[v.sessionId]);
+  const watchVolume = useSettings((s) => s.watchVolume);
+  const focus = useVoice((s) => s.focus);
+  const ref = useRef<HTMLDivElement>(null);
+  const stream = isMe ? local : remote?.screen ?? null;
+  const live = isMe ? Boolean(local) : hasLiveVideo(remote?.screen);
+  const hasAudio = Boolean(stream?.getAudioTracks().length);
+  const focused = focus === v.sessionId;
+
+  return (
+    <div ref={ref} className={`tile is-stream${big ? ' is-big' : ''}`} onDoubleClick={() => ref.current?.requestFullscreen?.()}>
+      {live ? (
+        <Video stream={stream} contain />
+      ) : (
+        <div className="tile-avatar">
+          <p className="label">esperando imagem…</p>
+        </div>
+      )}
+      <div className="stream-top">
+        <span className="live-tag is-big">ao vivo</span>
+        <span className="stream-who">{isMe ? `Você · ${info?.sourceName ?? ''}` : user?.displayName}</span>
+        {isMe && info && <span className={`stream-audio${info.audioActive ? '' : ' is-off'}`}>{info.audioActive ? AUDIO_LABEL[info.audio] : 'sem som'}</span>}
+      </div>
+      <div className="stream-controls">
+        {!isMe && hasAudio && (
+          <div className="stream-volume" onClick={(e) => e.stopPropagation()}>
+            <SpeakerHigh size={16} weight="fill" />
+            <Slider label="Volume da transmissão" value={volume ?? watchVolume} onChange={(val) => voice.setStreamVolume(v.sessionId, val)} />
+          </div>
+        )}
+        <span className="grow" />
+        <button className="stream-btn" onClick={() => voice.setFocus(focused ? null : v.sessionId)} aria-label={focused ? 'Sair do foco' : 'Focar'} data-tip={focused ? 'Sair do foco' : 'Focar'}>
+          {focused ? <ArrowsIn size={18} weight="bold" /> : <ArrowsOut size={18} weight="bold" />}
+        </button>
+        <button className="stream-btn" onClick={() => ref.current?.requestFullscreen?.()} aria-label="Tela cheia" data-tip="Tela cheia">
+          <CornersOut size={18} weight="bold" />
+        </button>
+      </div>
+      {hasAudio && <VuMeter levelKey={isMe ? 'self:screen' : `screen:${v.sessionId}`} segments={24} className="tile-vu is-stream" />}
+    </div>
+  );
+}
+
+// --------------------------------------------------------------- dock ----
+function Dock() {
+  const { muted, deafened, camera, streaming, micError } = useVoice(
+    useShallow((s) => ({ muted: s.muted, deafened: s.deafened, camera: s.camera, streaming: s.streaming, micError: s.micError })),
+  );
+  return (
+    <div className="dock" role="toolbar" aria-label="Controles da voz">
+      <DockBtn label={muted ? 'Ligar microfone' : 'Silenciar'} off={muted} onClick={() => voice.setMuted(!muted)} hint={micError ?? 'Ctrl+Shift+M'}>
+        {muted ? <MicrophoneSlash size={22} weight="fill" /> : <Microphone size={22} weight="bold" />}
+      </DockBtn>
+      <DockBtn label={deafened ? 'Voltar a ouvir' : 'Ensurdecer'} off={deafened} onClick={() => voice.setDeafened(!deafened)} hint="Ctrl+Shift+D">
+        {deafened ? <SpeakerSlash size={22} weight="fill" /> : <Headphones size={22} weight="bold" />}
+      </DockBtn>
+      <DockBtn label={camera ? 'Desligar câmera' : 'Ligar câmera'} on={camera} onClick={() => voice.toggleCamera()}>
+        {camera ? <VideoCamera size={22} weight="fill" /> : <VideoCameraSlash size={22} weight="bold" />}
+      </DockBtn>
+      <DockBtn
+        label={streaming ? 'Parar transmissão' : 'Transmitir'}
+        live={streaming}
+        onClick={() => (streaming ? voice.stopStream() : openModal({ kind: 'go-live' }))}
+      >
+        <MonitorArrowUp size={22} weight={streaming ? 'fill' : 'bold'} />
+      </DockBtn>
+      <i className="dock-sep" />
+      <button className="dock-leave" onClick={() => voice.leave()} aria-label="Sair da voz" data-tip="Sair da voz">
+        <PhoneDisconnect size={22} weight="fill" />
+      </button>
+    </div>
+  );
+}
+
+function DockBtn({
+  label,
+  hint,
+  off,
+  on,
+  live,
+  onClick,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  off?: boolean;
+  on?: boolean;
+  live?: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      className={`dock-btn${off ? ' is-off' : ''}${on ? ' is-on' : ''}${live ? ' is-live' : ''}`}
+      onClick={onClick}
+      aria-label={label}
+      aria-pressed={off || on || live}
+      data-tip={hint ? `${label} · ${hint}` : label}
+    >
+      {children}
+    </button>
+  );
+}
+

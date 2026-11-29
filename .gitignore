@@ -1,6 +1,11 @@
 node_modules/
 dist/
+web-dist/
+release/
 out/
 build/
+native/bin/
+server/data/
 *.log
 .DS_Store
+.env

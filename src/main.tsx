@@ -1,0 +1,31 @@
+import '@fontsource-variable/archivo/wdth.css';
+import '@fontsource-variable/martian-mono/wdth.css';
+import './styles/tokens.css';
+import './styles/base.css';
+import './styles/ui.css';
+import './styles/auth.css';
+import './styles/shell.css';
+import './styles/chat.css';
+import './styles/voice.css';
+import './styles/settings.css';
+
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { App } from './components/App.tsx';
+import { ErrorBoundary } from './components/ErrorBoundary.tsx';
+import { bootSession } from './lib/actions.ts';
+import { startNotifications } from './lib/notify.ts';
+
+if (!window.eloDesktop) document.documentElement.style.setProperty('--titlebar', '0px');
+document.documentElement.dataset.platform = window.eloDesktop?.platform || 'web';
+
+bootSession();
+startNotifications();
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
+  </StrictMode>,
+);

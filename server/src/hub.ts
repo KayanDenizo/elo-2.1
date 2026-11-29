@@ -1,0 +1,348 @@
+// ============================================================================
+// Tempo real — um WebSocket por janela aberta do app.
+//
+//   app ──auth──▶ hub ──ready──▶ app
+//   app ──voice.join──▶ hub ──voice.state──▶ todos os membros do servidor
+//   app A ──rtc.signal{to:B}──▶ hub ──rtc.signal{from:A}──▶ app B
+//
+// O hub nunca toca em áudio/vídeo: ele só apresenta as pessoas de um canal de
+// voz umas às outras e repassa ofertas/respostas/candidatos ICE. A mídia vai
+// direto entre os PCs (malha WebRTC).
+//
+// Estado de voz e presença vivem só em memória — se o servidor reiniciar,
+// todo mundo reconecta e entra de novo; nada disso precisa sobreviver.
+// ============================================================================
+
+import type { IncomingMessage } from 'node:http';
+import { WebSocket, WebSocketServer } from 'ws';
+import {
+  LIMITS,
+  type ClientOp,
+  type ID,
+  type PresenceStatus,
+  type ServerEvent,
+  type VoiceState,
+} from '../../shared/protocol.ts';
+import { allow, hashToken } from './auth.ts';
+import { config, iceConfig } from './config.ts';
+import { toMe, type Store } from './db.ts';
+import { newId } from './ids.ts';
+
+interface Session {
+  id: ID;
+  ws: WebSocket;
+  userId: ID;
+  alive: boolean;
+  lastTyping: Map<ID, number>;
+}
+
+const AUTH_TIMEOUT_MS = 8000;
+const HEARTBEAT_MS = 25_000;
+
+export class Hub {
+  private sessions = new Map<ID, Session>();
+  private byUser = new Map<ID, Set<ID>>();
+  private chosenStatus = new Map<ID, Exclude<PresenceStatus, 'offline'>>();
+  private voice = new Map<ID, VoiceState>(); // sessionId → estado
+  readonly wss: WebSocketServer;
+  private store: Store;
+
+  constructor(store: Store) {
+    this.store = store;
+    this.wss = new WebSocketServer({ noServer: true, maxPayload: 512 * 1024 });
+    this.wss.on('connection', (ws, req) => this.onConnection(ws, req));
+    setInterval(() => this.heartbeat(), HEARTBEAT_MS).unref();
+  }
+
+  // ------------------------------------------------------------ envio -----
+  private send(ws: WebSocket, event: ServerEvent) {
+    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(event));
+  }
+
+  toUser(userId: ID, event: ServerEvent) {
+    const ids = this.byUser.get(userId);
+    if (!ids) return;
+    const payload = JSON.stringify(event);
+    for (const sid of ids) {
+      const s = this.sessions.get(sid);
+      if (s && s.ws.readyState === WebSocket.OPEN) s.ws.send(payload);
+    }
+  }
+
+  toUsers(userIds: Iterable<ID>, event: ServerEvent, exceptSession?: ID) {
+    const payload = JSON.stringify(event);
+    for (const uid of new Set(userIds)) {
+      const ids = this.byUser.get(uid);
+      if (!ids) continue;
+      for (const sid of ids) {
+        if (sid === exceptSession) continue;
+        const s = this.sessions.get(sid);
+        if (s && s.ws.readyState === WebSocket.OPEN) s.ws.send(payload);
+      }
+    }
+  }
+
+  toServer(serverId: ID, event: ServerEvent, exceptSession?: ID) {
+    this.toUsers(this.store.memberIds(serverId), event, exceptSession);
+  }
+
+  // --------------------------------------------------------- presença -----
+  presenceOf(userId: ID): PresenceStatus {
+    if (!this.byUser.get(userId)?.size) return 'offline';
+    return this.chosenStatus.get(userId) ?? 'online';
+  }
+
+  private broadcastPresence(userId: ID) {
+    this.toUsers(this.store.audienceOf(userId), { t: 'presence', userId, status: this.presenceOf(userId) });
+  }
+
+  // ----------------------------------------------------------- conexão ----
+  private onConnection(ws: WebSocket, _req: IncomingMessage) {
+    let session: Session | null = null;
+    const authTimer = setTimeout(() => {
+      if (!session) ws.close(4001, 'auth-timeout');
+    }, AUTH_TIMEOUT_MS);
+
+    ws.on('message', (raw) => {
+      let op: ClientOp;
+      try {
+        op = JSON.parse(String(raw));
+      } catch {
+        return;
+      }
+      if (!session) {
+        if (op?.op !== 'auth' || typeof op.token !== 'string') return ws.close(4001, 'auth-required');
+        const user = this.store.sessionUser(hashToken(op.token), config.sessionDays * 86_400_000);
+        if (!user) return ws.close(4003, 'invalid-token');
+        clearTimeout(authTimer);
+        session = this.register(ws, user.id);
+        this.sendReady(session);
+        return;
+      }
+      if (!allow(`ws:${session.id}`, 120, 60)) return; // rajada de candidatos ICE cabe aqui
+      try {
+        this.onOp(session, op);
+      } catch (err) {
+        console.error('[hub] op falhou', op?.op, err);
+      }
+    });
+
+    ws.on('pong', () => {
+      if (session) session.alive = true;
+    });
+
+    ws.on('close', () => {
+      clearTimeout(authTimer);
+      if (session) this.unregister(session);
+    });
+    ws.on('error', () => {});
+  }
+
+  private register(ws: WebSocket, userId: ID): Session {
+    const s: Session = { id: newId(), ws, userId, alive: true, lastTyping: new Map() };
+    this.sessions.set(s.id, s);
+    const set = this.byUser.get(userId) ?? new Set();
+    const wasOffline = set.size === 0;
+    set.add(s.id);
+    this.byUser.set(userId, set);
+    if (wasOffline) this.broadcastPresence(userId);
+    return s;
+  }
+
+  private unregister(s: Session) {
+    if (!this.sessions.has(s.id)) return;
+    this.leaveVoice(s.id);
+    this.sessions.delete(s.id);
+    const set = this.byUser.get(s.userId);
+    set?.delete(s.id);
+    if (!set?.size) {
+      this.byUser.delete(s.userId);
+      this.chosenStatus.delete(s.userId);
+      this.broadcastPresence(s.userId);
+    }
+  }
+
+  private heartbeat() {
+    for (const s of this.sessions.values()) {
+      if (!s.alive) {
+        s.ws.terminate();
+        continue;
+      }
+      s.alive = false;
+      try {
+        s.ws.ping();
+      } catch {}
+    }
+  }
+
+  private sendReady(s: Session) {
+    const user = this.store.userById(s.userId)!;
+    const servers = this.store.serversOf(s.userId);
+    const users = this.store.usersSharingServersWith(s.userId);
+    const serverIds = new Set(servers.map((x) => x.id));
+    const presence: Record<ID, PresenceStatus> = {};
+    for (const u of users) presence[u.id] = this.presenceOf(u.id);
+    presence[s.userId] = this.presenceOf(s.userId);
+    this.send(s.ws, {
+      t: 'ready',
+      sessionId: s.id,
+      user: toMe(user),
+      servers,
+      members: this.store.membersForUser(s.userId),
+      users,
+      presence,
+      voice: [...this.voice.values()].filter((v) => serverIds.has(v.serverId)),
+      ice: iceConfig(),
+    });
+  }
+
+  // ------------------------------------------------------- operações ------
+  private onOp(s: Session, op: ClientOp) {
+    switch (op.op) {
+      case 'ping':
+        return this.send(s.ws, { t: 'pong' });
+
+      case 'presence': {
+        if (!['online', 'idle', 'dnd'].includes(op.status)) return;
+        this.chosenStatus.set(s.userId, op.status);
+        return this.broadcastPresence(s.userId);
+      }
+
+      case 'typing': {
+        const ch = this.store.channel(op.channelId);
+        if (!ch || ch.type !== 'text' || !this.store.member(ch.serverId, s.userId)) return;
+        const last = s.lastTyping.get(ch.id) ?? 0;
+        if (Date.now() - last < 2500) return;
+        s.lastTyping.set(ch.id, Date.now());
+        return this.toServer(ch.serverId, { t: 'typing', channelId: ch.id, userId: s.userId }, s.id);
+      }
+
+      case 'voice.join':
+        return this.joinVoice(s, op.channelId);
+
+      case 'voice.leave':
+        return this.leaveVoice(s.id);
+
+      case 'voice.update': {
+        const v = this.voice.get(s.id);
+        if (!v) return;
+        v.muted = Boolean(op.muted);
+        v.deafened = Boolean(op.deafened);
+        v.camera = Boolean(op.camera);
+        v.streaming = Boolean(op.streaming);
+        return this.toServer(v.serverId, { t: 'voice.state', state: v });
+      }
+
+      case 'rtc.signal': {
+        const from = this.voice.get(s.id);
+        const to = this.voice.get(op.to);
+        // Só repassa entre duas pessoas que estão no MESMO canal de voz.
+        if (!from || !to || from.channelId !== to.channelId) return;
+        const target = this.sessions.get(op.to);
+        if (target) this.send(target.ws, { t: 'rtc.signal', from: s.id, fromUser: s.userId, data: op.data });
+        return;
+      }
+    }
+  }
+
+  private joinVoice(s: Session, channelId: ID) {
+    const ch = this.store.channel(channelId);
+    if (!ch || ch.type !== 'voice') return this.send(s.ws, { t: 'error', message: 'Esse canal de voz não existe.' });
+    if (!this.store.member(ch.serverId, s.userId)) return;
+
+    const current = this.voice.get(s.id);
+    if (current?.channelId === channelId) return;
+
+    const occupants = [...this.voice.values()].filter((v) => v.channelId === channelId && v.userId !== s.userId);
+    if (occupants.length >= LIMITS.voicePerChannel) {
+      return this.send(s.ws, {
+        t: 'error',
+        message: `Esse canal está cheio (${LIMITS.voicePerChannel} pessoas). A malha ponto a ponto não aguenta mais que isso com qualidade.`,
+      });
+    }
+
+    this.leaveVoice(s.id);
+    // A mesma conta em outra janela/PC sai da voz — uma voz por pessoa.
+    for (const [sid, v] of this.voice) {
+      if (v.userId === s.userId && sid !== s.id) {
+        this.leaveVoice(sid);
+        const other = this.sessions.get(sid);
+        if (other) this.send(other.ws, { t: 'voice.kicked', reason: 'moved' });
+      }
+    }
+
+    const state: VoiceState = {
+      sessionId: s.id,
+      userId: s.userId,
+      serverId: ch.serverId,
+      channelId,
+      muted: false,
+      deafened: false,
+      camera: false,
+      streaming: false,
+      joinedAt: Date.now(),
+    };
+    this.voice.set(s.id, state);
+    this.toServer(ch.serverId, { t: 'voice.state', state });
+  }
+
+  leaveVoice(sessionId: ID) {
+    const v = this.voice.get(sessionId);
+    if (!v) return;
+    this.voice.delete(sessionId);
+    this.toServer(v.serverId, { t: 'voice.leave', sessionId, userId: v.userId, channelId: v.channelId });
+  }
+
+  // ------------------------------------------- ganchos chamados pela API ---
+  /** Alguém saiu ou foi removido de um servidor. */
+  kickFromServerVoice(serverId: ID, userId: ID) {
+    for (const [sid, v] of this.voice) {
+      if (v.serverId === serverId && v.userId === userId) {
+        this.leaveVoice(sid);
+        const s = this.sessions.get(sid);
+        if (s) this.send(s.ws, { t: 'voice.kicked', reason: 'removed' });
+      }
+    }
+  }
+
+  kickChannelVoice(channelId: ID) {
+    for (const [sid, v] of this.voice) {
+      if (v.channelId === channelId) {
+        this.leaveVoice(sid);
+        const s = this.sessions.get(sid);
+        if (s) this.send(s.ws, { t: 'voice.kicked', reason: 'removed' });
+      }
+    }
+  }
+
+  /** Servidor apagado: o evento vai para quem ERA membro (lista capturada antes). */
+  serverDeleted(serverId: ID, formerMembers: ID[]) {
+    for (const [sid, v] of this.voice) {
+      if (v.serverId === serverId) {
+        this.voice.delete(sid);
+        const s = this.sessions.get(sid);
+        if (s) this.send(s.ws, { t: 'voice.kicked', reason: 'removed' });
+      }
+    }
+    this.toUsers(formerMembers, { t: 'server.delete', serverId });
+  }
+
+  /** Ao entrar num servidor novo, a pessoa precisa saber quem está online e em voz. */
+  snapshotFor(serverId: ID) {
+    const users = this.store.usersOfServer(serverId);
+    const presence: Record<ID, PresenceStatus> = {};
+    for (const u of users) presence[u.id] = this.presenceOf(u.id);
+    const voice = [...this.voice.values()].filter((v) => v.serverId === serverId);
+    return { presence, voice };
+  }
+
+  closeAllFor(userId: ID, exceptTokenSession?: ID) {
+    for (const sid of this.byUser.get(userId) ?? []) {
+      if (sid !== exceptTokenSession) this.sessions.get(sid)?.ws.close(4003, 'signed-out');
+    }
+  }
+
+  get stats() {
+    return { sessions: this.sessions.size, users: this.byUser.size, inVoice: this.voice.size };
+  }
+}

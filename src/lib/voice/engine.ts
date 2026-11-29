@@ -1,0 +1,807 @@
+// ============================================================================
+// Motor de voz — malha WebRTC entre quem está no mesmo canal de voz.
+//
+//   cada par de pessoas = 1 RTCPeerConnection, com até 4 trilhas por lado:
+//     voz (mic, mono)  ·  câmera  ·  tela  ·  som da tela (estéreo, 160 kbps)
+//
+// Negociação: padrão "perfect negotiation" do W3C. Os dois lados podem
+// adicionar/remover trilhas a qualquer momento; se as ofertas se cruzarem, o
+// lado "educado" (polite) cede. Isso tira toda a dança de "quem liga pra quem"
+// que a versão anterior tinha.
+//
+// O som da transmissão NUNCA é misturado com o microfone: vai numa trilha
+// própria, então quem assiste controla o volume da transmissão separado da
+// voz — e a captura (helper nativo) não pega as vozes da chamada.
+// ============================================================================
+
+import { create } from 'zustand';
+import type { ID, RtcSignal, ServerEvent, VoiceState } from '../../../shared/protocol.ts';
+import { QUALITY, settings, useSettings, type StreamAudioMode, type StreamQuality } from '../settings.ts';
+import { play } from '../sounds.ts';
+import { send } from '../socket.ts';
+import { get as getStore, onServerEvent, toast } from '../store.ts';
+import { startAppAudio, type AppAudioHandle } from './appAudio.ts';
+import { meter, unmeter } from './levels.ts';
+import { audioMidsForStreams, enableStereo } from './sdp.ts';
+
+export interface RemoteMedia {
+  userId: ID;
+  voice: MediaStream | null;
+  screen: MediaStream | null;
+  /** muda sempre que uma trilha entra/sai — os componentes de vídeo reagem a isso. */
+  rev: number;
+}
+
+export interface StreamInfo {
+  sourceName: string;
+  audio: StreamAudioMode;
+  audioActive: boolean;
+  quality: StreamQuality;
+}
+
+interface VoiceUi {
+  channelId: ID | null;
+  serverId: ID | null;
+  status: 'idle' | 'connecting' | 'connected';
+  muted: boolean;
+  deafened: boolean;
+  camera: boolean;
+  streaming: boolean;
+  micError: string | null;
+  localVoice: MediaStream | null;
+  localScreen: MediaStream | null;
+  stream: StreamInfo | null;
+  remote: Record<ID, RemoteMedia>;
+  peerState: Record<ID, RTCPeerConnectionState>;
+  ping: number | null;
+  route: 'direct' | 'relay' | null;
+  streamVolumes: Record<ID, number>;
+  focus: ID | null;
+}
+
+export const useVoice = create<VoiceUi>(() => ({
+  channelId: null,
+  serverId: null,
+  status: 'idle',
+  muted: false,
+  deafened: false,
+  camera: false,
+  streaming: false,
+  micError: null,
+  localVoice: null,
+  localScreen: null,
+  stream: null,
+  remote: {},
+  peerState: {},
+  ping: null,
+  route: null,
+  streamVolumes: {},
+  focus: null,
+}));
+
+const ui = useVoice.setState;
+const state = useVoice.getState;
+
+// ----------------------------------------------------------------- par ----
+class Peer {
+  readonly pc: RTCPeerConnection;
+  readonly sessionId: ID;
+  readonly userId: ID;
+  readonly polite: boolean;
+  makingOffer = false;
+  ignoreOffer = false;
+  settingAnswer = false;
+  queue: Promise<void> = Promise.resolve();
+  remoteMap: { voice: string | null; screen: string | null } = { voice: null, screen: null };
+  streams = new Map<string, MediaStream>();
+  micSender: RTCRtpSender | null = null;
+  camTx: RTCRtpTransceiver | null = null;
+  screenVideoTx: RTCRtpTransceiver | null = null;
+  screenAudioTx: RTCRtpTransceiver | null = null;
+  voiceEl = new Audio();
+  screenEl = new Audio();
+
+  constructor(sessionId: ID, userId: ID, polite: boolean, ice: RTCConfiguration) {
+    this.sessionId = sessionId;
+    this.userId = userId;
+    this.polite = polite;
+    this.pc = new RTCPeerConnection({ ...ice, bundlePolicy: 'max-bundle' });
+    for (const el of [this.voiceEl, this.screenEl]) {
+      el.autoplay = true;
+      el.style.display = 'none';
+      document.body.appendChild(el);
+    }
+  }
+
+  close() {
+    try {
+      this.pc.close();
+    } catch {}
+    for (const el of [this.voiceEl, this.screenEl]) {
+      el.srcObject = null;
+      el.remove();
+    }
+  }
+}
+
+// --------------------------------------------------------------- motor ----
+class VoiceEngine {
+  private peers = new Map<ID, Peer>();
+  private rawMic: MediaStream | null = null;
+  private micCtx: AudioContext | null = null;
+  private micGain: GainNode | null = null;
+  private gateTimer: ReturnType<typeof setInterval> | null = null;
+  private micTrack: MediaStreamTrack | null = null;
+  private voiceStream: MediaStream | null = null;
+  private camTrack: MediaStreamTrack | null = null;
+  private screenStream: MediaStream | null = null;
+  private appAudio: AppAudioHandle | null = null;
+  private statsTimer: ReturnType<typeof setInterval> | null = null;
+  private wasMutedBeforeDeafen = false;
+  private joinedConfirmed = false;
+
+  constructor() {
+    onServerEvent((e) => this.onEvent(e));
+    navigator.mediaDevices?.addEventListener?.('devicechange', () => {
+      if (state().channelId && settings().inputDeviceId === 'default') this.restartMic();
+    });
+    // Volumes por pessoa / dispositivo de saída mudaram nas configurações.
+    useSettings.subscribe((s, prev) => {
+      if (s.userVolumes !== prev.userVolumes || s.locallyMuted !== prev.locallyMuted) this.applyVolumes();
+      if (s.outputDeviceId !== prev.outputDeviceId) this.applyOutput();
+      if (s.inputGain !== prev.inputGain && this.micGain) this.micGain.gain.value = s.inputGain;
+      if (s.streamGameVolume !== prev.streamGameVolume) this.appAudio?.setGain(s.streamGameVolume);
+      const micChanged =
+        s.inputDeviceId !== prev.inputDeviceId ||
+        s.echoCancellation !== prev.echoCancellation ||
+        s.noiseSuppression !== prev.noiseSuppression ||
+        s.autoGainControl !== prev.autoGainControl;
+      if (micChanged && state().channelId) this.restartMic();
+    });
+  }
+
+  // ------------------------------------------------------- entrar/sair ---
+  async join(channelId: ID) {
+    const ch = getStore().channels[channelId];
+    if (!ch || ch.type !== 'voice') return;
+    if (state().channelId === channelId) return;
+    if (state().channelId) this.leave(false);
+
+    ui({ channelId, serverId: ch.serverId, status: 'connecting', micError: null });
+    try {
+      await this.startMic();
+    } catch (err: any) {
+      // Sem microfone ainda dá para ouvir e assistir.
+      ui({ micError: err?.name === 'NotAllowedError' ? 'Microfone bloqueado.' : 'Nenhum microfone encontrado.', muted: true });
+    }
+    if (state().channelId !== channelId) return; // saiu enquanto pedia o mic
+    this.joinedConfirmed = false;
+    send({ op: 'voice.join', channelId });
+    this.statsTimer = setInterval(() => this.collectStats(), 2000);
+  }
+
+  leave(withSound = true) {
+    if (!state().channelId) return;
+    send({ op: 'voice.leave' });
+    this.stopStream(false);
+    this.stopCamera(false);
+    for (const p of this.peers.values()) this.closePeer(p.sessionId);
+    this.stopMic();
+    if (this.statsTimer) clearInterval(this.statsTimer);
+    this.statsTimer = null;
+    this.joinedConfirmed = false;
+    if (withSound) play('selfLeave');
+    ui({
+      channelId: null,
+      serverId: null,
+      status: 'idle',
+      camera: false,
+      streaming: false,
+      stream: null,
+      localScreen: null,
+      remote: {},
+      peerState: {},
+      ping: null,
+      route: null,
+      focus: null,
+    });
+  }
+
+  // ---------------------------------------------------------- microfone ---
+  private async startMic() {
+    const s = settings();
+    const raw = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        deviceId: s.inputDeviceId && s.inputDeviceId !== 'default' ? { exact: s.inputDeviceId } : undefined,
+        echoCancellation: s.echoCancellation,
+        noiseSuppression: s.noiseSuppression,
+        autoGainControl: s.autoGainControl,
+        channelCount: 1,
+      },
+    });
+    this.rawMic = raw;
+
+    // mic → ganho → portão (sensibilidade) → trilha enviada
+    const ctx = new AudioContext({ latencyHint: 'interactive' });
+    const source = ctx.createMediaStreamSource(raw);
+    const gain = ctx.createGain();
+    gain.gain.value = s.inputGain;
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 512;
+    const gate = ctx.createGain();
+    gate.gain.value = 0;
+    const dest = ctx.createMediaStreamDestination();
+    source.connect(gain);
+    gain.connect(analyser);
+    gain.connect(gate).connect(dest);
+    this.micCtx = ctx;
+    this.micGain = gain;
+
+    const track = dest.stream.getAudioTracks()[0];
+    track.contentHint = 'speech';
+    track.enabled = !state().muted;
+    const old = this.micTrack;
+    this.micTrack = track;
+
+    if (!this.voiceStream) this.voiceStream = new MediaStream();
+    if (old) this.voiceStream.removeTrack(old);
+    this.voiceStream.addTrack(track);
+    ui({ localVoice: this.voiceStream, micError: null });
+
+    // Portão de ruído: abre acima do limiar, segura 300 ms depois da última fala.
+    const buf = new Float32Array(new ArrayBuffer(analyser.fftSize * 4));
+    let noiseFloor = 0.2;
+    let openUntil = 0;
+    if (this.gateTimer) clearInterval(this.gateTimer);
+    this.gateTimer = setInterval(() => {
+      analyser.getFloatTimeDomainData(buf);
+      let sum = 0;
+      for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+      const rms = Math.sqrt(sum / buf.length);
+      const level = rms > 0 ? Math.max(0, Math.min(1, (20 * Math.log10(rms) + 60) / 60)) : 0;
+      const cfg = settings();
+      noiseFloor = level < noiseFloor ? noiseFloor * 0.9 + level * 0.1 : noiseFloor * 0.998 + level * 0.002;
+      const threshold = cfg.autoSensitivity ? Math.min(0.6, Math.max(0.22, noiseFloor + 0.14)) : cfg.sensitivity;
+      const now = performance.now();
+      if (level >= threshold) openUntil = now + 300;
+      const open = now < openUntil;
+      gate.gain.setTargetAtTime(open ? 1 : 0, ctx.currentTime, open ? 0.005 : 0.04);
+    }, 20);
+
+    meter('self', new MediaStream([track]));
+    for (const p of this.peers.values()) {
+      if (p.micSender) await p.micSender.replaceTrack(track).catch(() => {});
+      else p.micSender = p.pc.addTrack(track, this.voiceStream);
+    }
+    old?.stop();
+  }
+
+  private async restartMic() {
+    const previous = { raw: this.rawMic, ctx: this.micCtx };
+    try {
+      await this.startMic();
+      previous.raw?.getTracks().forEach((t) => t.stop());
+      previous.ctx?.close().catch(() => {});
+    } catch {
+      toast('Não consegui trocar o microfone.', 'error');
+    }
+  }
+
+  private stopMic() {
+    if (this.gateTimer) clearInterval(this.gateTimer);
+    this.gateTimer = null;
+    unmeter('self');
+    this.rawMic?.getTracks().forEach((t) => t.stop());
+    this.micTrack?.stop();
+    this.micCtx?.close().catch(() => {});
+    this.rawMic = null;
+    this.micTrack = null;
+    this.micCtx = null;
+    this.micGain = null;
+    this.voiceStream = null;
+    ui({ localVoice: null });
+  }
+
+  setMuted(muted: boolean) {
+    if (state().micError && !muted) {
+      toast(state().micError + ' Verifique em Configurações → Voz e vídeo.', 'error');
+      return;
+    }
+    if (!muted && state().deafened) this.setDeafened(false);
+    if (this.micTrack) this.micTrack.enabled = !muted;
+    ui({ muted });
+    play(muted ? 'mute' : 'unmute');
+    this.publish();
+  }
+
+  setDeafened(deafened: boolean) {
+    if (deafened) {
+      this.wasMutedBeforeDeafen = state().muted;
+      if (this.micTrack) this.micTrack.enabled = false;
+      ui({ deafened: true, muted: true });
+    } else {
+      const muted = this.wasMutedBeforeDeafen || Boolean(state().micError);
+      if (this.micTrack) this.micTrack.enabled = !muted;
+      ui({ deafened: false, muted });
+    }
+    play(deafened ? 'mute' : 'unmute');
+    this.applyVolumes();
+    this.publish();
+  }
+
+  // ------------------------------------------------------------- câmera ---
+  async toggleCamera() {
+    if (state().camera) return this.stopCamera(true);
+    if (!state().channelId) return;
+    try {
+      const id = settings().cameraDeviceId;
+      const cam = await navigator.mediaDevices.getUserMedia({
+        video: {
+          deviceId: id ? { exact: id } : undefined,
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          frameRate: { ideal: 30 },
+        },
+      });
+      this.camTrack = cam.getVideoTracks()[0];
+      this.camTrack.contentHint = 'motion';
+      if (!this.voiceStream) this.voiceStream = new MediaStream();
+      this.voiceStream.addTrack(this.camTrack);
+      for (const p of this.peers.values()) this.attachCamera(p);
+      ui({ camera: true, localVoice: new MediaStream(this.voiceStream.getTracks()) });
+      this.publish();
+    } catch {
+      toast('Não consegui abrir a câmera.', 'error');
+    }
+  }
+
+  private stopCamera(publish: boolean) {
+    if (!this.camTrack) return;
+    for (const p of this.peers.values()) {
+      if (p.camTx) {
+        p.camTx.sender.replaceTrack(null).catch(() => {});
+        p.camTx.direction = 'inactive';
+      }
+    }
+    this.voiceStream?.removeTrack(this.camTrack);
+    this.camTrack.stop();
+    this.camTrack = null;
+    ui({ camera: false, localVoice: this.voiceStream ? new MediaStream(this.voiceStream.getTracks()) : null });
+    if (publish) this.publish();
+  }
+
+  private attachCamera(p: Peer) {
+    if (!this.camTrack || !this.voiceStream) return;
+    this.sendMediaMap(p);
+    if (p.camTx) {
+      p.camTx.sender.replaceTrack(this.camTrack);
+      p.camTx.sender.setStreams(this.voiceStream);
+      p.camTx.direction = 'sendonly';
+    } else {
+      p.camTx = p.pc.addTransceiver(this.camTrack, {
+        direction: 'sendonly',
+        streams: [this.voiceStream],
+        sendEncodings: [{ maxBitrate: 1_500_000, maxFramerate: 30 }],
+      });
+    }
+  }
+
+  // -------------------------------------------------------- transmissão ---
+  async startStream(opts: { sourceId?: string; sourceName: string; audio: StreamAudioMode; quality: StreamQuality }) {
+    if (!state().channelId) return;
+    if (this.screenStream) this.stopStream(false);
+    const q = QUALITY[opts.quality];
+    const desktop = window.eloDesktop;
+    const video: MediaTrackConstraints = {
+      frameRate: { ideal: q.fps, max: q.fps },
+      ...(q.height ? { height: { ideal: q.height, max: q.height } } : {}),
+    };
+
+    let display: MediaStream;
+    try {
+      if (desktop && opts.sourceId) {
+        await desktop.selectSource(opts.sourceId, opts.audio === 'loopback');
+        display = await navigator.mediaDevices.getDisplayMedia({ video, audio: opts.audio === 'loopback' });
+      } else {
+        // No navegador: o próprio Chrome mostra o seletor. Aba + "compartilhar
+        // áudio da aba" já não tem eco, porque só pega o som daquela aba.
+        display = await navigator.mediaDevices.getDisplayMedia({
+          video,
+          audio:
+            opts.audio === 'none'
+              ? false
+              : ({ echoCancellation: false, noiseSuppression: false, autoGainControl: false, restrictOwnAudio: true } as any),
+          systemAudio: 'include',
+          selfBrowserSurface: 'exclude',
+        } as DisplayMediaStreamOptions);
+      }
+    } catch {
+      return; // cancelou o seletor
+    }
+
+    const videoTrack = display.getVideoTracks()[0];
+    videoTrack.contentHint = q.fps >= 60 ? 'motion' : 'detail';
+    let audioTrack: MediaStreamTrack | null = display.getAudioTracks()[0] ?? null;
+    if (audioTrack) audioTrack.contentHint = 'music';
+
+    if (desktop && opts.sourceId && (opts.audio === 'app' || opts.audio === 'system')) {
+      const mode = opts.audio === 'app' && opts.sourceId.startsWith('window:') ? 'app' : 'system';
+      try {
+        this.appAudio = await startAppAudio(opts.sourceId, mode, settings().streamGameVolume, (reason) => {
+          toast(`O som da transmissão parou${reason ? ` (${reason})` : ''}.`, 'error');
+          ui((s) => ({ stream: s.stream ? { ...s.stream, audioActive: false } : null }));
+        });
+        audioTrack = this.appAudio.track;
+      } catch (err: any) {
+        toast(err.message, 'error');
+        audioTrack = null;
+      }
+    }
+
+    const stream = new MediaStream([videoTrack, ...(audioTrack ? [audioTrack] : [])]);
+    this.screenStream = stream;
+    videoTrack.addEventListener('ended', () => {
+      if (this.screenStream === stream) this.stopStream(true);
+    });
+    if (audioTrack) meter('self:screen', new MediaStream([audioTrack]));
+
+    for (const p of this.peers.values()) this.attachScreen(p);
+    ui({
+      streaming: true,
+      localScreen: stream,
+      focus: getStore().sessionId,
+      stream: { sourceName: opts.sourceName, audio: opts.audio, audioActive: Boolean(audioTrack), quality: opts.quality },
+    });
+    play('live');
+    this.publish();
+  }
+
+  stopStream(publish = true) {
+    if (!this.screenStream) return;
+    for (const p of this.peers.values()) {
+      for (const tx of [p.screenVideoTx, p.screenAudioTx]) {
+        if (!tx) continue;
+        tx.sender.replaceTrack(null).catch(() => {});
+        tx.direction = 'inactive';
+      }
+    }
+    this.screenStream.getTracks().forEach((t) => t.stop());
+    this.screenStream = null;
+    this.appAudio?.stop();
+    this.appAudio = null;
+    unmeter('self:screen');
+    ui((s) => ({
+      streaming: false,
+      localScreen: null,
+      stream: null,
+      focus: s.focus === getStore().sessionId ? null : s.focus,
+    }));
+    if (publish) {
+      play('liveEnd');
+      this.publish();
+    }
+  }
+
+  private attachScreen(p: Peer) {
+    const stream = this.screenStream;
+    if (!stream) return;
+    this.sendMediaMap(p);
+    const q = QUALITY[state().stream?.quality ?? settings().streamQuality];
+    const video = stream.getVideoTracks()[0];
+    const audio = stream.getAudioTracks()[0];
+    const reuse = (tx: RTCRtpTransceiver, track: MediaStreamTrack) => {
+      tx.sender.replaceTrack(track);
+      tx.sender.setStreams(stream);
+      tx.direction = 'sendonly';
+    };
+    if (video) {
+      if (p.screenVideoTx) {
+        reuse(p.screenVideoTx, video);
+        const params = p.screenVideoTx.sender.getParameters();
+        if (params.encodings?.[0]) {
+          params.encodings[0].maxBitrate = q.bitrate;
+          params.encodings[0].maxFramerate = q.fps;
+          p.screenVideoTx.sender.setParameters(params).catch(() => {});
+        }
+      } else {
+        p.screenVideoTx = p.pc.addTransceiver(video, {
+          direction: 'sendonly',
+          streams: [stream],
+          sendEncodings: [{ maxBitrate: q.bitrate, maxFramerate: q.fps }],
+        });
+      }
+    }
+    if (audio) {
+      if (p.screenAudioTx) reuse(p.screenAudioTx, audio);
+      else p.screenAudioTx = p.pc.addTransceiver(audio, { direction: 'sendonly', streams: [stream] });
+    }
+  }
+
+  // ------------------------------------------------------------- pares ----
+  private ensurePeer(sessionId: ID, userId: ID): Peer {
+    let p = this.peers.get(sessionId);
+    if (p) return p;
+    const me = getStore().sessionId!;
+    p = new Peer(sessionId, userId, me < sessionId, getStore().ice as RTCConfiguration);
+    this.peers.set(sessionId, p);
+    this.wire(p);
+    this.sendMediaMap(p);
+    if (this.micTrack && this.voiceStream) p.micSender = p.pc.addTrack(this.micTrack, this.voiceStream);
+    else p.pc.addTransceiver('audio', { direction: 'recvonly' });
+    if (this.camTrack) this.attachCamera(p);
+    if (this.screenStream) this.attachScreen(p);
+    ui((s) => ({ remote: { ...s.remote, [sessionId]: { userId, voice: null, screen: null, rev: 0 } } }));
+    this.applyOutput();
+    return p;
+  }
+
+  private closePeer(sessionId: ID) {
+    const p = this.peers.get(sessionId);
+    if (!p) return;
+    this.peers.delete(sessionId);
+    p.close();
+    unmeter(`voice:${sessionId}`);
+    unmeter(`screen:${sessionId}`);
+    ui((s) => {
+      const remote = { ...s.remote };
+      delete remote[sessionId];
+      const peerState = { ...s.peerState };
+      delete peerState[sessionId];
+      return { remote, peerState, focus: s.focus === sessionId ? null : s.focus };
+    });
+  }
+
+  private wire(p: Peer) {
+    const { pc } = p;
+    pc.onnegotiationneeded = () => {
+      p.queue = p.queue.then(async () => {
+        try {
+          p.makingOffer = true;
+          const offer = await pc.createOffer();
+          if (pc.signalingState !== 'stable') return;
+          await pc.setLocalDescription({ type: 'offer', sdp: this.munge(p, offer.sdp!) });
+          this.signal(p, { kind: 'description', description: { type: 'offer', sdp: pc.localDescription!.sdp } });
+        } catch (err) {
+          console.warn('[voz] oferta falhou', err);
+        } finally {
+          p.makingOffer = false;
+        }
+      });
+    };
+
+    pc.onicecandidate = ({ candidate }) => {
+      if (candidate) this.signal(p, { kind: 'candidate', candidate: candidate.toJSON() as any });
+    };
+
+    pc.oniceconnectionstatechange = () => {
+      if (pc.iceConnectionState === 'failed') pc.restartIce();
+    };
+
+    pc.onconnectionstatechange = () => {
+      ui((s) => ({ peerState: { ...s.peerState, [p.sessionId]: pc.connectionState } }));
+    };
+
+    pc.ontrack = (ev) => {
+      const stream = ev.streams[0];
+      if (!stream) return;
+      p.streams.set(stream.id, stream);
+      const bump = () => this.classify(p);
+      stream.onaddtrack = bump;
+      stream.onremovetrack = bump;
+      ev.track.onmute = bump;
+      ev.track.onunmute = bump;
+      this.classify(p);
+    };
+  }
+
+  /** Decide qual stream remoto é a voz e qual é a tela, e liga os <audio>. */
+  private classify(p: Peer) {
+    const voice = (p.remoteMap.voice && p.streams.get(p.remoteMap.voice)) || null;
+    const screen = (p.remoteMap.screen && p.streams.get(p.remoteMap.screen)) || null;
+    if (p.voiceEl.srcObject !== voice) {
+      p.voiceEl.srcObject = voice;
+      if (voice) p.voiceEl.play().catch(() => {});
+      meter(`voice:${p.sessionId}`, voice);
+    }
+    if (p.screenEl.srcObject !== screen) {
+      p.screenEl.srcObject = screen;
+      if (screen) p.screenEl.play().catch(() => {});
+      meter(`screen:${p.sessionId}`, screen && screen.getAudioTracks().length ? screen : null);
+    }
+    this.applyVolumes();
+    ui((s) => {
+      const prev = s.remote[p.sessionId];
+      return {
+        remote: { ...s.remote, [p.sessionId]: { userId: p.userId, voice, screen, rev: (prev?.rev ?? 0) + 1 } },
+      };
+    });
+  }
+
+  private sendMediaMap(p: Peer) {
+    this.signal(p, { kind: 'media', voice: this.voiceStream?.id ?? null, screen: this.screenStream?.id ?? null });
+  }
+
+  private munge(p: Peer, sdp: string) {
+    const ids = [this.screenStream?.id, p.remoteMap.screen];
+    const mids = audioMidsForStreams(sdp, ids);
+    for (const m of audioMidsForStreams(p.pc.remoteDescription?.sdp, ids)) mids.add(m);
+    return enableStereo(sdp, mids);
+  }
+
+  private signal(p: Peer, data: RtcSignal) {
+    send({ op: 'rtc.signal', to: p.sessionId, data });
+  }
+
+  private onSignal(from: ID, fromUser: ID, data: RtcSignal) {
+    if (!state().channelId) return;
+    const p = this.ensurePeer(from, fromUser);
+    p.queue = p.queue.then(async () => {
+      const { pc } = p;
+      try {
+        if (data.kind === 'media') {
+          p.remoteMap = { voice: data.voice, screen: data.screen };
+          this.classify(p);
+          return;
+        }
+        if (data.kind === 'description') {
+          const desc = data.description as RTCSessionDescriptionInit;
+          const readyForOffer = !p.makingOffer && (pc.signalingState === 'stable' || p.settingAnswer);
+          const collision = desc.type === 'offer' && !readyForOffer;
+          p.ignoreOffer = !p.polite && collision;
+          if (p.ignoreOffer) return;
+          p.settingAnswer = desc.type === 'answer';
+          await pc.setRemoteDescription(desc);
+          p.settingAnswer = false;
+          if (desc.type === 'offer') {
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription({ type: 'answer', sdp: this.munge(p, answer.sdp!) });
+            this.signal(p, { kind: 'description', description: { type: 'answer', sdp: pc.localDescription!.sdp } });
+          }
+          return;
+        }
+        if (data.kind === 'candidate') {
+          try {
+            await pc.addIceCandidate(data.candidate);
+          } catch (err) {
+            if (!p.ignoreOffer) throw err;
+          }
+        }
+      } catch (err) {
+        console.warn('[voz] sinal falhou', data.kind, err);
+      }
+    });
+  }
+
+  // ------------------------------------------------------ volume/saída ----
+  applyVolumes() {
+    const s = settings();
+    const { deafened, streamVolumes } = state();
+    for (const p of this.peers.values()) {
+      const muted = deafened || s.locallyMuted[p.userId];
+      p.voiceEl.muted = Boolean(muted);
+      p.voiceEl.volume = Math.max(0, Math.min(1, s.userVolumes[p.userId] ?? 1));
+      p.screenEl.muted = deafened;
+      p.screenEl.volume = Math.max(0, Math.min(1, streamVolumes[p.sessionId] ?? s.watchVolume));
+    }
+  }
+
+  setStreamVolume(sessionId: ID, volume: number) {
+    ui((s) => ({ streamVolumes: { ...s.streamVolumes, [sessionId]: volume } }));
+    this.applyVolumes();
+  }
+
+  private applyOutput() {
+    const id = settings().outputDeviceId;
+    const sink = id === 'default' ? '' : id;
+    for (const p of this.peers.values()) {
+      for (const el of [p.voiceEl, p.screenEl] as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> })[]) {
+        if (el.setSinkId && (el as any).sinkId !== sink) el.setSinkId(sink).catch(() => {});
+      }
+    }
+  }
+
+  setFocus(sessionId: ID | null) {
+    ui({ focus: sessionId });
+  }
+
+  // -------------------------------------------------------------- rede ----
+  private publish() {
+    const s = state();
+    if (!s.channelId) return;
+    send({ op: 'voice.update', muted: s.muted, deafened: s.deafened, camera: s.camera, streaming: s.streaming });
+  }
+
+  private async collectStats() {
+    const rtts: number[] = [];
+    let relay = false;
+    for (const p of this.peers.values()) {
+      if (p.pc.connectionState !== 'connected') continue;
+      try {
+        const report = await p.pc.getStats();
+        let pairId: string | undefined;
+        report.forEach((r: any) => {
+          if (r.type === 'transport' && r.selectedCandidatePairId) pairId = r.selectedCandidatePairId;
+        });
+        report.forEach((r: any) => {
+          const selected = pairId ? r.id === pairId : r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded';
+          if (r.type === 'candidate-pair' && selected) {
+            if (typeof r.currentRoundTripTime === 'number') rtts.push(r.currentRoundTripTime * 1000);
+            const local = report.get(r.localCandidateId) as any;
+            if (local?.candidateType === 'relay') relay = true;
+          }
+        });
+      } catch {}
+    }
+    ui({
+      ping: rtts.length ? Math.round(rtts.reduce((a, b) => a + b, 0) / rtts.length) : null,
+      route: rtts.length ? (relay ? 'relay' : 'direct') : null,
+    });
+  }
+
+  // -------------------------------------------- eventos do servidor -------
+  private onEvent(e: ServerEvent) {
+    const mine = state().channelId;
+    switch (e.t) {
+      case 'ready':
+        // Reconectou: o servidor esqueceu nossa voz. Recomeça a malha.
+        if (mine) {
+          for (const id of [...this.peers.keys()]) this.closePeer(id);
+          this.joinedConfirmed = false;
+          ui({ status: 'connecting' });
+          send({ op: 'voice.join', channelId: mine });
+        }
+        break;
+      case 'voice.state':
+        this.onVoiceState(e.state);
+        break;
+      case 'voice.leave':
+        if (this.peers.has(e.sessionId)) {
+          this.closePeer(e.sessionId);
+          play('leave');
+        }
+        break;
+      case 'voice.kicked':
+        if (mine) {
+          this.leave(false);
+          toast(e.reason === 'moved' ? 'Você entrou na voz em outra janela.' : 'Você saiu do canal de voz.', 'info');
+        }
+        break;
+      case 'rtc.signal':
+        this.onSignal(e.from, e.fromUser, e.data);
+        break;
+      case 'channel.delete':
+        if (mine === e.channelId) this.leave(true);
+        break;
+    }
+  }
+
+  private onVoiceState(v: VoiceState) {
+    const mine = state().channelId;
+    const me = getStore().sessionId;
+    if (!mine) return;
+    if (v.sessionId === me) {
+      if (v.channelId === mine && !this.joinedConfirmed) {
+        this.joinedConfirmed = true;
+        ui({ status: 'connected' });
+        play('selfJoin');
+        this.publish();
+        for (const other of Object.values(getStore().voice)) {
+          if (other.channelId === mine && other.sessionId !== me) this.ensurePeer(other.sessionId, other.userId);
+        }
+      }
+      return;
+    }
+    if (!this.joinedConfirmed) return;
+    if (v.channelId === mine) {
+      if (!this.peers.has(v.sessionId)) {
+        this.ensurePeer(v.sessionId, v.userId);
+        play('join');
+      }
+    } else if (this.peers.has(v.sessionId)) {
+      this.closePeer(v.sessionId);
+      play('leave');
+    }
+  }
+}
+
+export const voice = new VoiceEngine();

@@ -1,0 +1,234 @@
+// ============================================================================
+// ELO — processo principal do Electron.
+//
+// O app em si é React (src/) e fala com o servidor do Elo por HTTP/WebSocket.
+// Aqui fica só o que o navegador não resolve sozinho:
+//   1. servir a interface pelo protocolo elo:// (contexto seguro, sem file://);
+//   2. permissões de câmera/microfone;
+//   3. seletor de tela/janela com miniaturas;
+//   4. captura de áudio SÓ do jogo (ou do PC menos o Elo) via helper nativo —
+//      é isso que impede a voz dos outros de voltar na transmissão.
+// ============================================================================
+
+const {
+  app,
+  BrowserWindow,
+  desktopCapturer,
+  ipcMain,
+  net,
+  protocol,
+  session,
+  shell,
+} = require('electron');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { AppAudioCapture, isSupported } = require('./app-audio.cjs');
+
+const DEV_URL = process.env.ELO_DEV_URL || '';
+const WEB_ROOT = path.join(__dirname, '..', 'web-dist');
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'elo',
+    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true },
+  },
+]);
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+}
+
+/** @type {BrowserWindow | null} */
+let mainWindow = null;
+const appAudio = new AppAudioCapture(app);
+
+/** Fonte escolhida no seletor do app, esperando o getDisplayMedia() da página. */
+let pendingSource = null; // { id, systemLoopback }
+
+function createWindow() {
+  const isWin = process.platform === 'win32';
+  const win = new BrowserWindow({
+    width: 1340,
+    height: 840,
+    minWidth: 960,
+    minHeight: 600,
+    show: false,
+    backgroundColor: '#0F0E0C',
+    title: 'Elo',
+    autoHideMenuBar: true,
+    titleBarStyle: isWin || process.platform === 'darwin' ? 'hidden' : 'default',
+    titleBarOverlay: isWin ? { color: '#0F0E0C', symbolColor: '#BDB5A8', height: 34 } : undefined,
+    trafficLightPosition: { x: 14, y: 11 },
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      preload: path.join(__dirname, 'preload.cjs'),
+      backgroundThrottling: false, // a chamada continua fluida com a janela minimizada
+    },
+  });
+
+  win.once('ready-to-show', () => win.show());
+
+  // Links externos abrem no navegador; a janela do Elo nunca navega para fora.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (event, url) => {
+    const allowed = DEV_URL ? url.startsWith(DEV_URL) : url.startsWith('elo://');
+    if (!allowed) event.preventDefault();
+  });
+
+  win.on('focus', () => win.flashFrame(false));
+
+  win.loadURL(DEV_URL || 'elo://app/index.html');
+
+  // Autoteste visual: ELO_CAPTURE=arquivo.png tira um print depois de carregar.
+  if (process.env.ELO_CAPTURE) {
+    win.webContents.once('did-finish-load', () => {
+      setTimeout(async () => {
+        const image = await win.webContents.capturePage();
+        require('node:fs').writeFileSync(process.env.ELO_CAPTURE, image.toPNG());
+        if (process.env.ELO_CAPTURE_QUIT) app.quit();
+      }, Number(process.env.ELO_CAPTURE_DELAY || 2500));
+    });
+  }
+
+  return win;
+}
+
+function serveInterface() {
+  protocol.handle('elo', (request) => {
+    const { pathname } = new URL(request.url);
+    const rel = decodeURIComponent(pathname).replace(/^\/+/, '') || 'index.html';
+    const file = path.normalize(path.join(WEB_ROOT, rel));
+    if (!file.startsWith(WEB_ROOT)) return new Response('proibido', { status: 403 });
+    return net.fetch(pathToFileURL(file).toString());
+  });
+}
+
+function setupPermissions() {
+  const s = session.defaultSession;
+  const allowed = new Set([
+    'media',
+    'display-capture',
+    'notifications',
+    'clipboard-sanitized-write',
+    'fullscreen',
+    'speaker-selection',
+  ]);
+  s.setPermissionRequestHandler((_wc, permission, callback) => callback(allowed.has(permission)));
+  s.setPermissionCheckHandler((_wc, permission) => allowed.has(permission));
+
+  // getDisplayMedia() da página cai aqui. A pessoa já escolheu a fonte no
+  // seletor do Elo (elo:select-source), então só devolvemos ela.
+  s.setDisplayMediaRequestHandler(
+    async (request, callback) => {
+      try {
+        const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } });
+        const wanted = pendingSource;
+        pendingSource = null;
+        const source = (wanted && sources.find((src) => src.id === wanted.id)) || null;
+        if (!source) return callback({});
+        const loopback = wanted.systemLoopback && request.audioRequested && process.platform === 'win32';
+        callback({ video: source, audio: loopback ? 'loopback' : undefined });
+      } catch (err) {
+        console.error('[elo] display media', err);
+        callback({});
+      }
+    },
+    { useSystemPicker: false },
+  );
+}
+
+function setupIpc() {
+  ipcMain.handle('elo:capabilities', () => ({
+    platform: process.platform,
+    appAudio: isSupported(app),
+    version: app.getVersion(),
+  }));
+
+  ipcMain.handle('elo:get-sources', async () => {
+    const own = mainWindow && !mainWindow.isDestroyed() ? mainWindow.getMediaSourceId() : '';
+    const sources = await desktopCapturer.getSources({
+      types: ['window', 'screen'],
+      thumbnailSize: { width: 480, height: 270 },
+      fetchWindowIcons: true,
+    });
+    return sources
+      .filter((src) => src.id !== own)
+      .map((src) => ({
+        id: src.id,
+        name: src.name,
+        kind: src.id.startsWith('screen:') ? 'screen' : 'window',
+        thumbnail: src.thumbnail && !src.thumbnail.isEmpty() ? src.thumbnail.toDataURL() : null,
+        icon: src.appIcon && !src.appIcon.isEmpty() ? src.appIcon.toDataURL() : null,
+      }));
+  });
+
+  ipcMain.handle('elo:select-source', (_e, { id, systemLoopback }) => {
+    pendingSource = { id: String(id), systemLoopback: Boolean(systemLoopback) };
+    return true;
+  });
+
+  ipcMain.handle('elo:app-audio-start', async (event, { sourceId, mode }) => {
+    if (!isSupported(app)) return { ok: false, reason: 'unsupported' };
+    // "app": só o processo dono da janela escolhida (o jogo).
+    // "system": tudo que toca no PC, menos o próprio Elo e os filhos dele
+    //           (é no processo de áudio filho que as vozes da chamada tocam).
+    let target;
+    const match = /^window:(\d+):/.exec(String(sourceId || ''));
+    if (mode === 'app' && match) target = { hwnd: Number(match[1]), mode: 'include' };
+    else target = { pid: process.pid, mode: 'exclude' };
+
+    const sender = event.sender;
+    try {
+      const info = await appAudio.start(
+        target,
+        (chunk) => {
+          if (!sender.isDestroyed()) sender.send('elo:app-audio-chunk', chunk);
+        },
+        (end) => {
+          if (!sender.isDestroyed()) sender.send('elo:app-audio-ended', end);
+        },
+      );
+      return { ok: true, ...info, mode: target.mode };
+    } catch (err) {
+      return { ok: false, reason: String(err && err.message ? err.message : err) };
+    }
+  });
+
+  ipcMain.handle('elo:app-audio-stop', () => {
+    appAudio.stop();
+    return true;
+  });
+
+  ipcMain.on('elo:flash', () => {
+    if (mainWindow && !mainWindow.isFocused()) mainWindow.flashFrame(true);
+  });
+}
+
+app.whenReady().then(() => {
+  if (process.platform === 'win32') app.setAppUserModelId('dev.kayan.elo');
+  serveInterface();
+  setupPermissions();
+  setupIpc();
+  mainWindow = createWindow();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) mainWindow = createWindow();
+  });
+});
+
+app.on('second-instance', () => {
+  if (!mainWindow) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.focus();
+});
+
+app.on('before-quit', () => appAudio.stop());
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});

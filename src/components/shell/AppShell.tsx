@@ -1,0 +1,48 @@
+import { useEffect } from 'react';
+import { openServer, rememberedServer, useStore } from '../../lib/store.ts';
+import { ChatView } from '../chat/ChatView.tsx';
+import { HomeView } from '../home/HomeView.tsx';
+import { VoiceStage } from '../voice/VoiceStage.tsx';
+import { MemberList } from './MemberList.tsx';
+import { ServerRail } from './ServerRail.tsx';
+import { HomeSidebar, ServerSidebar } from './Sidebar.tsx';
+
+let restored = false;
+
+export function AppShell() {
+  const view = useStore((s) => s.view);
+  const channel = useStore((s) => (s.view.kind === 'server' && s.view.channelId ? s.channels[s.view.channelId] : null));
+  const memberList = useStore((s) => s.memberList);
+
+  // Volta para o último servidor aberto quando o app reabre.
+  useEffect(() => {
+    if (restored) return;
+    restored = true;
+    const last = rememberedServer();
+    if (last && useStore.getState().servers[last]) openServer(last);
+  }, []);
+
+  const showMembers = view.kind === 'server' && memberList && channel?.type === 'text';
+
+  return (
+    <div className={`shell${showMembers ? ' with-members' : ''}`}>
+      <ServerRail />
+      {view.kind === 'home' ? <HomeSidebar /> : <ServerSidebar serverId={view.serverId} />}
+      <main className="main">
+        {view.kind === 'home' ? (
+          <HomeView />
+        ) : channel?.type === 'voice' ? (
+          <VoiceStage channelId={channel.id} />
+        ) : channel ? (
+          <ChatView channelId={channel.id} />
+        ) : (
+          <div className="empty-main">
+            <p className="label">sem canais</p>
+            <p>Esse servidor ainda não tem canal de texto.</p>
+          </div>
+        )}
+      </main>
+      {showMembers && <MemberList serverId={view.serverId} />}
+    </div>
+  );
+}

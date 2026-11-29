@@ -1,0 +1,67 @@
+import type { ApiError as ApiErrorBody } from '../../shared/protocol.ts';
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly field?: string;
+  constructor(status: number, body: Partial<ApiErrorBody>) {
+    super(body.message || 'Não deu certo. Tente de novo.');
+    this.status = status;
+    this.code = body.error || 'unknown';
+    this.field = body.field;
+  }
+}
+
+let baseUrl = '';
+let authToken: string | null = null;
+let onUnauthorized: () => void = () => {};
+
+export function configureApi(opts: { baseUrl?: string; token?: string | null; onUnauthorized?: () => void }) {
+  if (opts.baseUrl !== undefined) baseUrl = opts.baseUrl.replace(/\/+$/, '');
+  if (opts.token !== undefined) authToken = opts.token;
+  if (opts.onUnauthorized) onUnauthorized = opts.onUnauthorized;
+}
+
+export function apiBase() {
+  return baseUrl;
+}
+
+export async function api<T>(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${baseUrl}/api${path}`, {
+      method,
+      headers: {
+        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+        ...(authToken ? { authorization: `Bearer ${authToken}` } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(0, { error: 'network', message: 'Sem resposta do servidor. Ele está no ar?' });
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401 && authToken && !path.startsWith('/auth/')) onUnauthorized();
+    throw new ApiError(res.status, data);
+  }
+  return data as T;
+}
+
+/** Normaliza o que a pessoa digita: "meupc:3000" → "http://meupc:3000". */
+export function normalizeServerUrl(input: string): string {
+  let url = input.trim();
+  if (!url) return '';
+  if (!/^https?:\/\//i.test(url)) url = (/^(localhost|127\.|192\.168\.|10\.)/.test(url) ? 'http://' : 'https://') + url;
+  return url.replace(/\/+$/, '');
+}
+
+export async function probeServer(url: string): Promise<{ ok: boolean; registration?: boolean }> {
+  try {
+    const res = await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(4000) });
+    const data = await res.json();
+    return { ok: data?.app === 'elo', registration: data?.registration };
+  } catch {
+    return { ok: false };
+  }
+}

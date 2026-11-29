@@ -1,25 +1,79 @@
 {
   "name": "elo",
-  "version": "2.2.0",
-  "description": "Chamada de vídeo em malha para até 3 pessoas, ponto a ponto, com entrada por código curto de sala.",
+  "version": "3.0.0",
+  "description": "Servidores, canais de texto e voz, e transmissão de jogo sem eco. Desktop (Electron) + servidor próprio.",
   "author": "Kayan",
   "license": "MIT",
-  "main": "main.js",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
-    "start": "electron .",
-    "dist:win": "electron-builder --win",
-    "dist:mac": "electron-builder --mac",
-    "dist:linux": "electron-builder --linux"
+    "dev": "concurrently -k -n server,web,app -c yellow,cyan,green \"npm:dev:server\" \"npm:dev:web\" \"npm:dev:app\"",
+    "dev:server": "node --watch --disable-warning=ExperimentalWarning server/src/index.ts",
+    "dev:web": "vite",
+    "dev:app": "node scripts/build-audio-helper.mjs && node scripts/wait-for.mjs http://localhost:5173 && cross-env ELO_DEV_URL=http://localhost:5173 electron .",
+    "server": "node --disable-warning=ExperimentalWarning server/src/index.ts",
+    "build:web": "vite build",
+    "build:native": "node scripts/build-audio-helper.mjs",
+    "start": "npm run build:web && npm run build:native && electron .",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --disable-warning=ExperimentalWarning --test server/test/*.test.ts",
+    "dist:win": "npm run build:web && npm run build:native && electron-builder --win",
+    "dist:mac": "npm run build:web && electron-builder --mac",
+    "dist:linux": "npm run build:web && electron-builder --linux"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "hono": "^4.13.23",
+    "ws": "^8.23.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "electron": "^32.0.0",
-    "electron-builder": "^25.0.0"
+    "@fontsource-variable/archivo": "^5.3.0",
+    "@fontsource-variable/martian-mono": "^5.3.0",
+    "@phosphor-icons/react": "^2.1.10",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.187.0",
+    "@types/ws": "^8.18.2",
+    "@vitejs/plugin-react": "^6.3.0",
+    "concurrently": "^10.0.7",
+    "cross-env": "^10.0.0",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.187.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "zustand": "^5.1.0"
   },
   "build": {
     "appId": "dev.kayan.elo",
     "productName": "Elo",
-    "files": ["main.js", "preload.js", "index.html", "package.json", "vendor/**/*"],
-    "win": { "target": "nsis" },
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "electron/**/*",
+      "web-dist/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "native/bin",
+        "to": "native",
+        "filter": [
+          "*.exe"
+        ]
+      }
+    ],
+    "win": {
+      "target": "nsis"
+    },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
@@ -29,10 +83,13 @@
       "target": "dmg",
       "category": "public.app-category.social-networking",
       "extendInfo": {
-        "NSCameraUsageDescription": "O Elo usa a câmera para a chamada de vídeo.",
-        "NSMicrophoneUsageDescription": "O Elo usa o microfone para a chamada de voz."
+        "NSCameraUsageDescription": "O Elo usa a câmera nas salas de voz.",
+        "NSMicrophoneUsageDescription": "O Elo usa o microfone nas salas de voz."
       }
     },
-    "linux": { "target": "AppImage", "category": "Network" }
+    "linux": {
+      "target": "AppImage",
+      "category": "Network"
+    }
   }
 }

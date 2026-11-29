@@ -1,0 +1,355 @@
+import { X } from '@phosphor-icons/react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  type ButtonHTMLAttributes,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
+import type { PresenceStatus, PublicUser } from '../../../shared/protocol.ts';
+import { initials } from '../../lib/format.ts';
+import { subscribeLevel } from '../../lib/voice/levels.ts';
+
+// ------------------------------------------------------------- Avatar -----
+export function Avatar({
+  user,
+  size = 32,
+  status,
+  speaking,
+  ring = 'var(--ink-1)',
+}: {
+  user: Pick<PublicUser, 'displayName' | 'accent' | 'avatar'> | null | undefined;
+  size?: number;
+  status?: PresenceStatus;
+  speaking?: boolean;
+  ring?: string;
+}) {
+  const name = user?.displayName || '?';
+  const style = {
+    '--size': `${size}px`,
+    '--accent': user?.accent || 'var(--paper-4)',
+    '--ring': ring,
+  } as CSSProperties;
+  return (
+    <span className={`avatar${speaking ? ' is-speaking' : ''}`} style={style} aria-hidden="true">
+      {user?.avatar ? <img src={user.avatar} alt="" draggable={false} /> : <span className="avatar-initials">{initials(name)}</span>}
+      {status && <i className={`status-dot status-${status}`} />}
+    </span>
+  );
+}
+
+export function ServerIcon({
+  server,
+  size = 48,
+}: {
+  server: { name: string; accent: string; icon: string | null };
+  size?: number;
+}) {
+  return (
+    <span className="server-icon" style={{ '--size': `${size}px`, '--accent': server.accent } as CSSProperties}>
+      {server.icon ? <img src={server.icon} alt="" draggable={false} /> : <span>{initials(server.name, 3)}</span>}
+    </span>
+  );
+}
+
+// ------------------------------------------------------------- Button -----
+type Variant = 'primary' | 'ghost' | 'quiet' | 'danger' | 'live';
+export function Button({
+  variant = 'ghost',
+  size = 'md',
+  loading,
+  icon,
+  children,
+  className = '',
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: Variant;
+  size?: 'sm' | 'md' | 'lg';
+  loading?: boolean;
+  icon?: ReactNode;
+}) {
+  return (
+    <button
+      className={`btn btn-${variant} btn-${size}${loading ? ' is-loading' : ''} ${className}`}
+      disabled={loading || rest.disabled}
+      {...rest}
+    >
+      {icon && <span className="btn-icon">{icon}</span>}
+      {children && <span className="btn-text">{children}</span>}
+    </button>
+  );
+}
+
+export function IconButton({
+  label,
+  children,
+  active,
+  danger,
+  className = '',
+  tipSide = 'top',
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; active?: boolean; danger?: boolean; tipSide?: 'top' | 'bottom' | 'right' | 'left' }) {
+  return (
+    <button
+      className={`icon-btn${active ? ' is-active' : ''}${danger ? ' is-danger' : ''} ${className}`}
+      aria-label={label}
+      data-tip={label}
+      data-tip-side={tipSide}
+      {...rest}
+    >
+      {children}
+    </button>
+  );
+}
+
+// -------------------------------------------------------------- Field -----
+export function Field({
+  label,
+  hint,
+  error,
+  children,
+  htmlFor,
+}: {
+  label: string;
+  hint?: ReactNode;
+  error?: string | null;
+  children: ReactNode;
+  htmlFor?: string;
+}) {
+  return (
+    <div className={`field${error ? ' has-error' : ''}`}>
+      <label className="field-label label" htmlFor={htmlFor}>
+        {label}
+      </label>
+      {children}
+      {error ? (
+        <p className="field-error" role="alert">
+          {error}
+        </p>
+      ) : hint ? (
+        <p className="field-hint">{hint}</p>
+      ) : null}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------- Switch -----
+export function Switch({
+  checked,
+  onChange,
+  label,
+  description,
+  disabled,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+  description?: ReactNode;
+  disabled?: boolean;
+}) {
+  const id = useId();
+  return (
+    <div className={`switch-row${disabled ? ' is-disabled' : ''}`}>
+      <div className="grow">
+        <label htmlFor={id} className="switch-label">
+          {label}
+        </label>
+        {description && <p className="switch-desc">{description}</p>}
+      </div>
+      <button
+        id={id}
+        role="switch"
+        aria-checked={checked}
+        disabled={disabled}
+        className={`switch${checked ? ' is-on' : ''}`}
+        onClick={() => onChange(!checked)}
+      >
+        <i />
+      </button>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------- Slider -----
+export function Slider({
+  value,
+  min = 0,
+  max = 1,
+  step = 0.01,
+  onChange,
+  label,
+  format = (v) => `${Math.round(v * 100)}%`,
+  marks,
+}: {
+  value: number;
+  min?: number;
+  max?: number;
+  step?: number;
+  onChange: (v: number) => void;
+  label: string;
+  format?: (v: number) => string;
+  marks?: number[];
+}) {
+  const pct = ((value - min) / (max - min)) * 100;
+  return (
+    <div className="slider">
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        aria-label={label}
+        aria-valuetext={format(value)}
+        onChange={(e) => onChange(Number(e.target.value))}
+        style={{ '--pct': `${pct}%` } as CSSProperties}
+      />
+      <output className="slider-value mono">{format(value)}</output>
+      {marks && (
+        <div className="slider-marks" aria-hidden="true">
+          {marks.map((m) => (
+            <i key={m} style={{ left: `${((m - min) / (max - min)) * 100}%` }} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------- Segmented -----
+export function Segmented<T extends string>({
+  options,
+  value,
+  onChange,
+  label,
+}: {
+  options: { value: T; label: string; disabled?: boolean }[];
+  value: T;
+  onChange: (v: T) => void;
+  label: string;
+}) {
+  return (
+    <div className="segmented" role="radiogroup" aria-label={label}>
+      {options.map((o) => (
+        <button
+          key={o.value}
+          role="radio"
+          aria-checked={value === o.value}
+          disabled={o.disabled}
+          className={value === o.value ? 'is-on' : ''}
+          onClick={() => onChange(o.value)}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// -------------------------------------------------------------- Modal -----
+export function Modal({
+  title,
+  eyebrow,
+  onClose,
+  children,
+  footer,
+  width = 480,
+  className = '',
+}: {
+  title: ReactNode;
+  eyebrow?: string;
+  onClose: () => void;
+  children: ReactNode;
+  footer?: ReactNode;
+  width?: number;
+  className?: string;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    const first = ref.current?.querySelector<HTMLElement>('input, textarea, select, button:not(.modal-close)');
+    first?.focus();
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div
+        ref={ref}
+        className={`modal ${className}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        style={{ width }}
+      >
+        <header className="modal-head">
+          <div>
+            {eyebrow && <p className="label modal-eyebrow">{eyebrow}</p>}
+            <h2 id={titleId} className="modal-title">
+              {title}
+            </h2>
+          </div>
+          <button className="modal-close" onClick={onClose} aria-label="Fechar">
+            <X size={18} weight="bold" />
+          </button>
+        </header>
+        <div className="modal-body">{children}</div>
+        {footer && <footer className="modal-foot">{footer}</footer>}
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------- VU meter (LEDs) --------
+/**
+ * Medidor de segmentos, tipo mesa de som. Lê o nível por assinatura e
+ * acende os LEDs direto no DOM — sem re-render do React.
+ */
+export function VuMeter({
+  levelKey,
+  segments = 14,
+  threshold,
+  className = '',
+}: {
+  levelKey: string;
+  segments?: number;
+  threshold?: number;
+  className?: string;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const leds = [...el.children] as HTMLElement[];
+    return subscribeLevel(levelKey, (level) => {
+      const lit = Math.round(level * segments);
+      for (let i = 0; i < leds.length; i++) leds[i].classList.toggle('on', i < lit);
+    });
+  }, [levelKey, segments]);
+  return (
+    <div className={`vu ${className}`} ref={ref} aria-hidden="true">
+      {Array.from({ length: segments }, (_, i) => {
+        const pos = i / segments;
+        const zone = pos > 0.84 ? 'hot' : pos > 0.64 ? 'warm' : 'ok';
+        return <i key={i} className={`vu-${zone}`} />;
+      })}
+      {threshold !== undefined && <b className="vu-threshold" style={{ left: `${threshold * 100}%` }} />}
+    </div>
+  );
+}
+
+export function Kbd({ children }: { children: ReactNode }) {
+  return <kbd className="kbd">{children}</kbd>;
+}
+
+export function StatusDot({ status }: { status: PresenceStatus }) {
+  return <i className={`status-dot status-${status} is-inline`} />;
+}
