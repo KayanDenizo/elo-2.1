@@ -72,6 +72,13 @@
         "filter": [
           "*.exe"
         ]
+      },
+      {
+        "from": "native",
+        "to": "native",
+        "filter": [
+          "EloAudioCapture.cs"
+        ]
       }
     ],
     "win": {

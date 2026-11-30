@@ -106,7 +106,7 @@ namespace Elo
         public static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
     }
 
-    static class Program
+    public static class Program
     {
         const string VirtualProcessLoopback = "VAD\\Process_Loopback";
         static readonly Guid IID_IAudioClient = new Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2");
@@ -132,7 +132,7 @@ namespace Elo
         static string Hex(int hr) { return "0x" + hr.ToString("X8"); }
 
         [MTAThread]
-        static int Main(string[] args)
+        public static int Main(string[] args)
         {
             uint pid = 0;
             long hwnd = 0;
