@@ -209,7 +209,7 @@ export type ClientOp =
 export type RtcSignal =
   | { kind: 'description'; description: { type: 'offer' | 'answer' | 'pranswer' | 'rollback'; sdp?: string } }
   | { kind: 'candidate'; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } }
-  | { kind: 'media'; voice: string | null; screen: string | null };
+  | { kind: 'media'; voice: string | null; screen: string | null; radio?: string | null };
 
 /** O que o servidor manda para o app. */
 export type ServerEvent =

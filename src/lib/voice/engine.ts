@@ -1,8 +1,9 @@
 // ============================================================================
 // Motor de voz — malha WebRTC entre quem está no mesmo canal de voz.
 //
-//   cada par de pessoas = 1 RTCPeerConnection, com até 4 trilhas por lado:
+//   cada par de pessoas = 1 RTCPeerConnection, com até 5 trilhas por lado:
 //     voz (mic, mono)  ·  câmera  ·  tela  ·  som da tela (estéreo, 160 kbps)
+//     ·  rádio (só de quem é o DJ: o som do Spotify dele, estéreo, 160 kbps)
 //
 // Negociação: padrão "perfect negotiation" do W3C. Os dois lados podem
 // adicionar/remover trilhas a qualquer momento; se as ofertas se cruzarem, o
@@ -20,7 +21,7 @@ import { QUALITY, settings, useSettings, type StreamAudioMode, type StreamQualit
 import { play } from '../sounds.ts';
 import { send } from '../socket.ts';
 import { get as getStore, onServerEvent, toast } from '../store.ts';
-import { startAppAudio, type AppAudioHandle } from './appAudio.ts';
+import { startAppAudio, startSpotifyAudio, type AppAudioHandle } from './appAudio.ts';
 import { meter, unmeter } from './levels.ts';
 import { audioMidsForStreams, enableStereo } from './sdp.ts';
 
@@ -57,6 +58,8 @@ interface VoiceUi {
   route: 'direct' | 'relay' | null;
   streamVolumes: Record<ID, number>;
   focus: ID | null;
+  /** estou mandando o som do meu Spotify para a sala (sou o DJ) */
+  radioSending: boolean;
 }
 
 export const useVoice = create<VoiceUi>(() => ({
@@ -77,6 +80,7 @@ export const useVoice = create<VoiceUi>(() => ({
   route: null,
   streamVolumes: {},
   focus: null,
+  radioSending: false,
 }));
 
 const ui = useVoice.setState;
@@ -92,21 +96,23 @@ class Peer {
   ignoreOffer = false;
   settingAnswer = false;
   queue: Promise<void> = Promise.resolve();
-  remoteMap: { voice: string | null; screen: string | null } = { voice: null, screen: null };
+  remoteMap: { voice: string | null; screen: string | null; radio: string | null } = { voice: null, screen: null, radio: null };
   streams = new Map<string, MediaStream>();
   micSender: RTCRtpSender | null = null;
   camTx: RTCRtpTransceiver | null = null;
   screenVideoTx: RTCRtpTransceiver | null = null;
   screenAudioTx: RTCRtpTransceiver | null = null;
+  radioTx: RTCRtpTransceiver | null = null;
   voiceEl = new Audio();
   screenEl = new Audio();
+  radioEl = new Audio();
 
   constructor(sessionId: ID, userId: ID, polite: boolean, ice: RTCConfiguration) {
     this.sessionId = sessionId;
     this.userId = userId;
     this.polite = polite;
     this.pc = new RTCPeerConnection({ ...ice, bundlePolicy: 'max-bundle' });
-    for (const el of [this.voiceEl, this.screenEl]) {
+    for (const el of [this.voiceEl, this.screenEl, this.radioEl]) {
       el.autoplay = true;
       el.style.display = 'none';
       document.body.appendChild(el);
@@ -117,7 +123,7 @@ class Peer {
     try {
       this.pc.close();
     } catch {}
-    for (const el of [this.voiceEl, this.screenEl]) {
+    for (const el of [this.voiceEl, this.screenEl, this.radioEl]) {
       el.srcObject = null;
       el.remove();
     }
@@ -136,6 +142,11 @@ class VoiceEngine {
   private camTrack: MediaStreamTrack | null = null;
   private screenStream: MediaStream | null = null;
   private appAudio: AppAudioHandle | null = null;
+  private radioStream: MediaStream | null = null;
+  private radioAudio: AppAudioHandle | null = null;
+  private radioStarting: Promise<void> | null = null;
+  /** de quem (sessão) está vindo a rádio que eu ouço — só existe um DJ por sala */
+  private radioFrom: ID | null = null;
   private statsTimer: ReturnType<typeof setInterval> | null = null;
   private wasMutedBeforeDeafen = false;
   private joinedConfirmed = false;
@@ -147,7 +158,7 @@ class VoiceEngine {
     });
     // Volumes por pessoa / dispositivo de saída mudaram nas configurações.
     useSettings.subscribe((s, prev) => {
-      if (s.userVolumes !== prev.userVolumes || s.locallyMuted !== prev.locallyMuted) this.applyVolumes();
+      if (s.userVolumes !== prev.userVolumes || s.locallyMuted !== prev.locallyMuted || s.radioVolume !== prev.radioVolume) this.applyVolumes();
       if (s.outputDeviceId !== prev.outputDeviceId) this.applyOutput();
       if (s.inputGain !== prev.inputGain && this.micGain) this.micGain.gain.value = s.inputGain;
       if (s.streamGameVolume !== prev.streamGameVolume) this.appAudio?.setGain(s.streamGameVolume);
@@ -184,6 +195,7 @@ class VoiceEngine {
     if (!state().channelId) return;
     send({ op: 'voice.leave' });
     this.stopStream(false);
+    this.stopRadio(false);
     this.stopCamera(false);
     for (const p of this.peers.values()) this.closePeer(p.sessionId);
     this.stopMic();
@@ -517,6 +529,66 @@ class VoiceEngine {
     }
   }
 
+  // ------------------------------------------------------- rádio (DJ) ----
+  // Quem é o DJ manda SÓ o som do app do Spotify, numa trilha própria: os
+  // outros controlam o volume da rádio separado das vozes, e as vozes da
+  // chamada nunca entram na música (a captura é por processo).
+
+  /** Liga a captura do Spotify e manda para todo mundo na sala. Lança erro legível. */
+  startRadio(onEnded: (reason?: string) => void): Promise<void> {
+    if (this.radioStream) return Promise.resolve();
+    this.radioStarting ??= (async () => {
+      try {
+        const handle = await startSpotifyAudio(onEnded);
+        if (!state().channelId) {
+          handle.stop(); // saiu da sala enquanto a captura subia
+          return;
+        }
+        this.radioAudio = handle;
+        this.radioStream = new MediaStream([handle.track]);
+        meter('self:radio', this.radioStream);
+        for (const p of this.peers.values()) this.attachRadio(p);
+        ui({ radioSending: true });
+      } finally {
+        this.radioStarting = null;
+      }
+    })();
+    return this.radioStarting;
+  }
+
+  stopRadio(signal = true) {
+    if (!this.radioStream) return;
+    for (const p of this.peers.values()) {
+      if (!p.radioTx) continue;
+      p.radioTx.sender.replaceTrack(null).catch(() => {});
+      p.radioTx.direction = 'inactive';
+    }
+    this.radioAudio?.stop();
+    this.radioAudio = null;
+    this.radioStream = null;
+    unmeter('self:radio');
+    if (signal) for (const p of this.peers.values()) this.sendMediaMap(p);
+    ui({ radioSending: false });
+  }
+
+  get isSendingRadio() {
+    return Boolean(this.radioStream);
+  }
+
+  private attachRadio(p: Peer) {
+    const stream = this.radioStream;
+    const track = stream?.getAudioTracks()[0];
+    if (!stream || !track) return;
+    this.sendMediaMap(p);
+    if (p.radioTx) {
+      p.radioTx.sender.replaceTrack(track);
+      p.radioTx.sender.setStreams(stream);
+      p.radioTx.direction = 'sendonly';
+    } else {
+      p.radioTx = p.pc.addTransceiver(track, { direction: 'sendonly', streams: [stream] });
+    }
+  }
+
   // ------------------------------------------------------------- pares ----
   private ensurePeer(sessionId: ID, userId: ID): Peer {
     let p = this.peers.get(sessionId);
@@ -530,6 +602,7 @@ class VoiceEngine {
     else p.pc.addTransceiver('audio', { direction: 'recvonly' });
     if (this.camTrack) this.attachCamera(p);
     if (this.screenStream) this.attachScreen(p);
+    if (this.radioStream) this.attachRadio(p);
     ui((s) => ({ remote: { ...s.remote, [sessionId]: { userId, voice: null, screen: null, rev: 0 } } }));
     this.applyOutput();
     return p;
@@ -542,6 +615,10 @@ class VoiceEngine {
     p.close();
     unmeter(`voice:${sessionId}`);
     unmeter(`screen:${sessionId}`);
+    if (this.radioFrom === sessionId) {
+      this.radioFrom = null;
+      unmeter('radio:in');
+    }
     ui((s) => {
       const remote = { ...s.remote };
       delete remote[sessionId];
@@ -594,10 +671,22 @@ class VoiceEngine {
     };
   }
 
-  /** Decide qual stream remoto é a voz e qual é a tela, e liga os <audio>. */
+  /** Decide qual stream remoto é a voz, a tela e a rádio, e liga os <audio>. */
   private classify(p: Peer) {
     const voice = (p.remoteMap.voice && p.streams.get(p.remoteMap.voice)) || null;
     const screen = (p.remoteMap.screen && p.streams.get(p.remoteMap.screen)) || null;
+    const radio = (p.remoteMap.radio && p.streams.get(p.remoteMap.radio)) || null;
+    if (p.radioEl.srcObject !== radio) {
+      p.radioEl.srcObject = radio;
+      if (radio) {
+        p.radioEl.play().catch(() => {});
+        this.radioFrom = p.sessionId;
+        meter('radio:in', radio);
+      } else if (this.radioFrom === p.sessionId) {
+        this.radioFrom = null;
+        unmeter('radio:in');
+      }
+    }
     if (p.voiceEl.srcObject !== voice) {
       p.voiceEl.srcObject = voice;
       if (voice) p.voiceEl.play().catch(() => {});
@@ -618,11 +707,17 @@ class VoiceEngine {
   }
 
   private sendMediaMap(p: Peer) {
-    this.signal(p, { kind: 'media', voice: this.voiceStream?.id ?? null, screen: this.screenStream?.id ?? null });
+    this.signal(p, {
+      kind: 'media',
+      voice: this.voiceStream?.id ?? null,
+      screen: this.screenStream?.id ?? null,
+      radio: this.radioStream?.id ?? null,
+    });
   }
 
   private munge(p: Peer, sdp: string) {
-    const ids = [this.screenStream?.id, p.remoteMap.screen];
+    // som da tela e rádio: estéreo e bitrate de música (o mic continua mono)
+    const ids = [this.screenStream?.id, p.remoteMap.screen, this.radioStream?.id, p.remoteMap.radio];
     const mids = audioMidsForStreams(sdp, ids);
     for (const m of audioMidsForStreams(p.pc.remoteDescription?.sdp, ids)) mids.add(m);
     return enableStereo(sdp, mids);
@@ -639,7 +734,7 @@ class VoiceEngine {
       const { pc } = p;
       try {
         if (data.kind === 'media') {
-          p.remoteMap = { voice: data.voice, screen: data.screen };
+          p.remoteMap = { voice: data.voice, screen: data.screen, radio: data.radio ?? null };
           this.classify(p);
           return;
         }
@@ -682,6 +777,8 @@ class VoiceEngine {
       p.voiceEl.volume = Math.max(0, Math.min(1, s.userVolumes[p.userId] ?? 1));
       p.screenEl.muted = deafened;
       p.screenEl.volume = Math.max(0, Math.min(1, streamVolumes[p.sessionId] ?? s.watchVolume));
+      p.radioEl.muted = deafened;
+      p.radioEl.volume = Math.max(0, Math.min(1, s.radioVolume));
     }
   }
 
@@ -694,7 +791,7 @@ class VoiceEngine {
     const id = settings().outputDeviceId;
     const sink = id === 'default' ? '' : id;
     for (const p of this.peers.values()) {
-      for (const el of [p.voiceEl, p.screenEl] as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> })[]) {
+      for (const el of [p.voiceEl, p.screenEl, p.radioEl] as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> })[]) {
         if (el.setSinkId && (el as any).sinkId !== sink) el.setSinkId(sink).catch(() => {});
       }
     }

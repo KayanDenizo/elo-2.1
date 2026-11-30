@@ -52,6 +52,8 @@ export interface Settings {
 
   /** Tocar a rádio da sala no meu Spotify, sincronizado com a galera. */
   spotifyListen: boolean;
+  /** 0..1 — volume da rádio quando ela vem pela chamada (alguém é o DJ). */
+  radioVolume: number;
 }
 
 const DEFAULTS: Settings = {
@@ -86,6 +88,7 @@ const DEFAULTS: Settings = {
   presence: 'online',
 
   spotifyListen: true,
+  radioVolume: 0.7,
 };
 
 interface SettingsStore extends Settings {
