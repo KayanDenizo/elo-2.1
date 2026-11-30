@@ -268,7 +268,7 @@ function VoicePanel() {
   const quality = ping === null ? 0 : ping < 80 ? 3 : ping < 180 ? 2 : 1;
   const tip =
     status !== 'connected'
-      ? 'Conectando…'
+      ? 'Abrindo portal…'
       : ping === null
         ? 'Sozinho no canal'
         : `${ping} ms · ${route === 'relay' ? 'via servidor TURN' : 'conexão direta'}`;
@@ -282,7 +282,7 @@ function VoicePanel() {
           <i />
         </span>
         <button className="voice-panel-where" onClick={() => openChannel(channel.id)}>
-          <strong>{status === 'connected' ? 'Voz conectada' : 'Conectando…'}</strong>
+          <strong>{status === 'connected' ? 'Voz conectada' : 'Abrindo portal…'}</strong>
           <span>
             {channel.name} / {server?.name}
           </span>

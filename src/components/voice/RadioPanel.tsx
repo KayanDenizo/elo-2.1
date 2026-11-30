@@ -108,7 +108,7 @@ function NowPlaying({ channelId, m }: { channelId: ID; m: MusicState | null }) {
           <Disc size={30} weight="duotone" />
         </span>
         <div className="np-text">
-          <strong>Nada tocando</strong>
+          <strong>Silêncio no multiverso</strong>
           <small>{m?.queue.length ? 'A fila acabou. Aperte play para recomeçar.' : 'Busque uma música — a primeira começa na hora.'}</small>
         </div>
         {m?.queue.length ? (
@@ -493,7 +493,7 @@ function Search({ channelId }: { channelId: ID }) {
       </label>
       {results && (
         <ul className="results">
-          {results.length === 0 && !busy && <li className="results-empty">Nada encontrado.</li>}
+          {results.length === 0 && !busy && <li className="results-empty">Nada nesta dimensão.</li>}
           {results.map((t, i) => (
             <li key={t.uri} className={`track${added === t.uri ? ' is-added' : ''}`} style={{ '--i': i } as CSSProperties}>
               <TrackArt image={t.image} />

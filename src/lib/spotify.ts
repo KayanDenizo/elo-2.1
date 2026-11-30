@@ -459,7 +459,7 @@ export function describeMusicChange(by: ID | undefined, did: string | undefined,
   if (did === 'add-next' && upNext) return `${who} pôs "${upNext.name}" para tocar a seguir`;
   if (did === 'next') return `${who} pulou a música`;
   if (did === 'clear') return `${who} limpou a fila`;
-  if (did === 'dj-on') return `${who} virou o DJ — a música vem pela chamada`;
+  if (did === 'dj-on') return `${who} virou o DJ. Show me what you got! 🎧`;
   if (did === 'dj-off') return `${who} parou de ser o DJ`;
   return null;
 }

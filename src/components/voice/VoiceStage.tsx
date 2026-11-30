@@ -50,7 +50,7 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
           <h1 className="display">{channel.name}</h1>
           <div className="preview-people">
             {occupants.length === 0 ? (
-              <p className="preview-empty">Ninguém aqui ainda. Entra e espera a galera.</p>
+              <p className="preview-empty">Ninguém nesta dimensão ainda. Entra e espera a galera.</p>
             ) : (
               occupants.map((o) => <PreviewPerson key={o.sessionId} userId={o.userId} streaming={o.streaming} />)
             )}
