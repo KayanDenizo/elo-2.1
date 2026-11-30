@@ -15,9 +15,18 @@ import {
   SpinnerGap,
   Trash,
   Disc,
+  DotsSixVertical,
   X,
 } from '@phosphor-icons/react';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
+import { flushSync } from 'react-dom';
 import { useShallow } from 'zustand/react/shallow';
 import type { ID, MusicAction, MusicState, QueueItem, RepeatMode, Track } from '../../../shared/protocol.ts';
 import { useCapabilities, useSpeaking } from '../../lib/hooks.ts';
@@ -514,9 +523,175 @@ function TrackArt({ image }: { image: string | null }) {
 }
 
 // --------------------------------------------------------------- fila ----
+// Arrastar e soltar para reordenar. A alcinha aparece no lugar do número ao
+// passar o mouse; pelo teclado, foco nela + ↑/↓. A ordem nova aparece na hora
+// (otimista) e o servidor confirma para todo mundo com a ação "move".
+
+interface Drag {
+  qid: ID;
+  from: number;
+  over: number;
+  /** distância entre o topo de uma linha e o da seguinte */
+  slot: number;
+  /** onde a primeira linha começa, em relação ao topo da lista */
+  origin: number;
+  /** onde o dedo pegou, em relação ao topo da linha */
+  grab: number;
+  pointerY: number;
+  rows: HTMLElement[];
+  scroller: HTMLElement | null;
+  raf: number;
+}
+
 function Queue({ channelId, m }: { channelId: ID; m: MusicState | null }) {
+  const listRef = useRef<HTMLOListElement>(null);
+  const drag = useRef<Drag | null>(null);
+  const [order, setOrder] = useState<ID[] | null>(null);
+  const [sorting, setSorting] = useState<ID | null>(null);
+
+  // Chegou estado novo do servidor: ele manda na ordem.
+  useEffect(() => setOrder(null), [m]);
+  // Servidor não respondeu (recusou, caiu): volta para a ordem dele.
+  useEffect(() => {
+    if (!order) return;
+    const t = setTimeout(() => setOrder(null), 2500);
+    return () => clearTimeout(t);
+  }, [order]);
+  // Painel fechou no meio de um arraste: só desmonta o arraste, sem mexer na fila.
+  useEffect(
+    () => () => {
+      if (drag.current) cancelAnimationFrame(drag.current.raf);
+      drag.current = null;
+      document.body.classList.remove('is-dragging-track');
+    },
+    [],
+  );
+
   if (!m || m.queue.length === 0) return null;
-  const upNext = m.queue.length - Math.max(0, m.index + 1);
+
+  const byQid = new Map(m.queue.map((q) => [q.qid, q]));
+  const items = order ? order.map((id) => byQid.get(id)).filter((q): q is QueueItem => Boolean(q)) : m.queue;
+  const currentQid = m.index >= 0 ? m.queue[m.index]?.qid : null;
+  const curPos = currentQid ? items.findIndex((q) => q.qid === currentQid) : -1;
+  const upNext = items.length - Math.max(0, curPos + 1);
+
+  const reordered = (from: number, to: number) => {
+    const next = items.map((q) => q.qid);
+    next.splice(to, 0, ...next.splice(from, 1));
+    return next;
+  };
+
+  const move = (qid: ID, from: number, to: number) => {
+    if (to === from || to < 0 || to >= items.length) return;
+    flushSync(() => setOrder(reordered(from, to)));
+    control(channelId, { action: 'move', qid, to });
+  };
+
+  // ----------------------------------------------------------- arrastar ---
+  const layout = () => {
+    const d = drag.current;
+    const list = listRef.current;
+    if (!d || !list) return;
+    const top = d.pointerY - list.getBoundingClientRect().top - d.origin - d.grab;
+    const last = (d.rows.length - 1) * d.slot;
+    const y = Math.max(-d.slot * 0.4, Math.min(last + d.slot * 0.4, top));
+    d.over = Math.max(0, Math.min(d.rows.length - 1, Math.round(y / d.slot)));
+    d.rows.forEach((row, i) => {
+      if (i === d.from) {
+        row.style.transform = `translateY(${y - d.from * d.slot}px)`;
+        return;
+      }
+      let shift = 0;
+      if (d.from < d.over && i > d.from && i <= d.over) shift = -d.slot;
+      else if (d.from > d.over && i >= d.over && i < d.from) shift = d.slot;
+      row.style.transform = shift ? `translateY(${shift}px)` : '';
+    });
+  };
+
+  // Perto da borda de cima/baixo do painel, a lista rola sozinha.
+  const autoScroll = () => {
+    const d = drag.current;
+    if (!d) return;
+    if (d.scroller) {
+      const r = d.scroller.getBoundingClientRect();
+      const edge = 48;
+      const speed = d.pointerY < r.top + edge ? -(r.top + edge - d.pointerY) : d.pointerY > r.bottom - edge ? d.pointerY - (r.bottom - edge) : 0;
+      if (speed) {
+        d.scroller.scrollTop += Math.max(-18, Math.min(18, speed / 3));
+        layout();
+      }
+    }
+    d.raf = requestAnimationFrame(autoScroll);
+  };
+
+  function endDrag(commit: boolean) {
+    const d = drag.current;
+    const list = listRef.current;
+    if (!d) return;
+    drag.current = null;
+    cancelAnimationFrame(d.raf);
+    document.body.classList.remove('is-dragging-track');
+    // Tudo no mesmo quadro e sem transição: a lista troca de ordem e as linhas
+    // perdem o deslocamento juntas — nada pula na tela.
+    const reorder = commit && d.over !== d.from && d.over < items.length;
+    flushSync(() => {
+      setSorting(null);
+      if (reorder) setOrder(reordered(d.from, d.over));
+    });
+    for (const row of d.rows) row.style.transform = '';
+    if (list) void list.offsetHeight; // aplica já, antes de a transição voltar
+    if (reorder) control(channelId, { action: 'move', qid: d.qid, to: d.over });
+  }
+
+  const grip = {
+    onPointerDown(e: ReactPointerEvent<HTMLElement>, qid: ID, from: number) {
+      if (e.button !== 0 || drag.current) return;
+      const list = listRef.current;
+      if (!list) return;
+      const rows = [...list.children] as HTMLElement[];
+      if (rows.length < 2) return;
+      e.preventDefault();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      const listTop = list.getBoundingClientRect().top;
+      const first = rows[0].getBoundingClientRect();
+      const row = rows[from].getBoundingClientRect();
+      drag.current = {
+        qid,
+        from,
+        over: from,
+        slot: rows[1].getBoundingClientRect().top - first.top,
+        origin: first.top - listTop,
+        grab: e.clientY - row.top,
+        pointerY: e.clientY,
+        rows,
+        scroller: list.closest('.radio-body'),
+        raf: 0,
+      };
+      setSorting(qid);
+      document.body.classList.add('is-dragging-track');
+      drag.current.raf = requestAnimationFrame(autoScroll);
+    },
+    onPointerMove(e: ReactPointerEvent<HTMLElement>) {
+      if (!drag.current) return;
+      drag.current.pointerY = e.clientY;
+      layout();
+    },
+    onPointerUp() {
+      endDrag(true);
+    },
+    onPointerCancel() {
+      endDrag(false);
+    },
+    onKeyDown(e: ReactKeyboardEvent<HTMLElement>, qid: ID, from: number) {
+      const to = e.key === 'ArrowUp' ? from - 1 : e.key === 'ArrowDown' ? from + 1 : e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : null;
+      if (to === null) return;
+      e.preventDefault();
+      move(qid, from, Math.max(0, Math.min(items.length - 1, to)));
+      // A linha mudou de lugar no DOM e perdeu o foco: devolve.
+      listRef.current?.querySelector<HTMLElement>(`[data-qid="${qid}"] .track-grip`)?.focus();
+    },
+  };
+
   return (
     <section className="queue">
       <header className="queue-head">
@@ -538,23 +713,83 @@ function Queue({ channelId, m }: { channelId: ID; m: MusicState | null }) {
           limpar
         </button>
       </header>
-      <ol className="queue-list">
-        {m.queue.map((q, i) => (
-          <QueueRow key={q.qid} item={q} i={i} m={m} channelId={channelId} />
+      <ol className={`queue-list${sorting ? ' is-sorting' : ''}`} ref={listRef}>
+        {items.map((q, i) => (
+          <QueueRow
+            key={q.qid}
+            item={q}
+            i={i}
+            curPos={curPos}
+            playing={m.playing}
+            channelId={channelId}
+            grip={grip}
+            total={items.length}
+            dragging={sorting === q.qid}
+          />
         ))}
       </ol>
     </section>
   );
 }
 
-function QueueRow({ item, i, m, channelId }: { item: QueueItem; i: number; m: MusicState; channelId: ID }) {
+interface GripHandlers {
+  onPointerDown(e: ReactPointerEvent<HTMLElement>, qid: ID, from: number): void;
+  onPointerMove(e: ReactPointerEvent<HTMLElement>): void;
+  onPointerUp(): void;
+  onPointerCancel(): void;
+  onKeyDown(e: ReactKeyboardEvent<HTMLElement>, qid: ID, from: number): void;
+}
+
+function QueueRow({
+  item,
+  i,
+  curPos,
+  playing,
+  channelId,
+  grip,
+  total,
+  dragging,
+}: {
+  item: QueueItem;
+  i: number;
+  curPos: number;
+  playing: boolean;
+  channelId: ID;
+  grip: GripHandlers;
+  total: number;
+  dragging: boolean;
+}) {
   const adder = useStore((s) => s.users[item.addedBy]);
-  const current = i === m.index;
-  const played = m.index >= 0 && i < m.index;
+  // Só anima a entrada quando a faixa chega — não quando ela muda de lugar.
+  const [fresh, setFresh] = useState(true);
+  useEffect(() => {
+    const t = setTimeout(() => setFresh(false), 320);
+    return () => clearTimeout(t);
+  }, []);
+  const current = i === curPos;
+  const played = curPos >= 0 && i < curPos;
   return (
-    <li className={`track is-queued${current ? ' is-current' : ''}${played ? ' is-played' : ''}`}>
+    <li
+      className={`track is-queued${current ? ' is-current' : ''}${played ? ' is-played' : ''}${fresh ? ' is-new' : ''}${dragging ? ' is-dragging' : ''}`}
+      data-qid={item.qid}
+    >
+      <span
+        className="track-grip"
+        role="button"
+        tabIndex={0}
+        aria-label={`Mover "${item.name}" (posição ${i + 1} de ${total}). Arraste, ou use as setas.`}
+        title="Arraste para mudar a ordem"
+        onPointerDown={(e) => grip.onPointerDown(e, item.qid, i)}
+        onPointerMove={grip.onPointerMove}
+        onPointerUp={grip.onPointerUp}
+        onPointerCancel={grip.onPointerCancel}
+        onLostPointerCapture={grip.onPointerUp}
+        onKeyDown={(e) => grip.onKeyDown(e, item.qid, i)}
+      >
+        <DotsSixVertical size={16} weight="bold" />
+      </span>
       <button className="track-main" onClick={() => !current && control(channelId, { action: 'jump', qid: item.qid })} title={current ? undefined : 'Tocar agora'}>
-        <span className="track-num mono">{current ? <Equalizer on={m.playing} small /> : i + 1}</span>
+        <span className="track-num mono">{current ? <Equalizer on={playing} small /> : i + 1}</span>
         <TrackArt image={item.image} />
         <span className="track-text">
           <strong title={item.name}>{item.name}</strong>
@@ -566,8 +801,8 @@ function QueueRow({ item, i, m, channelId }: { item: QueueItem; i: number; m: Mu
         <span className="track-time mono">{fmtDuration(item.durationMs)}</span>
       </button>
       <span className="track-actions">
-        {!current && i !== m.index + 1 && (
-          <IconButton label="Tocar a seguir" onClick={() => control(channelId, { action: 'move', qid: item.qid, to: m.index < 0 ? 0 : i < m.index ? m.index : m.index + 1 })}>
+        {!current && i !== curPos + 1 && (
+          <IconButton label="Tocar a seguir" onClick={() => control(channelId, { action: 'move', qid: item.qid, to: curPos < 0 ? 0 : i < curPos ? curPos : curPos + 1 })}>
             <ArrowBendDownRight size={15} weight="bold" />
           </IconButton>
         )}

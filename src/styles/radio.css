@@ -83,7 +83,7 @@
   font-size: var(--t-xs);
   animation: fade var(--d-mid) var(--ease);
 }
-.radio.is-locked :is(.np-controls, .np-bar, .np-play, .track-actions, .track-main, .queue-head .link-btn, .radio-repeat, .radio-search, .dj-offer .btn, .dj-stop) {
+.radio.is-locked :is(.np-controls, .np-bar, .np-play, .track-actions, .track-main, .track-grip, .queue-head .link-btn, .radio-repeat, .radio-search, .dj-offer .btn, .dj-stop) {
   pointer-events: none;
   opacity: 0.45;
 }
@@ -701,8 +701,84 @@ a.np-art:hover {
   flex-direction: column;
   gap: 1px;
 }
-.queue-list .track {
+.queue-list .track.is-new {
   animation: view-in 280ms var(--ease-out);
+}
+
+/* arrastar para reordenar: a alcinha toma o lugar do número no hover */
+.track-grip {
+  position: absolute;
+  left: 4px;
+  top: 6px;
+  bottom: 6px;
+  width: 20px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-xs);
+  color: var(--paper-3);
+  cursor: grab;
+  touch-action: none;
+  opacity: 0;
+  transition:
+    opacity var(--d-fast) var(--ease),
+    color var(--d-fast) var(--ease),
+    background var(--d-fast) var(--ease);
+}
+.track-grip:hover {
+  color: var(--paper-1);
+  background: var(--ink-4);
+}
+.track-grip:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--amber);
+  outline-offset: 0;
+}
+.track-num {
+  transition: opacity var(--d-fast) var(--ease);
+}
+.track.is-queued:hover .track-grip,
+.track.is-dragging .track-grip {
+  opacity: 1;
+}
+.track.is-queued:hover .track-num,
+.track.is-queued:has(.track-grip:focus-visible) .track-num,
+.track.is-dragging .track-num {
+  opacity: 0;
+}
+/* durante o arraste: as outras linhas abrem espaço deslizando */
+.queue-list.is-sorting .track {
+  transition: transform 170ms var(--ease-out);
+}
+.queue-list.is-sorting .track:not(.is-dragging) {
+  pointer-events: none;
+}
+.queue-list.is-sorting .track:not(.is-dragging):hover {
+  background: none;
+}
+.queue-list.is-sorting .track.is-current:not(.is-dragging) {
+  background: var(--amber-wash);
+}
+.queue-list.is-sorting .track-actions {
+  opacity: 0;
+  pointer-events: none;
+}
+.queue-list .track.is-dragging {
+  z-index: 3;
+  opacity: 1;
+  background: var(--ink-4);
+  box-shadow:
+    var(--lift),
+    inset 0 0 0 1px var(--hair-2);
+  transition: none;
+}
+.queue-list .track.is-dragging.is-current {
+  background: var(--row-bg);
+}
+body.is-dragging-track,
+body.is-dragging-track * {
+  cursor: grabbing !important;
+  user-select: none;
 }
 
 /* chip "tocando agora" no cabeçalho da sala e na prévia */
