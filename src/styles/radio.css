@@ -83,7 +83,7 @@
   font-size: var(--t-xs);
   animation: fade var(--d-mid) var(--ease);
 }
-.radio.is-locked :is(.np-controls, .np-bar, .np-play, .track-actions, .track-main, .queue-head .link-btn, .radio-repeat, .radio-search) {
+.radio.is-locked :is(.np-controls, .np-bar, .np-play, .track-actions, .track-main, .queue-head .link-btn, .radio-repeat, .radio-search, .dj-offer .btn, .dj-stop) {
   pointer-events: none;
   opacity: 0.45;
 }
@@ -362,6 +362,138 @@ a.np-art:hover {
   font-size: var(--t-xs);
   white-space: nowrap;
 }
+/* -------------------------------------------------------------- DJ da sala */
+.dj-offer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--hair);
+}
+.dj-offer-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.dj-offer-text strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--t-sm);
+  color: var(--paper-1);
+}
+.dj-offer-text strong svg {
+  color: var(--amber);
+}
+.dj-offer-text small {
+  font-size: var(--t-xs);
+  color: var(--paper-3);
+  line-height: 1.45;
+}
+.dj-offer .btn {
+  flex: none;
+}
+
+.dj {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-radius: var(--r-md);
+  background:
+    radial-gradient(140% 120% at 100% 0%, rgba(255, 176, 32, 0.08), transparent 65%),
+    var(--ink-2);
+  box-shadow: inset 0 0 0 1px var(--amber-line);
+  animation: view-in 320ms var(--ease-out);
+}
+.dj.has-problem {
+  box-shadow: inset 0 0 0 1px var(--signal-line);
+}
+.dj-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.dj-who {
+  position: relative;
+  flex: none;
+  display: grid;
+}
+.dj-badge {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-full);
+  background: var(--amber);
+  color: var(--amber-ink);
+  box-shadow: 0 0 0 2px var(--ink-2);
+}
+.dj-icon {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-full);
+  background: var(--amber);
+  color: var(--amber-ink);
+}
+.dj-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.dj-text strong {
+  font-size: var(--t-sm);
+  color: var(--paper-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dj-text small {
+  font-size: var(--t-xs);
+  color: var(--paper-3);
+  line-height: 1.45;
+}
+.dj .eq {
+  flex: none;
+}
+.dj-volume {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--paper-3);
+}
+.dj-volume .slider {
+  flex: 1;
+}
+.dj-volume .slider-value {
+  width: 36px;
+}
+.dj .listen-status.is-playing {
+  color: var(--phosphor);
+}
+.dj.has-problem .listen-status {
+  color: var(--signal);
+}
+.dj-tip {
+  font-size: var(--t-xs);
+  color: var(--paper-4);
+  line-height: 1.45;
+}
+.dj-stop {
+  align-self: flex-start;
+}
+
 .spin {
   animation: spin 0.9s linear infinite;
 }

@@ -87,6 +87,8 @@ interface State {
   /** relógio do servidor − relógio daqui (ms) */
   clockOffset: number;
   spotifyClientId: string | null;
+  /** o servidor busca no catálogo do Spotify (quem só põe música não precisa conectar) */
+  spotifySearch: boolean;
   /** versão do app publicada no servidor */
   latestApp: string | null;
   radioOpen: boolean;
@@ -156,6 +158,7 @@ export const useStore = create<State>(() => ({
   music: {},
   clockOffset: 0,
   spotifyClientId: null,
+  spotifySearch: false,
   latestApp: null,
   radioOpen: savedUi.radioOpen,
 
@@ -441,6 +444,7 @@ export function applyEvent(e: ServerEvent) {
         music,
         clockOffset: typeof e.now === 'number' ? e.now - Date.now() : 0,
         spotifyClientId: e.spotify?.clientId ?? null,
+        spotifySearch: Boolean(e.spotify?.search),
         latestApp: e.latestApp ?? null,
         typing: {},
         // histórico já carregado pode ter furos depois de uma queda: recarrega.

@@ -16,6 +16,7 @@ import { App } from './components/App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { bootSession } from './lib/actions.ts';
 import { startNotifications } from './lib/notify.ts';
+import { startDj } from './lib/radioDj.ts';
 import { startSpotifySync } from './lib/spotify.ts';
 import { startUpdates } from './lib/updates.ts';
 
@@ -26,6 +27,7 @@ bootSession();
 startNotifications();
 startUpdates();
 startSpotifySync();
+startDj();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

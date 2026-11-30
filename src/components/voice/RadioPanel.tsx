@@ -1,6 +1,7 @@
 import {
   ArrowBendDownRight,
   ArrowClockwise,
+  Headphones,
   MagnifyingGlass,
   MusicNotes,
   Pause,
@@ -10,6 +11,7 @@ import {
   RepeatOnce,
   SkipBack,
   SkipForward,
+  SpeakerHigh,
   SpinnerGap,
   Trash,
   Disc,
@@ -18,12 +20,14 @@ import {
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { ID, MusicAction, MusicState, QueueItem, RepeatMode, Track } from '../../../shared/protocol.ts';
+import { useCapabilities, useSpeaking } from '../../lib/hooks.ts';
+import { becomeDj, stopDj } from '../../lib/radioDj.ts';
 import { useSettings } from '../../lib/settings.ts';
 import { send } from '../../lib/socket.ts';
-import { connectSpotify, resync, searchTracks, trackByUri, trackUriFromText, useSpotify } from '../../lib/spotify.ts';
+import { connectSpotify, resync, searchTracks, trackByUri, trackUriFromText, useCanSearch, useSpotify, type SyncStatus } from '../../lib/spotify.ts';
 import { musicPosition, openModal, toast, useStore } from '../../lib/store.ts';
 import { useVoice } from '../../lib/voice/engine.ts';
-import { Avatar, Button, IconButton, Switch } from '../ui/index.tsx';
+import { Avatar, Button, IconButton, Slider, Switch } from '../ui/index.tsx';
 
 const control = (channelId: ID, a: MusicAction) => send({ op: 'music.control', channelId, ...a });
 const addTrack = (channelId: ID, track: Track, next = false) => send({ op: 'music.add', channelId, track, next });
@@ -62,7 +66,7 @@ export function RadioPanel({ channelId, leaving, onClose }: { channelId: ID; lea
             </p>
           )}
           <NowPlaying channelId={channelId} m={m} />
-          <ListenAlong />
+          <SoundSource channelId={channelId} m={m} />
           <Search channelId={channelId} />
           <Queue channelId={channelId} m={m} />
         </div>
@@ -213,19 +217,115 @@ function RepeatButton({ channelId, repeat }: { channelId: ID; repeat: RepeatMode
   );
 }
 
-// -------------------------------------------------------- ouvir junto ----
-function ListenAlong() {
+// ------------------------------------------------------ de onde vem o som ----
+// Com DJ: o som vem pela chamada (do Spotify de quem é o DJ).
+// Sem DJ: cada pessoa com Premium ouve no próprio Spotify, sincronizado.
+const PROBLEMS: SyncStatus[] = ['no-device', 'premium', 'not-allowed', 'error'];
+
+function SoundSource({ channelId, m }: { channelId: ID; m: MusicState | null }) {
+  const me = useStore((s) => s.me?.id);
+  const dj = m?.dj ?? null;
+  if (dj && dj === me) return <DjSelf channelId={channelId} />;
+  if (dj) return <DjOther userId={dj} />;
+  return <ListenAlong channelId={channelId} />;
+}
+
+function DjOther({ userId }: { userId: ID }) {
+  const user = useStore((s) => s.users[userId]);
+  const volume = useSettings((s) => s.radioVolume);
+  const set = useSettings((s) => s.set);
+  const live = useSpeaking('radio:in');
+  return (
+    <div className="dj">
+      <div className="dj-row">
+        <span className="dj-who">
+          <Avatar user={user} size={34} />
+          <span className="dj-badge" aria-hidden="true">
+            <Headphones size={11} weight="fill" />
+          </span>
+        </span>
+        <div className="dj-text">
+          <strong>{user?.displayName ?? 'Alguém'} é o DJ</strong>
+          <small>O som vem pela chamada. Não precisa de Spotify.</small>
+        </div>
+        <Equalizer on={live} small />
+      </div>
+      <div className="dj-volume">
+        <SpeakerHigh size={16} weight="bold" aria-hidden="true" />
+        <Slider label="Volume da rádio" value={volume} onChange={(v) => set({ radioVolume: v })} />
+      </div>
+    </div>
+  );
+}
+
+function DjSelf({ channelId }: { channelId: ID }) {
+  const sending = useVoice((s) => s.radioSending);
+  const { sync, message } = useSpotify(useShallow((s) => ({ sync: s.sync, message: s.syncMessage })));
+  const live = useSpeaking('self:radio');
+  const problem = PROBLEMS.includes(sync);
+  const status = !sending
+    ? 'Ligando a captura do Spotify…'
+    : problem
+      ? message
+      : sync === 'playing'
+        ? 'Tocando no seu Spotify e indo para a sala.'
+        : sync === 'paused'
+          ? 'Pausado para todo mundo.'
+          : sync === 'syncing'
+            ? 'Sincronizando…'
+            : 'Pronto. Ponha uma música na fila.';
+  return (
+    <div className={`dj is-self${problem ? ' has-problem' : ''}`}>
+      <div className="dj-row">
+        <span className="dj-icon">
+          <Headphones size={20} weight="fill" />
+        </span>
+        <div className="dj-text">
+          <strong>Você é o DJ</strong>
+          <small>Seu Spotify toca a fila e só o som dele vai pela chamada.</small>
+        </div>
+        <Equalizer on={live} small />
+      </div>
+      <p className={`listen-status is-${sending ? sync : 'syncing'}`}>
+        {(!sending || sync === 'syncing') && <SpinnerGap size={13} weight="bold" className="spin" />}
+        <span className="grow">{status}</span>
+        {problem && (
+          <button className="link-btn" onClick={() => resync(true)}>
+            <ArrowClockwise size={12} weight="bold" /> tentar de novo
+          </button>
+        )}
+      </p>
+      <p className="dj-tip">Use fone: no alto-falante, o seu microfone também pega a música.</p>
+      <Button size="sm" variant="quiet" className="dj-stop" onClick={() => stopDj(channelId)}>
+        Parar de ser o DJ
+      </Button>
+    </div>
+  );
+}
+
+function ListenAlong({ channelId }: { channelId: ID }) {
   const { connected, sync, message, connecting, profile } = useSpotify(
     useShallow((s) => ({ connected: Boolean(s.tokens), sync: s.sync, message: s.syncMessage, connecting: s.connecting, profile: s.profile })),
   );
   const listen = useSettings((s) => s.spotifyListen);
   const setListen = useSettings((s) => s.set);
+  const searchViaServer = useStore((s) => s.spotifySearch);
 
   if (!connected) {
     return (
       <div className="listen is-off">
         <p>
-          A fila é da sala; o som sai do <b>seu</b> Spotify, sincronizado com a galera. Conecte para buscar músicas e ouvir junto.
+          {searchViaServer ? (
+            <>
+              Qualquer um põe música na fila. Para <b>tocar</b>, alguém com Spotify Premium conecta e vira o <b>DJ</b>: o som vai
+              pela chamada para todo mundo.
+            </>
+          ) : (
+            <>
+              A fila é da sala; o som sai do <b>seu</b> Spotify, sincronizado com a galera. Conecte para buscar músicas e ouvir
+              junto.
+            </>
+          )}
         </p>
         {window.eloDesktop ? (
           <Button variant="primary" size="sm" loading={connecting} icon={<MusicNotes size={16} weight="fill" />} onClick={connectSpotify}>
@@ -248,7 +348,7 @@ function ListenAlong() {
           : sync === 'syncing'
             ? 'Sincronizando…'
             : message;
-  const problem = listen && ['no-device', 'premium', 'not-allowed', 'error'].includes(sync);
+  const problem = listen && PROBLEMS.includes(sync);
 
   return (
     <div className={`listen${problem ? ' has-problem' : ''}`}>
@@ -269,13 +369,53 @@ function ListenAlong() {
           )}
         </p>
       )}
+      <DjOffer channelId={channelId} premium={profile?.premium ?? null} />
+    </div>
+  );
+}
+
+/** "Ser o DJ": aparece para quem conectou o Spotify, quando a sala ainda não tem DJ. */
+function DjOffer({ channelId, premium }: { channelId: ID; premium: boolean | null }) {
+  const caps = useCapabilities();
+  const [busy, setBusy] = useState(false);
+  const blocked = !caps.desktop
+    ? 'Só no app desktop da Sintonia.'
+    : !caps.appAudio
+      ? 'Precisa do app no Windows 10 (versão 2004) ou mais novo.'
+      : premium === false
+        ? 'Precisa do Spotify Premium.'
+        : null;
+  return (
+    <div className="dj-offer">
+      <div className="dj-offer-text">
+        <strong>
+          <Headphones size={14} weight="fill" /> Ser o DJ
+        </strong>
+        <small>{blocked ?? 'Toca no Spotify deste PC e manda o som pela chamada. Quem não tem Premium ouve também.'}</small>
+      </div>
+      <Button
+        size="sm"
+        variant="primary"
+        disabled={Boolean(blocked) || busy}
+        loading={busy}
+        onClick={async () => {
+          setBusy(true);
+          try {
+            await becomeDj(channelId);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        Ser o DJ
+      </Button>
     </div>
   );
 }
 
 // -------------------------------------------------------------- busca ----
 function Search({ channelId }: { channelId: ID }) {
-  const connected = useSpotify((s) => Boolean(s.tokens));
+  const canSearch = useCanSearch();
   const [q, setQ] = useState('');
   const [results, setResults] = useState<Track[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -308,7 +448,7 @@ function Search({ channelId }: { channelId: ID }) {
     };
   }, [q]);
 
-  if (!connected) return null;
+  if (!canSearch) return null;
 
   const add = (t: Track, next = false) => {
     addTrack(channelId, t, next);

@@ -3,20 +3,25 @@
 //
 // Como funciona a rádio da sala:
 //   · a FILA é do Elo (servidor), igual para todo mundo na sala;
-//   · o SOM sai do Spotify de cada pessoa, na conta dela — o Elo só manda o
-//     Spotify tocar a mesma faixa, no mesmo ponto. Nada de música passando
-//     pela chamada (isso o Spotify não permite, e daria eco).
+//   · sem DJ: o SOM sai do Spotify de cada pessoa (Premium), na conta dela —
+//     o Elo só manda o Spotify tocar a mesma faixa, no mesmo ponto;
+//   · com DJ: só o Spotify do DJ toca, NESTE PC, e o app dele manda o som pela
+//     chamada (ver radioDj.ts). Os outros não tocam nada no próprio Spotify.
+//
+// Busca: se o servidor tiver o Client Secret, ele busca no catálogo (quem só
+// põe música não precisa conectar nada). Senão, busca com a conta da pessoa.
 //
 // Login com PKCE: não existe segredo no app. O client id vem do servidor do
 // Elo (SPOTIFY_CLIENT_ID), o app desktop abre o login no navegador e recebe
 // o código por um redirect em 127.0.0.1.
 //
 // Tocar/pausar pela API exige Spotify Premium e o app do Spotify aberto em
-// algum aparelho. Sem Premium, a pessoa ainda busca e monta a fila.
+// algum aparelho.
 // ============================================================================
 
 import { create } from 'zustand';
 import type { ID, MusicState, Track } from '../../shared/protocol.ts';
+import { api } from './api.ts';
 import { settings, useSettings } from './settings.ts';
 import { get as getStore, musicPosition, onServerEvent, toast, useStore } from './store.ts';
 import { useVoice } from './voice/engine.ts';
@@ -35,7 +40,8 @@ export type SyncStatus = 'off' | 'syncing' | 'playing' | 'paused' | 'no-device' 
 
 interface SpotifyUi {
   tokens: Tokens | null;
-  profile: { name: string; image: string | null } | null;
+  /** premium: null = ainda não sabemos (o Spotify não disse) */
+  profile: { name: string; image: string | null; premium: boolean | null } | null;
   sync: SyncStatus;
   syncMessage: string | null;
   connecting: boolean;
@@ -154,6 +160,7 @@ export function disconnectSpotify() {
   set({ tokens: null, profile: null, sync: 'off', syncMessage: null });
   lastApplied = '';
   controlling = false;
+  djDeviceId = null;
 }
 
 async function accessToken(): Promise<string> {
@@ -198,8 +205,14 @@ async function call<T = any>(method: string, path: string, body?: unknown, retri
 
 async function loadProfile() {
   try {
-    const me = await call<{ display_name: string | null; id: string; images?: { url: string }[] }>('GET', '/me');
-    set({ profile: { name: me.display_name || me.id, image: me.images?.[0]?.url ?? null } });
+    const me = await call<{ display_name: string | null; id: string; images?: { url: string }[]; product?: string }>('GET', '/me');
+    set({
+      profile: {
+        name: me.display_name || me.id,
+        image: me.images?.[0]?.url ?? null,
+        premium: typeof me.product === 'string' ? me.product === 'premium' : null,
+      },
+    });
   } catch (err) {
     if (err instanceof SpotifyError && err.status === 403) {
       set({ sync: 'not-allowed', syncMessage: 'Sua conta do Spotify ainda não foi liberada no app da Sintonia (lista de usuários do painel do Spotify).' });
@@ -207,9 +220,20 @@ async function loadProfile() {
   }
 }
 
+/** Dá para buscar: pelo servidor (ninguém precisa conectar) ou pela conta da pessoa. */
+export function useCanSearch() {
+  const viaServer = useStore((s) => s.spotifySearch);
+  const connected = useSpotify((s) => Boolean(s.tokens));
+  return viaServer || connected;
+}
+
 export async function searchTracks(q: string): Promise<Track[]> {
   const query = q.trim();
   if (!query) return [];
+  if (getStore().spotifySearch) {
+    const r = await api<{ tracks: Track[] }>('GET', `/music/search?q=${encodeURIComponent(query)}`);
+    return r.tracks;
+  }
   // Spotify (modo de desenvolvimento): no máximo 10 resultados por busca.
   const data = await call<any>('GET', `/search?type=track&limit=10&q=${encodeURIComponent(query)}`);
   return (data?.tracks?.items ?? [])
@@ -241,6 +265,10 @@ export function trackUriFromText(text: string): string | null {
 
 export async function trackByUri(uri: string): Promise<Track | null> {
   const id = uri.split(':').pop();
+  if (getStore().spotifySearch) {
+    const r = await api<{ track: Track }>('GET', `/music/tracks/${id}`).catch(() => null);
+    return r?.track ?? null;
+  }
   const t = await call<any>('GET', `/tracks/${id}`).catch(() => null);
   if (!t?.uri) return null;
   return {
@@ -259,18 +287,59 @@ export async function trackByUri(uri: string): Promise<Track | null> {
 let lastApplied = '';
 let controlling = false;
 let deviceId: string | null = null;
+/** O Spotify DESTE PC — onde o DJ toca (é dele que a captura pega o som). */
+let djDeviceId: string | null = null;
 let applying: Promise<void> = Promise.resolve();
 
-function desired(): { key: string; m: MusicState } | null {
+/** Quem é o DJ da sala em que estou (null = ninguém). */
+export function currentDj(): ID | null {
   const channelId = useVoice.getState().channelId;
-  if (!channelId || !state().tokens || !settings().spotifyListen) return null;
-  const m = getStore().music[channelId];
-  if (!m || m.index < 0 || !m.queue[m.index]) return null;
-  return { key: `${m.queue[m.index].qid}|${m.playing}|${m.at}|${m.positionMs}`, m };
+  return (channelId && getStore().music[channelId]?.dj) || null;
 }
 
-async function play(uri: string, positionMs: number) {
+function desired(): { key: string; m: MusicState; asDj: boolean } | null {
+  const channelId = useVoice.getState().channelId;
+  if (!channelId || !state().tokens) return null;
+  const m = getStore().music[channelId];
+  const dj = m?.dj ?? null;
+  const asDj = Boolean(dj && dj === getStore().me?.id);
+  // Outra pessoa é o DJ: o som vem pela chamada, meu Spotify fica quieto.
+  if (dj && !asDj) return null;
+  if (!asDj && !settings().spotifyListen) return null;
+  if (!m || m.index < 0 || !m.queue[m.index]) return null;
+  return { key: `${asDj ? 'dj' : 'me'}|${m.queue[m.index].qid}|${m.playing}|${m.at}|${m.positionMs}`, m, asDj };
+}
+
+let hostname: Promise<string> | null = null;
+
+/** Acha o Spotify deste computador na lista de aparelhos da conta. */
+async function pickThisPc(): Promise<string> {
+  hostname ??= window.eloDesktop?.capabilities().then((c) => (c.hostname || '').toLowerCase()) ?? Promise.resolve('');
+  const host = await hostname.catch(() => '');
+  const { devices } = await call<{ devices: { id: string; name: string; type: string; is_active: boolean; is_restricted: boolean }[] }>(
+    'GET',
+    '/me/player/devices',
+  );
+  const pcs = devices.filter((d) => !d.is_restricted && d.type === 'Computer');
+  const pick = pcs.find((d) => host && d.name.toLowerCase() === host) ?? pcs.find((d) => d.is_active) ?? pcs[0];
+  if (!pick) throw new SpotifyError(404, 'NO_PC', 'Abra o app do Spotify neste PC para ser o DJ.');
+  return pick.id;
+}
+
+async function play(uri: string, positionMs: number, asDj = false) {
   const body = { uris: [uri], position_ms: Math.round(positionMs) };
+  if (asDj) {
+    // O DJ toca SEMPRE no PC (o celular não teria como mandar o som para a sala).
+    djDeviceId ??= await pickThisPc();
+    try {
+      await call('PUT', `/me/player/play?device_id=${djDeviceId}`, body);
+    } catch (err) {
+      if (!(err instanceof SpotifyError) || err.status !== 404) throw err;
+      djDeviceId = await pickThisPc(); // o Spotify reiniciou e mudou de id
+      await call('PUT', `/me/player/play?device_id=${djDeviceId}`, body);
+    }
+    return;
+  }
   try {
     await call('PUT', `/me/player/play${deviceId ? `?device_id=${deviceId}` : ''}`, body);
   } catch (err) {
@@ -287,6 +356,7 @@ async function play(uri: string, positionMs: number) {
 
 function explain(err: unknown): { sync: SyncStatus; message: string } {
   if (err instanceof SpotifyError) {
+    if (err.reason === 'NO_PC') return { sync: 'no-device', message: err.message };
     if (err.reason === 'NO_DEVICE' || err.status === 404) return { sync: 'no-device', message: 'Abra o Spotify (no PC ou no celular) para ouvir junto.' };
     if (err.reason === 'PREMIUM_REQUIRED') return { sync: 'premium', message: 'Tocar junto precisa do Spotify Premium. Você ainda pode montar a fila.' };
     if (err.status === 403) return { sync: 'not-allowed', message: 'O Spotify não liberou sua conta neste app (peça para incluir seu e-mail na lista de usuários).' };
@@ -306,7 +376,7 @@ export function resync(force = false) {
         lastApplied = '';
         if (state().tokens) await call('PUT', '/me/player/pause').catch(() => {});
       }
-      set({ sync: state().tokens && settings().spotifyListen ? 'off' : 'off', syncMessage: null });
+      set({ sync: 'off', syncMessage: null });
       return;
     }
     if (!force && want.key === lastApplied) return;
@@ -316,7 +386,7 @@ export function resync(force = false) {
     try {
       if (m.playing) {
         // a posição é calculada AGORA (pode ter passado tempo na fila de comandos)
-        await play(current.uri, musicPosition(m, getStore().clockOffset));
+        await play(current.uri, musicPosition(m, getStore().clockOffset), want.asDj);
         set({ sync: 'playing' });
       } else {
         if (controlling) await call('PUT', '/me/player/pause').catch(() => {});
@@ -372,7 +442,9 @@ export function startSpotifySync() {
       const cur = want.m.queue[want.m.index];
       const expected = musicPosition(want.m, getStore().clockOffset);
       const drift = Math.abs((now?.progress_ms ?? 0) - expected);
-      if (!now || now.item?.uri !== cur.uri || !now.is_playing || drift > 5000) resync(true);
+      // O DJ mandou tocar no celular por engano: volta para o PC (é dele que sai o som da sala).
+      const wrongDevice = want.asDj && djDeviceId && now?.device?.id && now.device.id !== djDeviceId;
+      if (!now || now.item?.uri !== cur.uri || !now.is_playing || drift > 5000 || wrongDevice) resync(true);
     } catch {}
   }, 30_000);
 }
@@ -387,5 +459,7 @@ export function describeMusicChange(by: ID | undefined, did: string | undefined,
   if (did === 'add-next' && upNext) return `${who} pôs "${upNext.name}" para tocar a seguir`;
   if (did === 'next') return `${who} pulou a música`;
   if (did === 'clear') return `${who} limpou a fila`;
+  if (did === 'dj-on') return `${who} virou o DJ — a música vem pela chamada`;
+  if (did === 'dj-off') return `${who} parou de ser o DJ`;
   return null;
 }
