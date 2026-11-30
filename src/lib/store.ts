@@ -98,7 +98,8 @@ function defaultServerUrl() {
   const env = import.meta.env.VITE_DEFAULT_SERVER as string | undefined;
   if (env) return env;
   // Servido pelo próprio servidor do Elo (versão web): mesmo endereço.
-  if (location.protocol.startsWith('http') && location.port !== '5173') return location.origin;
+  // Em dev quem serve é o Vite (qualquer porta), então a API fica no :3000.
+  if (location.protocol.startsWith('http') && !import.meta.env.DEV) return location.origin;
   return 'http://localhost:3000';
 }
 
