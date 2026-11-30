@@ -20,7 +20,8 @@ import {
   VideoCamera,
   X,
 } from '@phosphor-icons/react';
-import { useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type DragEvent } from 'react';
+import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import { LIMITS, type Channel, type ID, type PresenceStatus, type VoiceState } from '../../../shared/protocol.ts';
 import { updateMe } from '../../lib/actions.ts';
@@ -28,7 +29,7 @@ import { PRESENCE_LABEL } from '../../lib/format.ts';
 import { useSpeaking } from '../../lib/hooks.ts';
 import { useExiting, usePresence } from '../../lib/motion.ts';
 import { useSettings } from '../../lib/settings.ts';
-import { setPresence } from '../../lib/socket.ts';
+import { send, setPresence } from '../../lib/socket.ts';
 import {
   channelsOf,
   get,
@@ -137,6 +138,67 @@ function TextChannelRow({ channel }: { channel: Channel }) {
   );
 }
 
+// ============================================ arrastar entre salas de voz ===
+// Pega alguém da lista de uma sala e solta em outra sala do mesmo servidor.
+// Eu sempre posso me arrastar; os outros, só se eu for dono ou admin. Ao
+// passar por cima de uma sala, um mini portal abre nela (na cor de quem está
+// sendo arrastado); soltando, a pessoa é sugada pelo portal de uma sala e
+// sai pelo da outra.
+
+interface VoiceDrag {
+  sessionId: ID;
+  userId: ID;
+  serverId: ID;
+  channelId: ID;
+  portalColor: string | undefined;
+}
+
+const useVoiceDrag = create<{ drag: VoiceDrag | null }>(() => ({ drag: null }));
+
+function moveToChannel(d: VoiceDrag, channelId: ID) {
+  const s = get();
+  if (d.sessionId === s.sessionId) {
+    // Sou eu, nesta janela: é só trocar de sala (e a tela vem junto, se eu estava olhando a sala antiga).
+    const viewing = s.view.kind === 'server' && s.view.channelId === d.channelId;
+    voice.join(channelId);
+    if (viewing) openChannel(channelId);
+  } else {
+    send({ op: 'voice.move', sessionId: d.sessionId, channelId });
+  }
+}
+
+/** Deixa uma sala receber alguém arrastado. */
+function useVoiceDrop(channel: Channel) {
+  const drag = useVoiceDrag((s) => s.drag);
+  const [over, setOver] = useState(false);
+  const ok = Boolean(drag && drag.serverId === channel.serverId && drag.channelId !== channel.id);
+  useEffect(() => {
+    if (!ok) setOver(false);
+  }, [ok]);
+  if (!ok || !drag) return { props: {}, className: '', over: false, color: undefined };
+  return {
+    over,
+    color: drag.portalColor,
+    className: over ? ' is-drop-over' : ' is-drop-ok',
+    props: {
+      onDragOver: (e: DragEvent) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        if (!over) setOver(true);
+      },
+      onDragLeave: (e: DragEvent<HTMLElement>) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
+      },
+      onDrop: (e: DragEvent) => {
+        e.preventDefault();
+        setOver(false);
+        useVoiceDrag.setState({ drag: null });
+        moveToChannel(drag, channel.id);
+      },
+    },
+  };
+}
+
 /** Quanto dura a saída pelo portal na lista (tem que bater com o fx.css). */
 const LEAVE_MS = 1300;
 
@@ -162,8 +224,10 @@ function VoiceChannelRow({ channel }: { channel: Channel }) {
     const m = s.music[channel.id];
     return m?.playing && m.queue[m.index] ? `${m.queue[m.index].name} · ${m.queue[m.index].artists}` : null;
   });
+  const drop = useVoiceDrop(channel);
   return (
-    <li>
+    <li className={`ch-voice${drop.className}`} {...drop.props} style={{ '--portal-c': drop.color } as CSSProperties}>
+      {drop.over && <Portal size={22} mini className="drop-portal" />}
       <button
         className={`ch-row is-voice${viewing ? ' is-active' : ''}${mine ? ' is-connected' : ''}`}
         onClick={() => {
@@ -201,14 +265,26 @@ export function VoiceUserRow({ state: v, leaving = false }: { state: VoiceState;
     const s = get();
     return Date.now() + s.clockOffset - v.joinedAt < 2500;
   });
+  // Arrastar: eu mesmo sempre; os outros, se eu for dono/admin do servidor.
+  const canDrag = useStore((s) => !leaving && (v.userId === s.me?.id || ['owner', 'admin'].includes(s.servers[v.serverId]?.role ?? '')));
+  const dragging = useVoiceDrag((s) => s.drag?.sessionId === v.sessionId);
+  const cls = [leaving ? 'is-leaving' : arriving ? 'is-arriving' : '', dragging ? 'is-drag-source' : ''].filter(Boolean).join(' ');
   return (
-    <li
-      className={leaving ? 'is-leaving' : arriving ? 'is-arriving' : undefined}
-      style={{ '--portal-c': user?.portalColor } as CSSProperties}
-      aria-hidden={leaving || undefined}
-    >
+    <li className={cls || undefined} style={{ '--portal-c': user?.portalColor } as CSSProperties} aria-hidden={leaving || undefined}>
       <button
         className="voice-user"
+        draggable={canDrag}
+        title={canDrag ? (isMe ? 'Arraste para outra sala para trocar de call' : 'Arraste para levar para outra sala') : undefined}
+        onDragStart={(e) => {
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('application/x-sintonia-voice', v.sessionId);
+          const avatar = e.currentTarget.querySelector('.voice-user-avatar > .avatar');
+          if (avatar) e.dataTransfer.setDragImage(avatar, 11, 11);
+          useVoiceDrag.setState({
+            drag: { sessionId: v.sessionId, userId: v.userId, serverId: v.serverId, channelId: v.channelId, portalColor: user?.portalColor },
+          });
+        }}
+        onDragEnd={() => useVoiceDrag.setState({ drag: null })}
         onClick={() => openModal({ kind: 'profile', userId: v.userId })}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -262,8 +338,10 @@ export function HomeSidebar() {
 function HomeVoiceRow({ channel }: { channel: Channel }) {
   const server = useStore((s) => s.servers[channel.serverId]);
   const occupants = useStore(useShallow((s) => voiceIn(s, channel.id)));
+  const drop = useVoiceDrop(channel);
   return (
-    <li>
+    <li className={`ch-voice${drop.className}`} {...drop.props} style={{ '--portal-c': drop.color } as CSSProperties}>
+      {drop.over && <Portal size={22} mini className="drop-portal" />}
       <button className="ch-row is-voice" onClick={() => openChannel(channel.id)}>
         <SpeakerHigh size={17} weight="bold" className="ch-icon" />
         <span className="ch-name">

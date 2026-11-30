@@ -277,6 +277,9 @@ export class Hub {
         return this.toServer(v.serverId, { t: 'voice.state', state: v });
       }
 
+      case 'voice.move':
+        return this.moveVoice(s, op.sessionId, op.channelId);
+
       case 'rtc.signal': {
         const from = this.voice.get(s.id);
         const to = this.voice.get(op.to);
@@ -370,6 +373,33 @@ export class Hub {
       }
     }
     this.toServer(ch.serverId, { t: 'voice.state', state });
+  }
+
+  /**
+   * Arrastar alguém para outra sala. O servidor não mexe na mídia: ele confere
+   * a permissão e manda o app da pessoa entrar na sala nova (ele sai da antiga,
+   * entra na outra e a malha WebRTC se refaz sozinha).
+   */
+  private moveVoice(s: Session, sessionId: ID, channelId: ID) {
+    const target = this.voice.get(sessionId);
+    if (!target) return this.send(s.ws, { t: 'error', message: 'Essa pessoa já saiu da voz.' });
+    const ch = this.store.channel(channelId);
+    if (!ch || ch.type !== 'voice' || ch.serverId !== target.serverId) {
+      return this.send(s.ws, { t: 'error', message: 'Só dá para mover para outra sala de voz do mesmo servidor.' });
+    }
+    if (target.channelId === ch.id) return;
+    const role = this.store.member(target.serverId, s.userId)?.role;
+    const self = target.userId === s.userId;
+    if (!self && role !== 'owner' && role !== 'admin') {
+      return this.send(s.ws, { t: 'error', message: 'Só quem é dono ou admin do servidor move outras pessoas.' });
+    }
+    if (!allow(`voice-move:${s.userId}`, 10, 1)) return;
+    const occupants = [...this.voice.values()].filter((v) => v.channelId === ch.id && v.userId !== target.userId);
+    if (occupants.length >= LIMITS.voicePerChannel) {
+      return this.send(s.ws, { t: 'error', message: `${ch.name} está cheia (${LIMITS.voicePerChannel} pessoas).` });
+    }
+    const app = this.sessions.get(sessionId);
+    if (app) this.send(app.ws, { t: 'voice.move', channelId: ch.id, by: s.userId });
   }
 
   leaveVoice(sessionId: ID) {

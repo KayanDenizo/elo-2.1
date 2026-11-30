@@ -229,6 +229,53 @@ describe('tempo real', () => {
   });
 });
 
+describe('mover entre salas', () => {
+  test('dono/admin arrasta os outros; membro só a si mesmo', async () => {
+    const a = (await call('POST', '/auth/register', { username: 'dono.mv', password: 'senha-do-dono-1' })).json;
+    const b = (await call('POST', '/auth/register', { username: 'membro.mv', password: 'senha-membro-1' })).json;
+    const server = (await call('POST', '/servers', { name: 'Wakanda' }, a.token)).json;
+    const invite = (await call('POST', `/servers/${server.id}/invites`, {}, a.token)).json;
+    await call('POST', `/invites/${invite.code}/join`, {}, b.token);
+    const sala1 = server.channels.find((x: any) => x.type === 'voice');
+    const texto = server.channels.find((x: any) => x.type === 'text');
+    const sala2 = (await call('POST', `/servers/${server.id}/channels`, { name: 'Partida 2', type: 'voice' }, a.token)).json;
+    const outro = (await call('POST', '/servers', { name: 'Outro' }, a.token)).json;
+    const salaFora = outro.channels.find((x: any) => x.type === 'voice');
+
+    const wa = connect(a.token);
+    const wb = connect(b.token);
+    const ra = await wa.wait('ready');
+    const rb = await wb.wait('ready');
+    wa.send({ op: 'voice.join', channelId: sala1.id });
+    await wa.wait('voice.state', (e) => e.state.userId === a.user.id);
+    wb.send({ op: 'voice.join', channelId: sala1.id });
+    await wb.wait('voice.state', (e) => e.state.userId === b.user.id);
+
+    // Membro não arrasta o dono.
+    wb.send({ op: 'voice.move', sessionId: ra.sessionId, channelId: sala2.id });
+    assert.match((await wb.wait('error')).message, /dono ou admin/);
+
+    // Só para sala de voz do mesmo servidor.
+    wa.send({ op: 'voice.move', sessionId: rb.sessionId, channelId: texto.id });
+    assert.match((await wa.wait('error')).message, /mesmo servidor/);
+    wa.send({ op: 'voice.move', sessionId: rb.sessionId, channelId: salaFora.id });
+    await wa.wait('error', (e) => /mesmo servidor/.test(e.message) && wa.events.filter((x) => x.t === 'error').length >= 2);
+
+    // Dono arrasta o membro: o app do membro recebe a ordem de entrar na Partida 2.
+    wa.send({ op: 'voice.move', sessionId: rb.sessionId, channelId: sala2.id });
+    const moved = await wb.wait('voice.move');
+    assert.equal(moved.channelId, sala2.id);
+    assert.equal(moved.by, a.user.id);
+
+    // O membro pode arrastar a si mesmo.
+    wb.send({ op: 'voice.move', sessionId: rb.sessionId, channelId: sala2.id });
+    await wb.wait('voice.move', (e) => e.by === b.user.id);
+
+    wa.ws.close();
+    wb.ws.close();
+  });
+});
+
 describe('rádio da sala', () => {
   const track = (n: number, durationMs = 180_000) => ({
     uri: `spotify:track:${String(n).padStart(22, 'A')}`,

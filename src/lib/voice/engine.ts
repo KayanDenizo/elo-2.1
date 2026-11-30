@@ -20,7 +20,7 @@ import type { ID, RtcSignal, ServerEvent, VoiceState } from '../../../shared/pro
 import { QUALITY, settings, useSettings, type StreamAudioMode, type StreamQuality } from '../settings.ts';
 import { play } from '../sounds.ts';
 import { send } from '../socket.ts';
-import { get as getStore, onServerEvent, toast } from '../store.ts';
+import { get as getStore, onServerEvent, openChannel, toast } from '../store.ts';
 import { startAppAudio, startSpotifyAudio, type AppAudioHandle } from './appAudio.ts';
 import { meter, unmeter } from './levels.ts';
 import { audioMidsForStreams, enableStereo } from './sdp.ts';
@@ -866,6 +866,19 @@ class VoiceEngine {
       case 'rtc.signal':
         this.onSignal(e.from, e.fromUser, e.data);
         break;
+      case 'voice.move': {
+        // Alguém (dono/admin) me arrastou para outra sala: saio desta e entro na outra.
+        if (!mine || mine === e.channelId) break;
+        const s = getStore();
+        const viewing = s.view.kind === 'server' && s.view.channelId === mine;
+        void this.join(e.channelId);
+        if (viewing) openChannel(e.channelId);
+        if (e.by !== s.me?.id) {
+          const who = s.users[e.by]?.displayName ?? 'Alguém';
+          toast(`${who} te levou para ${s.channels[e.channelId]?.name ?? 'outra sala'}.`, 'info');
+        }
+        break;
+      }
       case 'channel.delete':
         if (mine === e.channelId) this.leave(true);
         break;

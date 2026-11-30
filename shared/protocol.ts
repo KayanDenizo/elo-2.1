@@ -218,6 +218,8 @@ export type ClientOp =
   | { op: 'voice.join'; channelId: ID }
   | { op: 'voice.leave' }
   | { op: 'voice.update'; muted: boolean; deafened: boolean; camera: boolean; streaming: boolean }
+  /** Mover alguém (ou eu mesmo, em outra janela) para outra sala de voz do mesmo servidor. */
+  | { op: 'voice.move'; sessionId: ID; channelId: ID }
   | { op: 'rtc.signal'; to: ID; data: RtcSignal }
   | { op: 'music.add'; channelId: ID; track: Track; next?: boolean }
   | ({ op: 'music.control'; channelId: ID } & MusicAction)
@@ -272,6 +274,8 @@ export type ServerEvent =
   | { t: 'voice.state'; state: VoiceState }
   | { t: 'voice.leave'; sessionId: ID; userId: ID; channelId: ID }
   | { t: 'voice.kicked'; reason: 'moved' | 'removed' }
+  /** Alguém (dono/admin) me arrastou para outra sala: o app entra nela. */
+  | { t: 'voice.move'; channelId: ID; by: ID }
   | { t: 'rtc.signal'; from: ID; fromUser: ID; data: RtcSignal }
   | { t: 'music.state'; state: MusicState; now: number; by?: ID; did?: string }
   | { t: 'music.clear'; channelId: ID }
