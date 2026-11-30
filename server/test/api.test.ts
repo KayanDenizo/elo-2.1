@@ -229,6 +229,46 @@ describe('tempo real', () => {
   });
 });
 
+describe('ordem dos canais', () => {
+  test('dono reordena, todo mundo recebe; membro não', async () => {
+    const a = (await call('POST', '/auth/register', { username: 'dono.ord', password: 'senha-do-dono-2' })).json;
+    const b = (await call('POST', '/auth/register', { username: 'membro.ord', password: 'senha-membro-2' })).json;
+    const server = (await call('POST', '/servers', { name: 'Ordem' }, a.token)).json;
+    const invite = (await call('POST', `/servers/${server.id}/invites`, {}, a.token)).json;
+    await call('POST', `/invites/${invite.code}/join`, {}, b.token);
+    const c2 = (await call('POST', `/servers/${server.id}/channels`, { name: 'memes', type: 'text' }, a.token)).json;
+    const c3 = (await call('POST', `/servers/${server.id}/channels`, { name: 'clipes', type: 'text' }, a.token)).json;
+    const geral = server.channels.find((x: any) => x.type === 'text');
+    const voz = server.channels.find((x: any) => x.type === 'voice');
+
+    const wb = connect(b.token);
+    await wb.wait('ready');
+
+    // Membro não reordena.
+    const denied = await call('PATCH', `/servers/${server.id}/channel-order`, { type: 'text', ids: [c3.id, geral.id, c2.id] }, b.token);
+    assert.equal(denied.status, 403);
+
+    // Lista que não bate com os canais daquele tipo: recusada.
+    const partial = await call('PATCH', `/servers/${server.id}/channel-order`, { type: 'text', ids: [c3.id, geral.id] }, a.token);
+    assert.equal(partial.status, 409);
+    const mixed = await call('PATCH', `/servers/${server.id}/channel-order`, { type: 'text', ids: [c3.id, geral.id, voz.id] }, a.token);
+    assert.equal(mixed.status, 409);
+
+    const ok = await call('PATCH', `/servers/${server.id}/channel-order`, { type: 'text', ids: [c3.id, geral.id, c2.id] }, a.token);
+    assert.equal(ok.status, 200);
+    const upd = await wb.wait('channel.update', (e) => e.channel.id === c3.id);
+    assert.equal(upd.channel.position, 0);
+
+    // Quem conecta depois já recebe na ordem nova.
+    wb.ws.close();
+    const wa = connect(a.token);
+    const ready = await wa.wait('ready');
+    wa.ws.close();
+    const order = ready.servers.find((s) => s.id === server.id)!.channels.filter((x) => x.type === 'text').map((x) => x.name);
+    assert.deepEqual(order, ['clipes', 'geral', 'memes']);
+  });
+});
+
 describe('mover entre salas', () => {
   test('dono/admin arrasta os outros; membro só a si mesmo', async () => {
     const a = (await call('POST', '/auth/register', { username: 'dono.mv', password: 'senha-do-dono-1' })).json;

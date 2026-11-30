@@ -119,6 +119,23 @@ export async function createChannel(serverId: ID, name: string, type: 'text' | '
   return ch;
 }
 
+/**
+ * Nova ordem dos canais de um tipo (arrastar e soltar). Aparece na hora; se o
+ * servidor recusar, volta como estava.
+ */
+export async function reorderChannels(serverId: ID, type: 'text' | 'voice', ids: ID[]) {
+  const before = Object.fromEntries(ids.map((id) => [id, get().channels[id]]));
+  setState((s) => ({
+    channels: { ...s.channels, ...Object.fromEntries(ids.filter((id) => s.channels[id]).map((id, position) => [id, { ...s.channels[id], position }])) },
+  }));
+  try {
+    await api('PATCH', `/servers/${serverId}/channel-order`, { type, ids });
+  } catch (err) {
+    setState((s) => ({ channels: { ...s.channels, ...Object.fromEntries(Object.entries(before).filter(([, c]) => c)) } }));
+    throw err;
+  }
+}
+
 export function updateChannel(id: ID, patch: { name?: string; topic?: string }) {
   return api<Channel>('PATCH', `/channels/${id}`, patch);
 }

@@ -112,6 +112,10 @@ const schemas = {
     expiresInHours: z.number().min(1).max(24 * 30).nullable().default(168),
   }),
   role: z.object({ role: z.enum(['admin', 'member']) }),
+  channelOrder: z.object({
+    type: z.enum(['text', 'voice']),
+    ids: z.array(z.string().min(1).max(64)).min(1).max(LIMITS.channelsPerServer),
+  }),
 };
 
 async function body<T extends z.ZodType>(c: Context, schema: T): Promise<z.infer<T>> {
@@ -357,6 +361,20 @@ export function createApi(store: Store, hub: Hub) {
     const channel = store.createChannel(id, name, input.type, input.topic);
     hub.toServer(id, { t: 'channel.create', channel });
     return c.json(channel, 201);
+  });
+
+  // Arrastar para reordenar: a lista inteira de um tipo (texto ou voz), na ordem nova.
+  app.patch('/servers/:id/channel-order', async (c) => {
+    const me = c.get('user');
+    const id = c.req.param('id');
+    requireMember(id, me.id, ['owner', 'admin']);
+    const input = await body(c, schemas.channelOrder);
+    const current = store.channelsOf(id).filter((ch) => ch.type === input.type).map((ch) => ch.id);
+    const same = input.ids.length === current.length && new Set(input.ids).size === current.length && input.ids.every((x) => current.includes(x));
+    if (!same) fail(409, 'stale', 'Os canais mudaram enquanto você arrastava. Tente de novo.');
+    const changed = store.reorderChannels(input.ids);
+    for (const channel of changed) hub.toServer(id, { t: 'channel.update', channel });
+    return c.json({ ok: true, changed: changed.length });
   });
 
   app.patch('/channels/:id', async (c) => {

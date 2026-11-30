@@ -398,6 +398,41 @@
   gap: 1px;
   margin-top: 4px;
 }
+.ch-list > li {
+  position: relative;
+}
+/* arrastando um canal: a linha verde mostra onde ele vai cair */
+.ch-list > li.is-ch-dragging {
+  opacity: 0.4;
+}
+.ch-list.is-sorting > li:not(.is-ch-dragging) * {
+  pointer-events: none; /* os filhos não roubam o "dragleave" da linha */
+}
+.ch-list > li:is(.is-drop-before, .is-drop-after)::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--brand);
+  box-shadow: 0 0 10px color-mix(in oklab, var(--brand) 60%, transparent);
+  pointer-events: none;
+  z-index: 3;
+  animation: drop-line 160ms var(--ease-out);
+}
+.ch-list > li.is-drop-before::after {
+  top: -2px;
+}
+.ch-list > li.is-drop-after::after {
+  bottom: -2px;
+}
+@keyframes drop-line {
+  from {
+    transform: scaleX(0.3);
+    opacity: 0;
+  }
+}
 .ch-empty {
   padding: 8px;
   font-size: var(--t-sm);

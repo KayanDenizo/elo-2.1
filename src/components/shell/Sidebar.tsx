@@ -23,8 +23,8 @@ import {
 import { useEffect, useRef, useState, type CSSProperties, type DragEvent } from 'react';
 import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
-import { LIMITS, type Channel, type ID, type PresenceStatus, type VoiceState } from '../../../shared/protocol.ts';
-import { updateMe } from '../../lib/actions.ts';
+import { LIMITS, type Channel, type ChannelType, type ID, type PresenceStatus, type VoiceState } from '../../../shared/protocol.ts';
+import { reorderChannels, updateMe } from '../../lib/actions.ts';
 import { PRESENCE_LABEL } from '../../lib/format.ts';
 import { useSpeaking } from '../../lib/hooks.ts';
 import { useExiting, usePresence } from '../../lib/motion.ts';
@@ -81,15 +81,15 @@ export function ServerSidebar({ serverId }: { serverId: ID }) {
           Chamar a galera
         </button>
 
-        <ChannelSection label="Texto" onAdd={admin ? () => openModal({ kind: 'create-channel', serverId, type: 'text' }) : undefined}>
+        <ChannelSection label="Texto" serverId={serverId} type="text" onAdd={admin ? () => openModal({ kind: 'create-channel', serverId, type: 'text' }) : undefined}>
           {text.map((c) => (
-            <TextChannelRow key={c.id} channel={c} />
+            <TextChannelRow key={c.id} channel={c} canSort={admin} />
           ))}
         </ChannelSection>
 
-        <ChannelSection label="Voz" onAdd={admin ? () => openModal({ kind: 'create-channel', serverId, type: 'voice' }) : undefined}>
+        <ChannelSection label="Voz" serverId={serverId} type="voice" onAdd={admin ? () => openModal({ kind: 'create-channel', serverId, type: 'voice' }) : undefined}>
           {voiceChannels.map((c) => (
-            <VoiceChannelRow key={c.id} channel={c} />
+            <VoiceChannelRow key={c.id} channel={c} canSort={admin} />
           ))}
         </ChannelSection>
       </div>
@@ -100,7 +100,105 @@ export function ServerSidebar({ serverId }: { serverId: ID }) {
   );
 }
 
-function ChannelSection({ label, onAdd, children }: { label: string; onAdd?: () => void; children: React.ReactNode }) {
+// ================================================= ordenar canais arrastando ===
+// Dono/admin arrasta um canal dentro da própria seção (texto com texto, voz
+// com voz). Uma linha mostra onde ele vai cair; soltando, a ordem muda na hora
+// para todo mundo. Pelo teclado: foco no canal + Alt+Shift+↑/↓.
+
+interface ChannelDrag {
+  id: ID;
+  serverId: ID;
+  type: ChannelType;
+}
+
+const useChannelDrag = create<{ drag: ChannelDrag | null }>(() => ({ drag: null }));
+
+function moveChannel(serverId: ID, type: ChannelType, id: ID, to: number) {
+  const list = channelsOf(get(), serverId)
+    .filter((c) => c.type === type)
+    .map((c) => c.id);
+  const from = list.indexOf(id);
+  if (from < 0) return;
+  const ids = list.filter((x) => x !== id);
+  ids.splice(Math.max(0, Math.min(ids.length, to)), 0, id);
+  if (ids.join() === list.join()) return;
+  reorderChannels(serverId, type, ids).catch((err) => toast(err.message, 'error'));
+}
+
+function useChannelSort(channel: Channel, canSort: boolean) {
+  const drag = useChannelDrag((s) => s.drag);
+  const [edge, setEdge] = useState<'before' | 'after' | null>(null);
+  const ok = Boolean(drag && drag.serverId === channel.serverId && drag.type === channel.type && drag.id !== channel.id);
+  useEffect(() => {
+    if (!ok) setEdge(null);
+  }, [ok]);
+
+  const siblings = () =>
+    channelsOf(get(), channel.serverId)
+      .filter((c) => c.type === channel.type)
+      .map((c) => c.id);
+
+  const handle = canSort
+    ? {
+        draggable: true,
+        onDragStart: (e: DragEvent) => {
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('application/x-sintonia-channel', channel.id);
+          useChannelDrag.setState({ drag: { id: channel.id, serverId: channel.serverId, type: channel.type } });
+        },
+        onDragEnd: () => useChannelDrag.setState({ drag: null }),
+        onKeyDown: (e: React.KeyboardEvent) => {
+          if (!e.altKey || !e.shiftKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+          e.preventDefault();
+          const at = siblings().indexOf(channel.id);
+          moveChannel(channel.serverId, channel.type, channel.id, at + (e.key === 'ArrowUp' ? -1 : 1));
+        },
+      }
+    : {};
+
+  const target =
+    ok && drag
+      ? {
+          onDragOver: (e: DragEvent<HTMLElement>) => {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            const r = e.currentTarget.getBoundingClientRect();
+            const next = e.clientY < r.top + r.height / 2 ? 'before' : 'after';
+            if (next !== edge) setEdge(next);
+          },
+          onDragLeave: (e: DragEvent<HTMLElement>) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setEdge(null);
+          },
+          onDrop: (e: DragEvent) => {
+            e.preventDefault();
+            const ids = siblings().filter((x) => x !== drag.id);
+            const at = ids.indexOf(channel.id) + (edge === 'after' ? 1 : 0);
+            setEdge(null);
+            useChannelDrag.setState({ drag: null });
+            moveChannel(channel.serverId, channel.type, drag.id, at);
+          },
+        }
+      : {};
+
+  const className = (drag?.id === channel.id ? ' is-ch-dragging' : '') + (ok && edge ? ` is-drop-${edge}` : '');
+  return { handle, target, className };
+}
+
+function ChannelSection({
+  label,
+  onAdd,
+  children,
+  serverId,
+  type,
+}: {
+  label: string;
+  onAdd?: () => void;
+  children: React.ReactNode;
+  /** com servidor e tipo, a seção acompanha quando um canal dela está sendo arrastado */
+  serverId?: ID;
+  type?: ChannelType;
+}) {
+  const sorting = useChannelDrag((s) => Boolean(serverId && s.drag?.serverId === serverId && s.drag.type === type));
   return (
     <section className="ch-section">
       <header className="ch-section-head">
@@ -112,17 +210,19 @@ function ChannelSection({ label, onAdd, children }: { label: string; onAdd?: () 
           </button>
         )}
       </header>
-      <ul className="ch-list">{children}</ul>
+      <ul className={`ch-list${sorting ? ' is-sorting' : ''}`}>{children}</ul>
     </section>
   );
 }
 
-function TextChannelRow({ channel }: { channel: Channel }) {
+function TextChannelRow({ channel, canSort }: { channel: Channel; canSort: boolean }) {
   const active = useStore((s) => s.view.kind === 'server' && s.view.channelId === channel.id);
   const unread = useStore((s) => !active && isUnread(s, channel));
+  const sort = useChannelSort(channel, canSort);
   return (
-    <li>
+    <li className={sort.className.trim() || undefined} {...sort.target}>
       <button
+        {...sort.handle}
         className={`ch-row${active ? ' is-active' : ''}${unread ? ' is-unread' : ''}`}
         onClick={() => openChannel(channel.id)}
         onContextMenu={(e) => {
@@ -215,7 +315,7 @@ function VoiceUsers({ occupants }: { occupants: VoiceState[] }) {
   );
 }
 
-function VoiceChannelRow({ channel }: { channel: Channel }) {
+function VoiceChannelRow({ channel, canSort }: { channel: Channel; canSort: boolean }) {
   const occupants = useStore(useShallow((s) => voiceIn(s, channel.id)));
   const viewing = useStore((s) => s.view.kind === 'server' && s.view.channelId === channel.id);
   const mine = useVoice((s) => s.channelId === channel.id);
@@ -225,10 +325,17 @@ function VoiceChannelRow({ channel }: { channel: Channel }) {
     return m?.playing && m.queue[m.index] ? `${m.queue[m.index].name} · ${m.queue[m.index].artists}` : null;
   });
   const drop = useVoiceDrop(channel);
+  const sort = useChannelSort(channel, canSort);
   return (
-    <li className={`ch-voice${drop.className}`} {...drop.props} style={{ '--portal-c': drop.color } as CSSProperties}>
+    <li
+      className={`ch-voice${drop.className}${sort.className}`}
+      {...drop.props}
+      {...sort.target}
+      style={{ '--portal-c': drop.color } as CSSProperties}
+    >
       {drop.over && <Portal size={22} mini className="drop-portal" />}
       <button
+        {...sort.handle}
         className={`ch-row is-voice${viewing ? ' is-active' : ''}${mine ? ' is-connected' : ''}`}
         onClick={() => {
           openChannel(channel.id);

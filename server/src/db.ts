@@ -494,6 +494,18 @@ export class Store {
   deleteChannel(id: string) {
     this.run('DELETE FROM channels WHERE id = ?', id);
   }
+  /** Grava a ordem nova (posição = índice na lista). Devolve só os canais que mudaram. */
+  reorderChannels(ids: string[]): Channel[] {
+    return this.tx(() => {
+      const changed: Channel[] = [];
+      ids.forEach((id, position) => {
+        if (this.channel(id)?.position === position) return;
+        this.run('UPDATE channels SET position = ? WHERE id = ?', position, id);
+        changed.push(this.channel(id)!);
+      });
+      return changed;
+    });
+  }
 
   // --------------------------------------------------------- messages ----
   createMessage(channelId: string, authorId: string, content: string): Message {
