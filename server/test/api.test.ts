@@ -3,7 +3,9 @@ import type { AddressInfo } from 'node:net';
 import { after, before, describe, test } from 'node:test';
 import type { ServerEvent } from '../../shared/protocol.ts';
 import { createEloServer } from '../src/app.ts';
+import { config } from '../src/config.ts';
 import { Store } from '../src/db.ts';
+import { resetCatalogToken } from '../src/spotify.ts';
 
 let base = '';
 let wsBase = '';
@@ -317,6 +319,88 @@ describe('rádio da sala', () => {
     assert.equal(wa.events.some((e) => e.t === 'music.clear'), false, 'trocar de PC não apaga a rádio');
     wa.ws.close();
     wa2.ws.close();
+  });
+
+  test('busca no catálogo pelo servidor (sem a pessoa conectar o Spotify)', async () => {
+    const u = (await call('POST', '/auth/register', { username: 'ouvinte', password: 'senha-ouvinte-1' })).json;
+
+    // Sem Client Secret: o app sabe que precisa buscar pela conta da pessoa.
+    const off = await call('GET', '/music/search?q=samba', undefined, u.token);
+    assert.equal(off.status, 503);
+    assert.equal((await call('GET', '/music/search?q=samba')).status, 401, 'só para quem está logado');
+
+    const saved = { id: config.spotifyClientId, secret: config.spotifyClientSecret };
+    const realFetch = globalThis.fetch;
+    let tokenCalls = 0;
+    const seen: string[] = [];
+    const item = (uri: string) => ({
+      type: 'track',
+      uri,
+      name: 'Garota de Ipanema',
+      artists: [{ name: 'Tom Jobim' }, { name: 'Vinicius' }],
+      album: {
+        name: 'Bossa',
+        images: [
+          { url: 'https://i.scdn.co/image/grande', width: 640 },
+          { url: 'https://i.scdn.co/image/pequena', width: 64 },
+        ],
+      },
+      duration_ms: 200_000,
+    });
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url.startsWith('https://accounts.spotify.com/')) {
+        tokenCalls++;
+        const auth = new Headers(init?.headers).get('authorization');
+        assert.equal(auth, 'Basic ' + Buffer.from('id-teste:segredo-teste').toString('base64'));
+        return Response.json({ access_token: 'token-do-app', expires_in: 3600 });
+      }
+      if (url.startsWith('https://api.spotify.com/')) {
+        seen.push(url);
+        assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer token-do-app');
+        if (url.includes('/search')) {
+          return Response.json({ tracks: { items: [item(`spotify:track:${'B'.repeat(22)}`), item('spotify:track:quebrada'), null] } });
+        }
+        if (url.includes(`/tracks/${'C'.repeat(22)}`)) return Response.json(item(`spotify:track:${'C'.repeat(22)}`));
+        return Response.json({ error: { status: 404 } }, { status: 404 });
+      }
+      return realFetch(input, init);
+    }) as typeof fetch;
+    config.spotifyClientId = 'id-teste';
+    config.spotifyClientSecret = 'segredo-teste';
+    resetCatalogToken();
+    try {
+      const ws = connect(u.token);
+      const ready = await ws.wait('ready');
+      assert.deepEqual(ready.spotify, { clientId: 'id-teste', search: true });
+      ws.ws.close();
+
+      const found = await call('GET', '/music/search?q=garota%20de%20ipanema', undefined, u.token);
+      assert.equal(found.status, 200);
+      assert.equal(found.json.tracks.length, 1, 'faixa com formato estranho fica de fora');
+      assert.deepEqual(found.json.tracks[0], {
+        uri: `spotify:track:${'B'.repeat(22)}`,
+        name: 'Garota de Ipanema',
+        artists: 'Tom Jobim, Vinicius',
+        album: 'Bossa',
+        image: 'https://i.scdn.co/image/pequena',
+        durationMs: 200_000,
+      });
+      assert.match(seen[0], /market=BR/);
+      assert.match(seen[0], /q=garota%20de%20ipanema/);
+
+      const one = await call('GET', `/music/tracks/${'C'.repeat(22)}`, undefined, u.token);
+      assert.equal(one.status, 200);
+      assert.equal(one.json.track.uri, `spotify:track:${'C'.repeat(22)}`);
+      assert.equal((await call('GET', `/music/tracks/${'D'.repeat(22)}`, undefined, u.token)).status, 404);
+      assert.equal((await call('GET', '/music/tracks/curto', undefined, u.token)).status, 404);
+      assert.equal(tokenCalls, 1, 'o token do app é reaproveitado');
+    } finally {
+      globalThis.fetch = realFetch;
+      config.spotifyClientId = saved.id;
+      config.spotifyClientSecret = saved.secret;
+      resetCatalogToken();
+    }
   });
 });
 

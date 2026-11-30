@@ -220,8 +220,11 @@ export type ServerEvent =
       music: MusicState[];
       /** relógio do servidor, para alinhar a posição das músicas */
       now: number;
-      /** client id público do app do Spotify (null = rádio desligada neste servidor) */
-      spotify: { clientId: string } | null;
+      /**
+       * client id público do app do Spotify (null = rádio desligada neste servidor).
+       * search: o servidor busca no catálogo (quem só põe música não precisa conectar).
+       */
+      spotify: { clientId: string; search: boolean } | null;
       /** versão do app publicada em /updates (null = nenhuma) */
       latestApp: string | null;
     }

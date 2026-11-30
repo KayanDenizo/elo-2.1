@@ -28,6 +28,7 @@ import { config, iceConfig } from './config.ts';
 import { toMe, type Store } from './db.ts';
 import { newId } from './ids.ts';
 import { cleanTrack, Radio } from './music.ts';
+import { catalogAvailable } from './spotify.ts';
 import { readLatestVersion, watchLatest } from './updates.ts';
 
 interface Session {
@@ -228,7 +229,7 @@ export class Hub {
       ice: iceConfig(),
       music: this.radio.statesFor(serverIds),
       now: Date.now(),
-      spotify: config.spotifyClientId ? { clientId: config.spotifyClientId } : null,
+      spotify: config.spotifyClientId ? { clientId: config.spotifyClientId, search: catalogAvailable() } : null,
       latestApp: this.latestApp,
     });
   }

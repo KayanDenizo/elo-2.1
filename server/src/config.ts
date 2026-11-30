@@ -24,6 +24,14 @@ export const config = {
    * os apps, que fazem o login com PKCE. Sem ele, a rádio fica desligada.
    */
   spotifyClientId: (process.env.SPOTIFY_CLIENT_ID || '').trim(),
+  /**
+   * Client Secret do mesmo app. Fica SÓ no servidor: com ele a Sintonia busca
+   * no catálogo do Spotify para quem não conectou a conta (o token é do app,
+   * não de uma pessoa — não ocupa vaga do modo de desenvolvimento).
+   */
+  spotifyClientSecret: (process.env.SPOTIFY_CLIENT_SECRET || '').trim(),
+  /** País do catálogo nas buscas (músicas que tocam aqui). */
+  spotifyMarket: (process.env.SPOTIFY_MARKET || 'BR').trim().toUpperCase(),
   /** Quanto tempo uma sessão vale sem uso (dias). */
   sessionDays: Number(process.env.SESSION_DAYS || 60),
   /** Fecha o cadastro (só convidados com conta já criada entram). */

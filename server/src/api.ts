@@ -11,11 +11,12 @@ import { allow, burnPasswordTime, hashPassword, hashToken, newToken, verifyPassw
 import { config } from './config.ts';
 import { toMe, type ServerTemplate, type Store, type UserRow } from './db.ts';
 import type { Hub } from './hub.ts';
+import { CatalogError, catalogAvailable, catalogTrack, searchCatalog } from './spotify.ts';
 
 type Env = { Variables: { user: UserRow; tokenHash: string } };
 
 class HttpError extends Error {
-  readonly status: 400 | 401 | 403 | 404 | 409 | 413 | 429;
+  readonly status: 400 | 401 | 403 | 404 | 409 | 413 | 429 | 502 | 503;
   readonly code: string;
   readonly field?: string;
   constructor(status: HttpError['status'], code: string, message: string, field?: string) {
@@ -168,6 +169,7 @@ export function createApi(store: Store, hub: Hub) {
       registration: config.registrationOpen,
       latestApp: hub.latestAppVersion,
       spotify: Boolean(config.spotifyClientId),
+      spotifySearch: catalogAvailable(),
       ...hub.stats,
     }),
   );
@@ -475,6 +477,31 @@ export function createApi(store: Store, hub: Hub) {
     for (const [userId, status] of Object.entries(snap.presence)) hub.toUser(me.id, { t: 'presence', userId, status });
     for (const state of snap.voice) hub.toUser(me.id, { t: 'voice.state', state });
     return c.json(server);
+  });
+
+  // ------------------------------------------------------------- música ---
+  // Busca no catálogo do Spotify pelo servidor: quem só põe música na fila não
+  // precisa conectar a própria conta (nem ocupar vaga no painel do Spotify).
+  async function catalog<T>(c: Context<Env>, run: () => Promise<T>): Promise<T> {
+    if (!catalogAvailable()) fail(503, 'no_catalog', 'Este servidor não busca no Spotify (falta o SPOTIFY_CLIENT_SECRET).');
+    if (!allow(`catalog:${c.get('user').id}`, 30, 1)) fail(429, 'slow_down', 'Calma! Muitas buscas de uma vez.');
+    try {
+      return await run();
+    } catch (err) {
+      if (err instanceof CatalogError) fail(err.status, 'spotify', err.message);
+      throw err;
+    }
+  }
+
+  app.get('/music/search', async (c) => {
+    const q = (c.req.query('q') || '').slice(0, 200);
+    return c.json({ tracks: await catalog(c, () => searchCatalog(q)) });
+  });
+
+  app.get('/music/tracks/:id', async (c) => {
+    const track = await catalog(c, () => catalogTrack(c.req.param('id')));
+    if (!track) fail(404, 'not_found', 'Essa música não existe no Spotify (ou não toca por aqui).');
+    return c.json({ track });
   });
 
   return app;
