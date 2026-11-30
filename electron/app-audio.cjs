@@ -2,7 +2,8 @@
 // Ponte entre o Elo e o helper nativo (native/EloAudioCapture.cs).
 //
 // O helper escreve PCM cru no stdout. Aqui a gente:
-//   1. sobe o processo com o alvo certo (janela do jogo, ou "tudo menos o Elo");
+//   1. sobe o processo com o alvo certo (janela do jogo, "tudo menos o Elo",
+//      ou um programa pelo nome — o Spotify do DJ);
 //   2. espera a linha {"type":"ready"} no stderr;
 //   3. corta o stdout em quadros inteiros e repassa para a página.
 //
@@ -48,7 +49,10 @@ let exeBlocked = false;
 function helperArgs(target) {
   const args = ['--mode', target.mode === 'exclude' ? 'exclude' : 'include', '--rate', '48000'];
   if (target.hwnd) args.push('--hwnd', String(Math.trunc(Number(target.hwnd))));
-  else args.push('--pid', String(Math.trunc(Number(target.pid))));
+  else if (target.processName) {
+    if (!/^[\w.-]+\.exe$/i.test(target.processName)) throw new Error('nome de programa inválido');
+    args.push('--process-name', target.processName);
+  } else args.push('--pid', String(Math.trunc(Number(target.pid))));
   return args;
 }
 
@@ -80,7 +84,7 @@ class AppAudioCapture {
   }
 
   /**
-   * @param {{ hwnd?: number, pid?: number, mode: 'include' | 'exclude' }} target
+   * @param {{ hwnd?: number, pid?: number, processName?: string, mode: 'include' | 'exclude' }} target
    * @param {(chunk: Buffer) => void} onChunk
    * @param {(info: { code: number | null, reason?: string }) => void} onEnd
    */
@@ -143,7 +147,7 @@ class AppAudioCapture {
             if (!settled) {
               settled = true;
               clearTimeout(timeout);
-              reject(new Error(lastError));
+              reject(new Error(msg.reason === 'not-running' ? 'not-running' : lastError));
             }
           }
         }

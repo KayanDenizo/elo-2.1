@@ -7,7 +7,8 @@
 //   2. permissões de câmera/microfone;
 //   3. seletor de tela/janela com miniaturas;
 //   4. captura de áudio SÓ do jogo (ou do PC menos o Elo) via helper nativo —
-//      é isso que impede a voz dos outros de voltar na transmissão.
+//      é isso que impede a voz dos outros de voltar na transmissão;
+//   5. a mesma captura, só do Spotify, para quem é o DJ da rádio da sala.
 // ============================================================================
 
 const {
@@ -20,6 +21,7 @@ const {
   session,
   shell,
 } = require('electron');
+const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { AppAudioCapture, isSupported } = require('./app-audio.cjs');
@@ -45,6 +47,8 @@ if (!app.requestSingleInstanceLock()) {
 /** @type {BrowserWindow | null} */
 let mainWindow = null;
 const appAudio = new AppAudioCapture(app);
+/** Segunda captura, independente da transmissão: o Spotify de quem é o DJ. */
+const radioAudio = new AppAudioCapture(app);
 
 /** Fonte escolhida no seletor do app, esperando o getDisplayMedia() da página. */
 let pendingSource = null; // { id, systemLoopback }
@@ -153,6 +157,8 @@ function setupIpc() {
     appAudio: isSupported(app),
     version: app.getVersion(),
     updates: app.isPackaged && process.platform === 'win32',
+    // O Spotify do PC aparece na lista de aparelhos com o nome do computador.
+    hostname: os.hostname(),
   }));
 
   setupUpdater(() => mainWindow);
@@ -213,6 +219,31 @@ function setupIpc() {
     return true;
   });
 
+  // DJ: só o som do app do Spotify (e dos processos filhos dele).
+  ipcMain.handle('elo:radio-audio-start', async (event) => {
+    if (!isSupported(app)) return { ok: false, reason: 'unsupported' };
+    const sender = event.sender;
+    try {
+      const info = await radioAudio.start(
+        { processName: 'Spotify.exe', mode: 'include' },
+        (chunk) => {
+          if (!sender.isDestroyed()) sender.send('elo:radio-audio-chunk', chunk);
+        },
+        (end) => {
+          if (!sender.isDestroyed()) sender.send('elo:radio-audio-ended', end);
+        },
+      );
+      return { ok: true, ...info, mode: 'include' };
+    } catch (err) {
+      return { ok: false, reason: String(err && err.message ? err.message : err) };
+    }
+  });
+
+  ipcMain.handle('elo:radio-audio-stop', () => {
+    radioAudio.stop();
+    return true;
+  });
+
   ipcMain.on('elo:flash', () => {
     if (mainWindow && !mainWindow.isFocused()) mainWindow.flashFrame(true);
   });
@@ -236,7 +267,10 @@ app.on('second-instance', () => {
   mainWindow.focus();
 });
 
-app.on('before-quit', () => appAudio.stop());
+app.on('before-quit', () => {
+  appAudio.stop();
+  radioAudio.stop();
+});
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

@@ -20,6 +20,11 @@ contextBridge.exposeInMainWorld('eloDesktop', {
   stopAppAudio: () => ipcRenderer.invoke('elo:app-audio-stop'),
   onAppAudioChunk: (callback) => subscribe('elo:app-audio-chunk', callback),
   onAppAudioEnded: (callback) => subscribe('elo:app-audio-ended', callback),
+  // DJ da rádio: captura só do Spotify, separada da transmissão
+  startRadioAudio: () => ipcRenderer.invoke('elo:radio-audio-start'),
+  stopRadioAudio: () => ipcRenderer.invoke('elo:radio-audio-stop'),
+  onRadioAudioChunk: (callback) => subscribe('elo:radio-audio-chunk', callback),
+  onRadioAudioEnded: (callback) => subscribe('elo:radio-audio-ended', callback),
   flashFrame: () => ipcRenderer.send('elo:flash'),
 
   // atualização automática (versões publicadas em <servidor>/updates)

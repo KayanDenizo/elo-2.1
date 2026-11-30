@@ -34,7 +34,7 @@ type EloUpdateEvent =
 
 interface EloDesktopBridge {
   platform: string;
-  capabilities(): Promise<{ platform: string; appAudio: boolean; version: string; updates?: boolean }>;
+  capabilities(): Promise<{ platform: string; appAudio: boolean; version: string; updates?: boolean; hostname?: string }>;
   checkUpdate(serverUrl: string): Promise<EloUpdateCheck>;
   downloadUpdate(): Promise<boolean>;
   installUpdate(): Promise<boolean>;
@@ -49,6 +49,10 @@ interface EloDesktopBridge {
   stopAppAudio(): Promise<boolean>;
   onAppAudioChunk(callback: (chunk: Uint8Array) => void): () => void;
   onAppAudioEnded(callback: (info: { code: number | null; reason?: string }) => void): () => void;
+  startRadioAudio(): Promise<EloAppAudioStart>;
+  stopRadioAudio(): Promise<boolean>;
+  onRadioAudioChunk(callback: (chunk: Uint8Array) => void): () => void;
+  onRadioAudioEnded(callback: (info: { code: number | null; reason?: string }) => void): () => void;
   flashFrame(): void;
 }
 

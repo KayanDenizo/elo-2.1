@@ -11,6 +11,9 @@
 //   include  → só o som do processo-alvo e dos filhos dele (ex.: o jogo)
 //   exclude  → todo o som do PC, MENOS o processo-alvo (ex.: o próprio Elo)
 //
+// Alvo: --pid, --hwnd (dono da janela) ou --process-name (ex.: Spotify.exe —
+// pega o processo raiz daquele programa; o modo include já leva os filhos).
+//
 // Saída: PCM float32 intercalado no stdout. Mensagens de status em JSON,
 // uma por linha, no stderr. Fecha sozinho quando o stdin fecha (o Elo
 // morreu ou parou a transmissão).
@@ -104,6 +107,35 @@ namespace Elo
 
         [DllImport("kernel32.dll")]
         public static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
+
+        public const uint TH32CS_SNAPPROCESS = 0x2;
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        public struct PROCESSENTRY32W
+        {
+            public uint dwSize;
+            public uint cntUsage;
+            public uint th32ProcessID;
+            public IntPtr th32DefaultHeapID;
+            public uint th32ModuleID;
+            public uint cntThreads;
+            public uint th32ParentProcessID;
+            public int pcPriClassBase;
+            public uint dwFlags;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szExeFile;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint processId);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        public static extern bool Process32FirstW(IntPtr snapshot, ref PROCESSENTRY32W entry);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        public static extern bool Process32NextW(IntPtr snapshot, ref PROCESSENTRY32W entry);
+
+        [DllImport("kernel32.dll")]
+        public static extern bool CloseHandle(IntPtr handle);
     }
 
     public static class Program
@@ -131,11 +163,38 @@ namespace Elo
 
         static string Hex(int hr) { return "0x" + hr.ToString("X8"); }
 
+        /// Processo raiz de um programa pelo nome do .exe (o que não é filho de
+        /// outro processo com o mesmo nome). 0 = não está aberto.
+        static uint RootProcessByName(string exe)
+        {
+            IntPtr snap = Native.CreateToolhelp32Snapshot(Native.TH32CS_SNAPPROCESS, 0);
+            if (snap == IntPtr.Zero || snap == new IntPtr(-1)) return 0;
+            var pids = new System.Collections.Generic.Dictionary<uint, uint>(); // pid -> pai
+            try
+            {
+                var e = new Native.PROCESSENTRY32W();
+                e.dwSize = (uint)Marshal.SizeOf(typeof(Native.PROCESSENTRY32W));
+                for (bool ok = Native.Process32FirstW(snap, ref e); ok; ok = Native.Process32NextW(snap, ref e))
+                {
+                    if (string.Equals(e.szExeFile, exe, StringComparison.OrdinalIgnoreCase))
+                        pids[e.th32ProcessID] = e.th32ParentProcessID;
+                }
+            }
+            finally
+            {
+                Native.CloseHandle(snap);
+            }
+            foreach (var kv in pids)
+                if (!pids.ContainsKey(kv.Value)) return kv.Key;
+            return 0;
+        }
+
         [MTAThread]
         public static int Main(string[] args)
         {
             uint pid = 0;
             long hwnd = 0;
+            string processName = null;
             bool include = true;
             int rate = 48000;
             const int channels = 2;
@@ -146,6 +205,7 @@ namespace Elo
                 string next = i + 1 < args.Length ? args[i + 1] : null;
                 if (a == "--pid" && next != null) { pid = uint.Parse(next); i++; }
                 else if (a == "--hwnd" && next != null) { hwnd = long.Parse(next); i++; }
+                else if (a == "--process-name" && next != null) { processName = next; i++; }
                 else if (a == "--mode" && next != null) { include = next != "exclude"; i++; }
                 else if (a == "--rate" && next != null) { rate = int.Parse(next); i++; }
             }
@@ -155,6 +215,15 @@ namespace Elo
                 uint owner;
                 Native.GetWindowThreadProcessId(new IntPtr(hwnd), out owner);
                 pid = owner;
+            }
+            if (processName != null)
+            {
+                pid = RootProcessByName(processName);
+                if (pid == 0)
+                {
+                    Status("{\"type\":\"error\",\"reason\":\"not-running\"}");
+                    return 2;
+                }
             }
             if (pid == 0)
             {
