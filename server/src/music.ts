@@ -6,6 +6,10 @@
 // própria pessoa tocar a mesma coisa. Quando a faixa acaba, o servidor avança
 // sozinho (respeitando o repetir), então todo mundo troca junto.
 //
+// Se a sala tem DJ, só o Spotify dele toca — e o som vai pela chamada. O
+// servidor só guarda QUEM é o DJ; a regra de "o DJ saiu da sala, acabou o DJ"
+// fica no hub, que sabe quem está em cada sala.
+//
 // Vive só em memória, como a voz: esvaziou a sala, a rádio some.
 // ============================================================================
 
@@ -105,7 +109,7 @@ export class Radio {
     let room = this.rooms.get(channelId);
     if (!room) {
       room = {
-        state: { channelId, serverId, queue: [], index: -1, playing: false, positionMs: 0, at: Date.now(), repeat: 'off' },
+        state: { channelId, serverId, queue: [], index: -1, playing: false, positionMs: 0, at: Date.now(), repeat: 'off', dj: null },
         timer: null,
       };
       this.rooms.set(channelId, room);
@@ -220,6 +224,15 @@ export class Radio {
     }
     this.commit(room, userId, a.action);
     return null;
+  }
+
+  /** Troca o DJ da sala (null = volta cada um a ouvir no próprio Spotify). */
+  setDj(serverId: ID, channelId: ID, dj: ID | null, by: ID) {
+    if (!dj && !this.rooms.has(channelId)) return;
+    const room = this.room(serverId, channelId);
+    if (room.state.dj === dj) return;
+    room.state.dj = dj;
+    this.commit(room, by, dj ? 'dj-on' : 'dj-off');
   }
 
   /** A sala esvaziou (ou o canal sumiu): a rádio acaba. */

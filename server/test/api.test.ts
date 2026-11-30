@@ -321,6 +321,69 @@ describe('rádio da sala', () => {
     wa2.ws.close();
   });
 
+  test('DJ: um por sala, só ele desliga, e acaba quando ele sai', async () => {
+    const saved = config.spotifyClientId;
+    config.spotifyClientId = 'client-de-teste';
+    try {
+      const a = (await call('POST', '/auth/register', { username: 'dj.duda', password: 'senha-da-dj-4' })).json;
+      const b = (await call('POST', '/auth/register', { username: 'dj.edu', password: 'senha-do-dj-5' })).json;
+      const server = (await call('POST', '/servers', { name: 'Baile' }, a.token)).json;
+      const invite = (await call('POST', `/servers/${server.id}/invites`, {}, a.token)).json;
+      await call('POST', `/invites/${invite.code}/join`, {}, b.token);
+      const voice = server.channels.find((x: any) => x.type === 'voice');
+
+      const wa = connect(a.token);
+      const wb = connect(b.token);
+      await wa.wait('ready');
+      await wb.wait('ready');
+
+      // Fora da sala: recusado.
+      wa.send({ op: 'music.dj', channelId: voice.id, on: true });
+      assert.match((await wa.wait('error')).message, /sala de voz/);
+
+      wa.send({ op: 'voice.join', channelId: voice.id });
+      await wa.wait('voice.state', (e) => e.state.userId === a.user.id);
+      wb.send({ op: 'voice.join', channelId: voice.id });
+      await wb.wait('voice.state', (e) => e.state.userId === b.user.id);
+
+      // Sala sem música nenhuma ainda: virar DJ já cria a rádio.
+      wa.send({ op: 'music.dj', channelId: voice.id, on: true });
+      const on = await wb.wait('music.state', (e) => e.did === 'dj-on');
+      assert.equal(on.state.dj, a.user.id);
+      assert.equal(on.by, a.user.id);
+      assert.deepEqual(on.state.queue, []);
+
+      // Segundo DJ: recusado. Desligar o DJ dos outros: ignorado.
+      wb.send({ op: 'music.dj', channelId: voice.id, on: true });
+      assert.match((await wb.wait('error')).message, /já é o DJ/);
+      wb.send({ op: 'music.dj', channelId: voice.id, on: false });
+
+      // A fila continua funcionando para todo mundo.
+      wb.send({ op: 'music.add', channelId: voice.id, track: track(9) });
+      const added = await wa.wait('music.state', (e) => e.did === 'add');
+      assert.equal(added.state.dj, a.user.id, 'quem não é DJ não derruba o DJ');
+      assert.equal(added.state.queue.length, 1);
+
+      // O DJ sai da sala: a rádio continua (a outra pessoa ainda está lá), mas sem DJ.
+      wa.send({ op: 'voice.leave' });
+      const off = await wb.wait('music.state', (e) => e.did === 'dj-off');
+      assert.equal(off.state.dj, null);
+      assert.equal(off.state.queue.length, 1);
+
+      // Agora a outra pessoa pode ser DJ, e ela mesma desliga.
+      wb.send({ op: 'music.dj', channelId: voice.id, on: true });
+      await wb.wait('music.state', (e) => e.did === 'dj-on' && e.state.dj === b.user.id);
+      wb.send({ op: 'music.dj', channelId: voice.id, on: false });
+      const off2 = await wb.wait('music.state', (e) => e.did === 'dj-off' && e.by === b.user.id);
+      assert.equal(off2.state.dj, null);
+
+      wa.ws.close();
+      wb.ws.close();
+    } finally {
+      config.spotifyClientId = saved;
+    }
+  });
+
   test('busca no catálogo pelo servidor (sem a pessoa conectar o Spotify)', async () => {
     const u = (await call('POST', '/auth/register', { username: 'ouvinte', password: 'senha-ouvinte-1' })).json;
 

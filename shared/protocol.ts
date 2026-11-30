@@ -118,10 +118,13 @@ export interface VoiceState {
 }
 
 // ------------------------------------------------------------- rádio -----
-// Música na sala de voz: a FILA é compartilhada (vive no servidor do Elo), mas
-// o SOM não passa pela chamada — cada pessoa que conectou o Spotify ouve no
-// próprio Spotify, sincronizado. É o "ouvir junto" que as regras do Spotify
-// permitem (reprodução pessoal, controlada pela conta de cada um).
+// Música na sala de voz: a FILA é compartilhada (vive no servidor do Elo). O
+// SOM sai de um destes dois jeitos:
+//   · ouvir junto → cada pessoa com Premium ouve no próprio Spotify,
+//     sincronizado (o app manda o Spotify dela tocar a mesma faixa);
+//   · DJ          → o Spotify de UMA pessoa toca a fila e o app dela manda só
+//     o som do Spotify pela chamada, numa trilha própria. Quem não tem
+//     Premium (nem Spotify) ouve assim.
 
 export type RepeatMode = 'off' | 'all' | 'one';
 
@@ -151,6 +154,8 @@ export interface MusicState {
   positionMs: number;
   at: number;
   repeat: RepeatMode;
+  /** quem é o DJ (o som vem pela chamada); null = cada um ouve no próprio Spotify */
+  dj: ID | null;
 }
 
 export type MusicAction =
@@ -197,7 +202,8 @@ export type ClientOp =
   | { op: 'voice.update'; muted: boolean; deafened: boolean; camera: boolean; streaming: boolean }
   | { op: 'rtc.signal'; to: ID; data: RtcSignal }
   | { op: 'music.add'; channelId: ID; track: Track; next?: boolean }
-  | ({ op: 'music.control'; channelId: ID } & MusicAction);
+  | ({ op: 'music.control'; channelId: ID } & MusicAction)
+  | { op: 'music.dj'; channelId: ID; on: boolean };
 
 /** Mensagens de sinalização WebRTC — o servidor só repassa. */
 export type RtcSignal =

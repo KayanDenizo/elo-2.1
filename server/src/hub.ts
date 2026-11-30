@@ -307,6 +307,25 @@ export class Hub {
         if (err) this.send(s.ws, { t: 'error', message: err });
         return;
       }
+
+      case 'music.dj': {
+        const v = this.inVoiceChannel(s.userId, op.channelId);
+        if (!v) return this.send(s.ws, { t: 'error', message: 'Entre na sala de voz para ser o DJ.' });
+        if (!config.spotifyClientId) return this.send(s.ws, { t: 'error', message: 'Este servidor não tem o Spotify configurado.' });
+        if (!allow(`music-dj:${s.userId}`, 6, 0.2)) return;
+        const current = this.radio.get(op.channelId)?.dj ?? null;
+        if (op.on) {
+          // Um DJ por sala. Quem já é continua até sair ou desligar.
+          if (current && current !== s.userId && this.inVoiceChannel(current, op.channelId)) {
+            const name = this.store.userById(current)?.display_name ?? 'Alguém';
+            return this.send(s.ws, { t: 'error', message: `${name} já é o DJ desta sala.` });
+          }
+          this.radio.setDj(v.serverId, op.channelId, s.userId, s.userId);
+        } else if (current === s.userId) {
+          this.radio.setDj(v.serverId, op.channelId, null, s.userId);
+        }
+        return;
+      }
     }
   }
 
@@ -360,6 +379,8 @@ export class Hub {
     this.toServer(v.serverId, { t: 'voice.leave', sessionId, userId: v.userId, channelId: v.channelId });
     // Último a sair apaga a luz: a rádio da sala acaba junto.
     if (![...this.voice.values()].some((o) => o.channelId === v.channelId)) this.radio.clear(v.channelId);
+    // O DJ saiu (ou foi para outra janela/PC, onde a captura não existe): sem DJ.
+    else if (this.radio.get(v.channelId)?.dj === v.userId) this.radio.setDj(v.serverId, v.channelId, null, v.userId);
   }
 
   // ------------------------------------------- ganchos chamados pela API ---
