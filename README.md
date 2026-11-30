@@ -15,7 +15,9 @@ servidor próprio.
   jogo**: um helper nativo captura o áudio por processo (API do Windows), então
   a voz dos amigos não volta para eles.
 - **Rádio da sala**: fila compartilhada do Spotify, com tocar a seguir,
-  repetir e pular. Cada pessoa ouve no próprio Spotify, sincronizado com a sala.
+  repetir e pular. Uma pessoa com Premium pode **ser o DJ**: o Spotify dela
+  toca a fila e só o som dele vai pela chamada, para todo mundo (sem Premium).
+  Sem DJ, cada pessoa com Premium ouve no próprio Spotify, sincronizado.
 - **Perfil** com foto, cor, recado e bio. O editor mostra uma prévia ao vivo.
 - **Atualização automática**: você publica a versão nova no servidor e o app
   dos seus amigos oferece "Atualizar", baixa e reinicia sozinho.
@@ -50,9 +52,11 @@ Algumas decisões:
 - **Senhas com scrypt** e tokens de sessão opacos (o banco guarda só o
   SHA-256). Há rate limit no login, no cadastro e nas mensagens, e o tempo de
   resposta é constante para usuário inexistente.
-- **A rádio não retransmite áudio.** O servidor é o "relógio" da fila: diz o
-  que toca e desde quando. Cada app manda o Spotify da própria pessoa tocar o
-  mesmo trecho, dentro das regras do Spotify (reprodução pessoal).
+- **A rádio tem um "relógio" no servidor.** Ele diz o que toca e desde quando.
+  Sem DJ, cada app manda o Spotify da própria pessoa tocar o mesmo trecho
+  (reprodução pessoal, dentro das regras do Spotify). Com DJ, só o Spotify do
+  DJ toca, e o app dele manda o som (só do processo do Spotify) pela chamada.
+  Isso é retransmitir, e o Spotify não permite oficialmente.
 - **A atualização só aceita HTTPS** e confere o SHA-512 do instalador.
 
 ## Rodar

@@ -47,10 +47,20 @@ servidor, que as entrega a quem estiver logado.
 
 ## 2. Spotify: rádio da sala
 
-A fila é da sala e vive no servidor da Sintonia. O som sai do **Spotify de cada
-pessoa**, sincronizado: a Sintonia só manda o Spotify de cada um tocar a mesma
-faixa, no mesmo ponto. A música não passa pela chamada. O Spotify não permite
-isso, e daria eco.
+A fila é da sala e vive no servidor da Sintonia. O som sai de um destes dois
+jeitos:
+
+- **DJ:** uma pessoa com Premium clica em **Ser o DJ**. O Spotify do PC dela
+  toca a fila, e a Sintonia manda **só o som do Spotify** pela chamada, numa
+  trilha própria (cada um ajusta o volume da rádio separado das vozes). Os
+  outros não precisam de Premium nem de Spotify, e não ocupam vaga no painel.
+- **Ouvir junto:** sem DJ, cada pessoa com Premium ouve no próprio Spotify,
+  sincronizado. A Sintonia só manda o Spotify de cada um tocar a mesma faixa,
+  no mesmo ponto.
+
+> O modo DJ retransmite o áudio do Spotify para outras pessoas, como
+> compartilhar a tela com o Spotify tocando. Os termos do Spotify não permitem
+> isso oficialmente. Para um grupo de amigos o risco é baixo, mas fica o aviso.
 
 1. Entre em [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard)
    e clique em **Create app**. Desde 2026, a conta **dona do app precisa ter
@@ -60,15 +70,31 @@ isso, e daria eco.
    registrado assim).
 3. Em **Which API/SDKs**, marque **Web API**.
 4. Em **Settings → User Management**, adicione o e-mail da conta Spotify de
-   cada amigo. No modo de desenvolvimento, o limite é de **5 pessoas**.
-5. Copie o **Client ID** para `SPOTIFY_CLIENT_ID` no `.env` do servidor e
-   reinicie (`docker compose up -d`). Não existe client secret: o login é
-   PKCE.
+   quem vai **conectar** o Spotify (o DJ, e quem quiser ouvir junto no próprio
+   Spotify). No modo de desenvolvimento, o limite é de **5 pessoas**. Quem só
+   ouve pela chamada e põe música na fila **não** precisa estar na lista.
+5. Copie o **Client ID** para `SPOTIFY_CLIENT_ID` e o **Client Secret** (em
+   **Settings → View client secret**) para `SPOTIFY_CLIENT_SECRET`, no `.env`
+   do servidor. Reinicie (`docker compose up -d`).
+   - O Client ID vai para os apps (o login das pessoas é PKCE, sem segredo).
+   - O Client Secret **fica só no servidor**: com ele, a Sintonia busca músicas
+     para quem não conectou o Spotify. Sem ele, só quem conectou consegue
+     buscar.
+   - `SPOTIFY_MARKET` (opcional, padrão `BR`) é o país do catálogo das buscas.
 
-Depois, cada pessoa abre uma sala de voz, clica no botão **♪ Rádio** e em
-**Conectar Spotify**. Para *ouvir junto*, ela precisa de Premium e do Spotify
-aberto em algum aparelho (PC ou celular). Sem Premium, ainda dá para buscar e
-montar a fila.
+Depois, numa sala de voz, clique no botão **♪ Rádio**:
+
+- **Para ser o DJ:** **Conectar Spotify** → **Ser o DJ**. Precisa de Premium,
+  do app desktop no Windows e do **app do Spotify aberto no PC** (não serve o
+  site, nem o celular). Use fone: no alto-falante, o seu microfone também pega
+  a música.
+- **Para só ouvir e pôr música:** nada. Busque e adicione na fila; o som chega
+  pela chamada.
+
+O app do DJ captura o som do Spotify com o mesmo helper da transmissão
+(`native/EloAudioCapture.cs`). Em PCs com o **Smart App Control** do Windows
+ligado, o `.exe` sem assinatura é bloqueado; a Sintonia percebe e roda o mesmo
+código pelo Windows PowerShell.
 
 ---
 
