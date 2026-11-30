@@ -26,7 +26,7 @@ import { LIMITS, type Channel, type ID, type PresenceStatus, type VoiceState } f
 import { updateMe } from '../../lib/actions.ts';
 import { PRESENCE_LABEL } from '../../lib/format.ts';
 import { useSpeaking } from '../../lib/hooks.ts';
-import { usePresence } from '../../lib/motion.ts';
+import { useExiting, usePresence } from '../../lib/motion.ts';
 import { useSettings } from '../../lib/settings.ts';
 import { setPresence } from '../../lib/socket.ts';
 import {
@@ -137,6 +137,22 @@ function TextChannelRow({ channel }: { channel: Channel }) {
   );
 }
 
+/** Quanto dura a saída pelo portal na lista (tem que bater com o fx.css). */
+const LEAVE_MS = 1300;
+
+/** Quem está na sala + quem acabou de sair (sendo sugado de volta pelo portal). */
+function VoiceUsers({ occupants }: { occupants: VoiceState[] }) {
+  const rows = useExiting(occupants, (o) => o.sessionId, LEAVE_MS);
+  if (!rows.length) return null;
+  return (
+    <ul className="voice-users">
+      {rows.map(({ item: o, leaving }) => (
+        <VoiceUserRow key={o.sessionId} state={o} leaving={leaving} />
+      ))}
+    </ul>
+  );
+}
+
 function VoiceChannelRow({ channel }: { channel: Channel }) {
   const occupants = useStore(useShallow((s) => voiceIn(s, channel.id)));
   const viewing = useStore((s) => s.view.kind === 'server' && s.view.channelId === channel.id);
@@ -169,18 +185,12 @@ function VoiceChannelRow({ channel }: { channel: Channel }) {
         {live && <span className="live-tag">ao vivo</span>}
         {occupants.length > 0 && !live && <span className="ch-count mono">{occupants.length}</span>}
       </button>
-      {occupants.length > 0 && (
-        <ul className="voice-users">
-          {occupants.map((o) => (
-            <VoiceUserRow key={o.sessionId} state={o} />
-          ))}
-        </ul>
-      )}
+      <VoiceUsers occupants={occupants} />
     </li>
   );
 }
 
-export function VoiceUserRow({ state: v }: { state: VoiceState }) {
+export function VoiceUserRow({ state: v, leaving = false }: { state: VoiceState; leaving?: boolean }) {
   const user = useStore((s) => s.users[v.userId]);
   const mySession = useStore((s) => s.sessionId);
   const isMe = v.sessionId === mySession;
@@ -192,7 +202,11 @@ export function VoiceUserRow({ state: v }: { state: VoiceState }) {
     return Date.now() + s.clockOffset - v.joinedAt < 2500;
   });
   return (
-    <li className={arriving ? 'is-arriving' : undefined} style={{ '--portal-c': user?.portalColor } as CSSProperties}>
+    <li
+      className={leaving ? 'is-leaving' : arriving ? 'is-arriving' : undefined}
+      style={{ '--portal-c': user?.portalColor } as CSSProperties}
+      aria-hidden={leaving || undefined}
+    >
       <button
         className="voice-user"
         onClick={() => openModal({ kind: 'profile', userId: v.userId })}
@@ -202,7 +216,7 @@ export function VoiceUserRow({ state: v }: { state: VoiceState }) {
         }}
       >
         <span className="voice-user-avatar">
-          {arriving && <Portal size={34} mini className="arrive-portal" />}
+          {leaving ? <Portal size={34} mini className="leave-portal" /> : arriving && <Portal size={34} mini className="arrive-portal" />}
           <Avatar user={user} size={22} speaking={speaking && !v.muted} levelKey={connected ? (isMe ? 'self' : `voice:${v.sessionId}`) : null} />
         </span>
         <span className={`voice-user-name${speaking && !v.muted ? ' is-speaking' : ''}`}>{user?.displayName}</span>
@@ -257,11 +271,7 @@ function HomeVoiceRow({ channel }: { channel: Channel }) {
           <small> · {server?.name}</small>
         </span>
       </button>
-      <ul className="voice-users">
-        {occupants.map((o) => (
-          <VoiceUserRow key={o.sessionId} state={o} />
-        ))}
-      </ul>
+      <VoiceUsers occupants={occupants} />
     </li>
   );
 }

@@ -17,7 +17,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { ID, VoiceState } from '../../../shared/protocol.ts';
 import { useSpeaking } from '../../lib/hooks.ts';
-import { usePresence } from '../../lib/motion.ts';
+import { useExiting, usePresence } from '../../lib/motion.ts';
 import { useSettings } from '../../lib/settings.ts';
 import { get as getStore, openMenu, openModal, setState, useStore, voiceIn } from '../../lib/store.ts';
 import { useVoice, voice } from '../../lib/voice/engine.ts';
@@ -39,12 +39,23 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
   const mine = useVoice((s) => s.channelId === channelId);
   const focus = useVoice((s) => s.focus);
   const mySession = useStore((s) => s.sessionId);
+  const myPortal = useStore((s) => s.me?.portalColor);
+  // Quem sai da sala é sugado pelo portal antes de o cartão sumir.
+  const tiles = useExiting(occupants, (o) => o.sessionId, TILE_LEAVE_MS);
+  // Eu saí desta sala agora: um portal abre e fecha na tela da sala.
+  const [leftAt, setLeftAt] = useState(0);
+  const wasMine = useRef(mine);
+  useEffect(() => {
+    if (wasMine.current && !mine) setLeftAt(Date.now());
+    wasMine.current = mine;
+  }, [mine]);
 
   if (!channel) return null;
 
   if (!mine) {
     return (
       <div className="stage is-preview">
+        {leftAt > 0 && <PortalFlash key={leftAt} color={myPortal} />}
         <div className="stage-preview">
           <p className="label">{server?.name}</p>
           <h1 className="display">{channel.name}</h1>
@@ -86,18 +97,18 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
               .map((s) => (
                 <StreamTile key={`s-${s.sessionId}`} state={s} isMe={s.sessionId === mySession} />
               ))}
-            {occupants.map((o) => (
-              <ParticipantTile key={o.sessionId} state={o} isMe={o.sessionId === mySession} />
+            {tiles.map(({ item: o, leaving }) => (
+              <ParticipantTile key={o.sessionId} state={o} isMe={o.sessionId === mySession} leaving={leaving} />
             ))}
           </div>
         </div>
       ) : (
-        <div className="stage-grid" style={{ '--n': occupants.length + streamers.length } as CSSProperties}>
+        <div className="stage-grid" style={{ '--n': tiles.length + streamers.length } as CSSProperties}>
           {streamers.map((s) => (
             <StreamTile key={`s-${s.sessionId}`} state={s} isMe={s.sessionId === mySession} />
           ))}
-          {occupants.map((o) => (
-            <ParticipantTile key={o.sessionId} state={o} isMe={o.sessionId === mySession} />
+          {tiles.map(({ item: o, leaving }) => (
+            <ParticipantTile key={o.sessionId} state={o} isMe={o.sessionId === mySession} leaving={leaving} />
           ))}
         </div>
       )}
@@ -109,6 +120,9 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
     </div>
   );
 }
+
+/** Quanto dura o cartão sendo sugado pelo portal (tem que bater com o voice.css). */
+const TILE_LEAVE_MS = 900;
 
 /** Entrou na sala agora: um portal abre e a galera "sai" dele. Voltar para a tela da sala não repete. */
 function JoinPortal({ channelId }: { channelId: ID }) {
@@ -176,7 +190,7 @@ function hasLiveVideo(stream: MediaStream | null | undefined) {
 }
 
 // -------------------------------------------------------- participante ---
-function ParticipantTile({ state: v, isMe }: { state: VoiceState; isMe: boolean }) {
+function ParticipantTile({ state: v, isMe, leaving = false }: { state: VoiceState; isMe: boolean; leaving?: boolean }) {
   const user = useStore((s) => s.users[v.userId]);
   const remote = useVoice((s) => s.remote[v.sessionId]);
   const local = useVoice((s) => (isMe ? s.localVoice : null));
@@ -185,11 +199,12 @@ function ParticipantTile({ state: v, isMe }: { state: VoiceState; isMe: boolean 
   const speaking = useSpeaking(levelKey) && !v.muted;
   const stream = isMe ? local : remote?.voice ?? null;
   const showVideo = v.camera && (isMe ? Boolean(local?.getVideoTracks().length) : hasLiveVideo(remote?.voice));
-  const connecting = !isMe && peerState !== 'connected';
+  const connecting = !isMe && !leaving && peerState !== 'connected';
 
   return (
     <div
-      className={`tile${speaking ? ' is-speaking' : ''}${connecting ? ' is-connecting' : ''}`}
+      className={`tile${speaking ? ' is-speaking' : ''}${connecting ? ' is-connecting' : ''}${leaving ? ' is-leaving' : ''}`}
+      aria-hidden={leaving || undefined}
       style={{ '--accent': user?.accent, '--portal-c': user?.portalColor } as CSSProperties}
       onContextMenu={(e) => {
         e.preventDefault();
