@@ -1,39 +1,40 @@
 /* ==========================================================================
    ELO — tokens
-   Direção: mesa de som / estúdio de rádio. Grafite quente, papel envelhecido,
-   âmbar de "NO AR", verde fósforo de medidor. Linhas finas no lugar de
-   sombras pesadas; profundidade vem de camadas de tinta, não de glow.
+   Direção: laboratório de garagem com um portal aberto. Grafite frio, papel
+   levemente esverdeado, VERDE PORTAL como cor principal e um ciano de
+   medidor para o que está "ok / ao vivo". Linhas finas no lugar de sombras
+   pesadas; profundidade vem de camadas de tinta. O brilho fica para o portal.
    ========================================================================== */
 
 :root {
   /* tinta — do mais fundo ao mais alto */
-  --ink-0: #0c0b0a; /* barra de título, trilho de servidores */
-  --ink-1: #131210; /* coluna de canais */
-  --ink-2: #191816; /* área principal */
-  --ink-3: #201f1c; /* campos, cartões */
-  --ink-4: #2a2825; /* hover */
-  --ink-5: #36332f; /* pressionado, bordas fortes */
+  --ink-0: #0a0c0b; /* barra de título, trilho de servidores */
+  --ink-1: #101311; /* coluna de canais */
+  --ink-2: #151917; /* área principal */
+  --ink-3: #1c211e; /* campos, cartões */
+  --ink-4: #252b27; /* hover */
+  --ink-5: #313833; /* pressionado, bordas fortes */
 
-  --hair: rgba(239, 232, 220, 0.07);
-  --hair-2: rgba(239, 232, 220, 0.12);
-  --hair-3: rgba(239, 232, 220, 0.2);
+  --hair: rgba(228, 237, 229, 0.07);
+  --hair-2: rgba(228, 237, 229, 0.12);
+  --hair-3: rgba(228, 237, 229, 0.2);
 
   /* papel — texto */
-  --paper-1: #efe8dc;
-  --paper-2: #c2baad;
-  --paper-3: #8a8377;
-  --paper-4: #5f5a52;
+  --paper-1: #e4ede5;
+  --paper-2: #b5beb6;
+  --paper-3: #7f897f;
+  --paper-4: #566058;
 
   /* sinais */
-  --amber: #ffb020;
-  --amber-2: #ffc457;
-  --amber-ink: #1b1304;
-  --amber-wash: rgba(255, 176, 32, 0.12);
-  --amber-line: rgba(255, 176, 32, 0.38);
+  --brand: #8be04e; /* verde portal */
+  --brand-2: #b2f27a;
+  --brand-ink: #0b1a04;
+  --brand-wash: rgba(139, 224, 78, 0.12);
+  --brand-line: rgba(139, 224, 78, 0.38);
 
-  --phosphor: #3ddc97;
-  --phosphor-wash: rgba(61, 220, 151, 0.13);
-  --phosphor-line: rgba(61, 220, 151, 0.45);
+  --phosphor: #45d4c8;
+  --phosphor-wash: rgba(69, 212, 200, 0.13);
+  --phosphor-line: rgba(69, 212, 200, 0.45);
 
   --signal: #ff5a4e;
   --signal-wash: rgba(255, 90, 78, 0.13);
@@ -41,8 +42,8 @@
 
   --idle: #ffb020;
   --dnd: #ff5a4e;
-  --online: #3ddc97;
-  --offline: #5f5a52;
+  --online: #45d4c8;
+  --offline: #566058;
 
   /* tipografia */
   --font-ui: 'Archivo Variable', 'Archivo', system-ui, -apple-system, 'Segoe UI', sans-serif;

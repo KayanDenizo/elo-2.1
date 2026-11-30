@@ -71,14 +71,14 @@ export function LinkScene({ className = '', animate = true }: { className?: stri
     const geo = new THREE.TubeGeometry(new StadiumCurve(R, L), 220, T, 28, true);
 
     const brass = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color('#ffb020'),
+      color: new THREE.Color('#7fd145'),
       metalness: 1,
       roughness: 0.27,
       clearcoat: 0.35,
       clearcoatRoughness: 0.4,
     });
     const steel = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color('#4a453e'),
+      color: new THREE.Color('#3f4742'),
       metalness: 1,
       roughness: 0.34,
       clearcoat: 0.2,
@@ -96,13 +96,13 @@ export function LinkScene({ className = '', animate = true }: { className?: stri
     chain.rotation.set(0.32, -0.5, -0.18);
     scene.add(chain);
 
-    const key = new THREE.DirectionalLight('#fff1dc', 2.2);
+    const key = new THREE.DirectionalLight('#eef7ee', 2.2);
     key.position.set(3, 4, 5);
     scene.add(key);
-    const rim = new THREE.DirectionalLight('#ffb020', 3.2);
+    const rim = new THREE.DirectionalLight('#8be04e', 3.2);
     rim.position.set(-5, -1, -4);
     scene.add(rim);
-    const fill = new THREE.DirectionalLight('#3ddc97', 0.5);
+    const fill = new THREE.DirectionalLight('#45d4c8', 0.5);
     fill.position.set(4, -3, 2);
     scene.add(fill);
 

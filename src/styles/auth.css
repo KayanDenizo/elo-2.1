@@ -21,8 +21,8 @@
   inset: 0;
   z-index: -2;
   background:
-    radial-gradient(60% 55% at 62% 42%, rgba(255, 176, 32, 0.13), transparent 70%),
-    radial-gradient(40% 40% at 20% 90%, rgba(61, 220, 151, 0.05), transparent 70%);
+    radial-gradient(60% 55% at 62% 42%, rgba(139, 224, 78, 0.13), transparent 70%),
+    radial-gradient(40% 40% at 20% 90%, rgba(69, 212, 200, 0.05), transparent 70%);
 }
 .auth-scene {
   position: absolute;
@@ -57,10 +57,10 @@
 .auth-headline {
   font-size: clamp(40px, 4.5vw, 64px);
   color: var(--paper-1);
-  text-shadow: 0 2px 24px rgba(12, 11, 10, 0.6);
+  text-shadow: 0 2px 24px rgba(10, 12, 11, 0.6);
 }
 .auth-headline span {
-  color: var(--amber);
+  color: var(--brand);
 }
 .auth-sub {
   margin-top: 22px;
@@ -85,7 +85,7 @@
   border-bottom: 1px solid var(--hair);
 }
 .spec dt {
-  color: var(--amber);
+  color: var(--brand);
 }
 .spec dd {
   color: var(--paper-2);
@@ -131,8 +131,8 @@
   left: 30%;
   width: 2px;
   height: 34px;
-  background: var(--amber);
-  box-shadow: 0 0 12px rgba(255, 176, 32, 0.6);
+  background: var(--brand);
+  box-shadow: 0 0 12px rgba(139, 224, 78, 0.6);
   animation: tune 14s var(--ease) infinite alternate;
 }
 @keyframes tune {
@@ -270,7 +270,7 @@
 }
 .link-btn {
   margin-left: auto;
-  color: var(--amber-2);
+  color: var(--brand-2);
   font-size: var(--t-sm);
   font-weight: 600;
 }

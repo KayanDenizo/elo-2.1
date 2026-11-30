@@ -53,7 +53,7 @@
   border-bottom: 1px solid var(--hair);
 }
 .radio-head-icon {
-  color: var(--amber);
+  color: var(--brand);
 }
 .radio-title {
   font-size: var(--t-md);
@@ -61,7 +61,7 @@
   font-variation-settings: 'wdth' 106;
 }
 .icon-btn.is-lit {
-  color: var(--amber);
+  color: var(--brand);
 }
 .radio-body {
   flex: 1;
@@ -78,8 +78,8 @@
   gap: 7px;
   padding: 8px 10px;
   border-radius: var(--r-sm);
-  background: var(--amber-wash);
-  color: var(--amber-2);
+  background: var(--brand-wash);
+  color: var(--brand-2);
   font-size: var(--t-xs);
   animation: fade var(--d-mid) var(--ease);
 }
@@ -108,7 +108,7 @@
 .field-hint code {
   font-family: var(--font-mono);
   font-size: 10.5px;
-  color: var(--amber-2);
+  color: var(--brand-2);
 }
 
 /* --------------------------------------------------------- tocando agora */
@@ -116,7 +116,7 @@
   padding: 14px;
   border-radius: var(--r-lg);
   background:
-    radial-gradient(120% 120% at 0% 0%, rgba(255, 176, 32, 0.1), transparent 60%),
+    radial-gradient(120% 120% at 0% 0%, rgba(139, 224, 78, 0.1), transparent 60%),
     var(--ink-0);
   box-shadow: inset 0 0 0 1px var(--hair-2);
   animation: view-in 320ms var(--ease-out);
@@ -209,7 +209,7 @@ a.np-art:hover {
   background: var(--ink-4);
 }
 .np-bar-fill {
-  background: linear-gradient(90deg, var(--amber), var(--amber-2));
+  background: linear-gradient(90deg, var(--brand), var(--brand-2));
   transform-origin: left center;
   transform: scaleX(0);
   transition:
@@ -244,17 +244,17 @@ a.np-art:hover {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: var(--amber);
-  color: var(--amber-ink);
+  background: var(--brand);
+  color: var(--brand-ink);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.35),
-    0 6px 18px -6px rgba(255, 176, 32, 0.55);
+    0 6px 18px -6px rgba(139, 224, 78, 0.55);
   transition:
     transform 260ms var(--ease-spring),
     background var(--d-fast) var(--ease);
 }
 .np-play:hover {
-  background: var(--amber-2);
+  background: var(--brand-2);
   transform: scale(1.06);
 }
 .np-play:active {
@@ -277,7 +277,7 @@ a.np-art:hover {
   width: 3px;
   height: 100%;
   border-radius: 2px;
-  background: var(--amber);
+  background: var(--brand);
   transform-origin: bottom;
   transform: scaleY(0.25);
   transition: transform var(--d-mid) var(--ease);
@@ -350,10 +350,10 @@ a.np-art:hover {
   color: var(--phosphor);
 }
 .listen.has-problem {
-  box-shadow: inset 0 0 0 1px var(--amber-line);
+  box-shadow: inset 0 0 0 1px var(--brand-line);
 }
 .listen.has-problem .listen-status {
-  color: var(--amber-2);
+  color: var(--brand-2);
 }
 .listen-status .link-btn {
   display: inline-flex;
@@ -386,7 +386,7 @@ a.np-art:hover {
   color: var(--paper-1);
 }
 .dj-offer-text strong svg {
-  color: var(--amber);
+  color: var(--brand);
 }
 .dj-offer-text small {
   font-size: var(--t-xs);
@@ -404,9 +404,9 @@ a.np-art:hover {
   gap: 10px;
   border-radius: var(--r-md);
   background:
-    radial-gradient(140% 120% at 100% 0%, rgba(255, 176, 32, 0.08), transparent 65%),
+    radial-gradient(140% 120% at 100% 0%, rgba(139, 224, 78, 0.08), transparent 65%),
     var(--ink-2);
-  box-shadow: inset 0 0 0 1px var(--amber-line);
+  box-shadow: inset 0 0 0 1px var(--brand-line);
   animation: view-in 320ms var(--ease-out);
 }
 .dj.has-problem {
@@ -431,8 +431,8 @@ a.np-art:hover {
   display: grid;
   place-items: center;
   border-radius: var(--r-full);
-  background: var(--amber);
-  color: var(--amber-ink);
+  background: var(--brand);
+  color: var(--brand-ink);
   box-shadow: 0 0 0 2px var(--ink-2);
 }
 .dj-icon {
@@ -442,8 +442,8 @@ a.np-art:hover {
   display: grid;
   place-items: center;
   border-radius: var(--r-full);
-  background: var(--amber);
-  color: var(--amber-ink);
+  background: var(--brand);
+  color: var(--brand-ink);
 }
 .dj-text {
   flex: 1;
@@ -514,8 +514,8 @@ a.np-art:hover {
 }
 .search-box:focus-within {
   box-shadow:
-    inset 0 0 0 1px var(--amber-line),
-    0 0 0 3px var(--amber-wash);
+    inset 0 0 0 1px var(--brand-line),
+    0 0 0 3px var(--brand-wash);
 }
 .search-box input {
   flex: 1;
@@ -668,17 +668,17 @@ a.np-art:hover {
   height: 30px;
 }
 .track-actions .icon-btn.is-add {
-  color: var(--amber);
+  color: var(--brand);
 }
 .track.is-current {
-  --row-bg: #2c2516; /* âmbar sobre a tinta — o fundo atrás dos botões */
-  background: var(--amber-wash);
+  --row-bg: #1f2a19; /* verde sobre a tinta — o fundo atrás dos botões */
+  background: var(--brand-wash);
 }
 .track.is-current:hover {
   background: var(--row-bg);
 }
 .track.is-current .track-text strong {
-  color: var(--amber-2);
+  color: var(--brand-2);
 }
 .track.is-played {
   opacity: 0.45;
@@ -731,7 +731,7 @@ a.np-art:hover {
 }
 .track-grip:focus-visible {
   opacity: 1;
-  outline: 2px solid var(--amber);
+  outline: 2px solid var(--brand);
   outline-offset: 0;
 }
 .track-num {
@@ -757,7 +757,7 @@ a.np-art:hover {
   background: none;
 }
 .queue-list.is-sorting .track.is-current:not(.is-dragging) {
-  background: var(--amber-wash);
+  background: var(--brand-wash);
 }
 .queue-list.is-sorting .track-actions {
   opacity: 0;
@@ -791,16 +791,16 @@ body.is-dragging-track * {
   height: 28px;
   padding: 0 11px 0 9px;
   border-radius: var(--r-full);
-  background: var(--amber-wash);
-  box-shadow: inset 0 0 0 1px rgba(255, 176, 32, 0.22);
-  color: var(--amber-2);
+  background: var(--brand-wash);
+  box-shadow: inset 0 0 0 1px rgba(139, 224, 78, 0.22);
+  color: var(--brand-2);
   font-size: var(--t-xs);
   font-weight: 600;
   animation: view-in 300ms var(--ease-out);
   transition: background var(--d-fast) var(--ease);
 }
 .np-chip:hover {
-  background: rgba(255, 176, 32, 0.2);
+  background: rgba(139, 224, 78, 0.2);
 }
 .np-chip > span {
   white-space: nowrap;
@@ -862,7 +862,7 @@ body.is-dragging-track * {
   padding: 0 10px 0 8px;
   border-radius: var(--r-full);
   background: var(--phosphor);
-  color: #08130e;
+  color: #03201d;
   font-size: var(--t-xs);
   font-weight: 700;
   white-space: nowrap;
@@ -872,7 +872,7 @@ body.is-dragging-track * {
     transform var(--d-fast) var(--ease);
 }
 button.update-pill:hover {
-  background: #5ce6aa;
+  background: #6fe3d8;
 }
 button.update-pill:active {
   transform: scale(0.95);
@@ -888,7 +888,7 @@ button.update-pill:active {
   inset: 0;
   z-index: -1;
   width: var(--p, 0%);
-  background: rgba(61, 220, 151, 0.28);
+  background: rgba(69, 212, 200, 0.28);
   transition: width 300ms var(--ease);
 }
 .update-pill.is-ready {
@@ -898,11 +898,11 @@ button.update-pill:active {
 }
 @keyframes pulse-ring {
   0% {
-    box-shadow: 0 0 0 0 rgba(61, 220, 151, 0.5);
+    box-shadow: 0 0 0 0 rgba(69, 212, 200, 0.5);
   }
   80%,
   100% {
-    box-shadow: 0 0 0 8px rgba(61, 220, 151, 0);
+    box-shadow: 0 0 0 8px rgba(69, 212, 200, 0);
   }
 }
 

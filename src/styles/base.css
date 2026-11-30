@@ -55,7 +55,7 @@ button:disabled {
 }
 
 a {
-  color: var(--amber-2);
+  color: var(--brand-2);
   text-decoration: none;
 }
 
@@ -70,13 +70,13 @@ textarea {
 }
 
 :focus-visible {
-  outline: 2px solid var(--amber);
+  outline: 2px solid var(--brand);
   outline-offset: 2px;
   border-radius: var(--r-sm);
 }
 
 ::selection {
-  background: rgba(255, 176, 32, 0.32);
+  background: rgba(139, 224, 78, 0.32);
   color: var(--paper-1);
 }
 

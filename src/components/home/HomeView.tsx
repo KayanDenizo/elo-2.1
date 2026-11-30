@@ -25,7 +25,7 @@ export function HomeView() {
             : 'Escolha um servidor, ou veja quem está em voz agora na coluna ao lado.'}
         </p>
         <div className="home-actions">
-          <TiltCard i={0} onClick={() => openModal({ kind: 'create-server' })} accent="var(--amber)">
+          <TiltCard i={0} onClick={() => openModal({ kind: 'create-server' })} accent="var(--brand)">
             <Plus size={22} weight="bold" />
             <span>
               <strong>Criar servidor</strong>

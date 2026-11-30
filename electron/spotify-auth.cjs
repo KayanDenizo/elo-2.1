@@ -18,9 +18,9 @@ const { ipcMain, shell } = require('electron');
 const TIMEOUT_MS = 3 * 60_000;
 
 const page = (title, body) => `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>${title}</title>
-<body style="margin:0;height:100vh;display:grid;place-items:center;background:#0c0b0a;color:#efe8dc;font:16px system-ui,sans-serif">
+<body style="margin:0;height:100vh;display:grid;place-items:center;background:#0a0c0b;color:#e4ede5;font:16px system-ui,sans-serif">
 <div style="text-align:center;max-width:420px;padding:24px"><h1 style="font-size:26px;margin:0 0 8px">${title}</h1>
-<p style="color:#c2baad;margin:0">${body}</p></div></body></html>`;
+<p style="color:#b5beb6;margin:0">${body}</p></div></body></html>`;
 
 let pending = null; // só um login por vez
 

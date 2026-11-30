@@ -30,14 +30,14 @@
   font-weight: 500;
 }
 .titlebar-flag {
-  color: var(--amber);
+  color: var(--brand);
 }
 .titlebar-live {
   margin-left: auto;
   padding: 3px 7px;
   border-radius: 3px;
-  background: var(--amber);
-  color: var(--amber-ink);
+  background: var(--brand);
+  color: var(--brand-ink);
   font-weight: 700;
 }
 
@@ -58,7 +58,7 @@
   width: 5px;
   height: 100%;
   border-radius: 2px;
-  background: var(--amber);
+  background: var(--brand);
   transform-origin: bottom;
   animation: eq 0.9s var(--ease) infinite alternate;
 }
@@ -197,8 +197,8 @@
 }
 .rail-item.is-active .rail-pip {
   height: 36px;
-  background: var(--amber);
-  box-shadow: 0 0 10px rgba(255, 176, 32, 0.5);
+  background: var(--brand);
+  box-shadow: 0 0 10px rgba(139, 224, 78, 0.5);
 }
 
 .rail-home-tile,
@@ -233,7 +233,7 @@
 }
 .rail-action:hover .rail-action-tile {
   background: var(--phosphor);
-  color: #08130e;
+  color: #03201d;
 }
 
 /* ícone de servidor com inclinação 3D que segue o cursor */
@@ -290,7 +290,7 @@
 }
 .rail-voice.is-mine {
   background: var(--phosphor);
-  color: #08130e;
+  color: #03201d;
 }
 
 /* ------------------------------------------------------------ sidebar ---- */
@@ -355,13 +355,13 @@
   border-radius: var(--r-sm);
   font-size: var(--t-sm);
   font-weight: 600;
-  color: var(--amber-2);
-  background: var(--amber-wash);
-  box-shadow: inset 0 0 0 1px rgba(255, 176, 32, 0.18);
+  color: var(--brand-2);
+  background: var(--brand-wash);
+  box-shadow: inset 0 0 0 1px rgba(139, 224, 78, 0.18);
   transition: background var(--d-fast) var(--ease);
 }
 .invite-cta:hover {
-  background: rgba(255, 176, 32, 0.2);
+  background: rgba(139, 224, 78, 0.2);
 }
 
 .ch-section {
@@ -478,8 +478,8 @@
   text-transform: uppercase;
   padding: 2px 5px;
   border-radius: 3px;
-  background: var(--amber);
-  color: var(--amber-ink);
+  background: var(--brand);
+  color: var(--brand-ink);
 }
 
 .voice-users {
@@ -560,7 +560,7 @@
   color: var(--phosphor);
 }
 .voice-panel.is-connecting .voice-panel-where strong {
-  color: var(--amber);
+  color: var(--brand);
 }
 .voice-panel-where span {
   font-size: var(--t-xs);
@@ -601,8 +601,8 @@
   color: var(--phosphor);
 }
 .vp-btn.is-live {
-  background: var(--amber);
-  color: var(--amber-ink);
+  background: var(--brand);
+  color: var(--brand-ink);
 }
 
 /* barrinhas de sinal: qualidade da conexão */
@@ -632,13 +632,13 @@
   background: var(--phosphor);
 }
 .bars.q2 i:nth-child(-n + 2) {
-  background: var(--amber);
+  background: var(--brand);
 }
 .bars.q1 i:nth-child(1) {
   background: var(--signal);
 }
 .voice-panel.is-connecting .bars i:nth-child(-n + 2) {
-  background: var(--amber);
+  background: var(--brand);
   animation: blink 1s steps(2) infinite;
 }
 
@@ -827,8 +827,8 @@ button.me-pop-note:hover {
 .me-pop-note.is-editing {
   background: var(--ink-2);
   box-shadow:
-    inset 0 0 0 1px var(--amber-line),
-    0 0 0 3px var(--amber-wash);
+    inset 0 0 0 1px var(--brand-line),
+    0 0 0 3px var(--brand-wash);
 }
 .me-pop-note-input {
   flex: 1;
@@ -924,7 +924,7 @@ button.me-pop-note:hover {
   color: var(--paper-3);
 }
 .role-icon.is-owner {
-  color: var(--amber);
+  color: var(--brand);
 }
 .member-sub {
   font-size: var(--t-xs);
