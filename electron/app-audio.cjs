@@ -44,6 +44,7 @@ class AppAudioCapture {
 
     const proc = spawn(helperPath(this.app), args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     this.proc = proc;
+    proc.stdin.on('error', () => {}); // helper já saiu: escrever/fechar o stdin dá EPIPE
 
     return new Promise((resolve, reject) => {
       let settled = false;
