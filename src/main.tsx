@@ -9,12 +9,14 @@ import './styles/chat.css';
 import './styles/voice.css';
 import './styles/settings.css';
 import './styles/radio.css';
+import './styles/fx.css';
 
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './components/App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { bootSession } from './lib/actions.ts';
+import { startFx } from './lib/fx.ts';
 import { startNotifications } from './lib/notify.ts';
 import { startDj } from './lib/radioDj.ts';
 import { startSpotifySync } from './lib/spotify.ts';
@@ -28,6 +30,7 @@ startNotifications();
 startUpdates();
 startSpotifySync();
 startDj();
+startFx();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

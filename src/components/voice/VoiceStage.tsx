@@ -13,14 +13,15 @@ import {
   VideoCamera,
   VideoCameraSlash,
 } from '@phosphor-icons/react';
-import { useEffect, useRef, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { ID, VoiceState } from '../../../shared/protocol.ts';
 import { useSpeaking } from '../../lib/hooks.ts';
 import { usePresence } from '../../lib/motion.ts';
 import { useSettings } from '../../lib/settings.ts';
-import { openMenu, openModal, setState, useStore, voiceIn } from '../../lib/store.ts';
+import { get as getStore, openMenu, openModal, setState, useStore, voiceIn } from '../../lib/store.ts';
 import { useVoice, voice } from '../../lib/voice/engine.ts';
+import { PortalFlash } from '../fx/Portal.tsx';
 import { Avatar, Button, Slider, SpeechBubble, VuMeter } from '../ui/index.tsx';
 import { Equalizer, RadioPanel } from './RadioPanel.tsx';
 
@@ -102,10 +103,21 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
       )}
 
       <Dock />
+      <JoinPortal key={channelId} channelId={channelId} />
       </div>
       <Radio channelId={channelId} />
     </div>
   );
+}
+
+/** Entrou na sala agora: um portal abre e a galera "sai" dele. Voltar para a tela da sala não repete. */
+function JoinPortal({ channelId }: { channelId: ID }) {
+  const [fresh] = useState(() => {
+    const s = getStore();
+    const me = s.sessionId ? s.voice[s.sessionId] : null;
+    return !me || me.channelId !== channelId || Date.now() + s.clockOffset - me.joinedAt < 4000;
+  });
+  return fresh ? <PortalFlash /> : null;
 }
 
 function Radio({ channelId }: { channelId: ID }) {

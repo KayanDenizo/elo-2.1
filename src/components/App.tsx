@@ -6,6 +6,7 @@ import { useSettings } from '../lib/settings.ts';
 import { get, openChannel, channelsOf, dismissToast, setState, useStore } from '../lib/store.ts';
 import { useVoice, voice } from '../lib/voice/engine.ts';
 import { AuthScreen } from './auth/AuthScreen.tsx';
+import { FxLayer, Portal } from './fx/Portal.tsx';
 import { ContextMenu } from './menus/ContextMenu.tsx';
 import { Modals } from './modals/Modals.tsx';
 import { SettingsScreen } from './settings/SettingsScreen.tsx';
@@ -35,6 +36,7 @@ export function App() {
         </>
       )}
       <Toasts />
+      <FxLayer />
     </>
   );
 }
@@ -92,16 +94,12 @@ function UpdatePill() {
   return null;
 }
 
-/** Tela de "sintonizando" enquanto o WebSocket entrega o estado inicial. */
+/** Enquanto o WebSocket entrega o estado inicial: um portal se abrindo. */
 function Tuning() {
   return (
     <div className="tuning">
-      <div className="tuning-bars" aria-hidden="true">
-        {Array.from({ length: 9 }, (_, i) => (
-          <i key={i} style={{ animationDelay: `${i * 90}ms` }} />
-        ))}
-      </div>
-      <p className="label">sintonizando</p>
+      <Portal size={132} className="tuning-portal" />
+      <p className="label">abrindo portal…</p>
     </div>
   );
 }
