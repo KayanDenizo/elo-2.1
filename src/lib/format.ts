@@ -20,6 +20,8 @@ const dayYear = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'long'
 const full = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'full', timeStyle: 'short' });
 
 export const fmtTime = (ts: number) => time.format(ts);
+/** "29 de novembro de 2026" */
+export const fmtDate = (ts: number) => dayYear.format(ts);
 export const fmtFull = (ts: number) => full.format(ts);
 
 function startOfDay(ts: number) {

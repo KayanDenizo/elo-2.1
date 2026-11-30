@@ -2,7 +2,19 @@
 import type { AuthResponse, Channel, ID, Invite, InvitePreview, Me, Message, Server } from '../../shared/protocol.ts';
 import { api, configureApi } from './api.ts';
 import { connectSocket, disconnectSocket } from './socket.ts';
-import { get, openChannel, openServer, setHistory, setState, signOutLocal, toast } from './store.ts';
+import {
+  addLocalMessage,
+  confirmLocalMessage,
+  dropLocalMessage,
+  get,
+  openChannel,
+  openServer,
+  setHistory,
+  setState,
+  signOutLocal,
+  toast,
+  type ChatMessage,
+} from './store.ts';
 import { voice } from './voice/engine.ts';
 
 export function bootSession() {
@@ -45,7 +57,7 @@ export async function signOut(callServer = true) {
   signOutLocal();
 }
 
-export async function updateMe(patch: Partial<Pick<Me, 'displayName' | 'accent' | 'avatar' | 'bio'>>) {
+export async function updateMe(patch: Partial<Pick<Me, 'displayName' | 'accent' | 'avatar' | 'bio' | 'statusText'>>) {
   const me = await api<Me>('PATCH', '/me', patch);
   setState((s) => ({ me, users: { ...s.users, [me.id]: { ...s.users[me.id], ...me } } }));
   return me;
@@ -125,7 +137,7 @@ export async function loadMessages(channelId: ID, older = false) {
   try {
     const res = await api<{ messages: Message[]; hasMore: boolean }>('GET', `/channels/${channelId}/messages?limit=50${before}`);
     const current = get().history[channelId]?.items ?? [];
-    const merged = new Map<string, Message>();
+    const merged = new Map<string, ChatMessage>();
     for (const m of [...res.messages, ...current]) merged.set(m.id, m);
     setHistory(channelId, {
       items: [...merged.values()].sort((a, b) => (a.id < b.id ? -1 : 1)),
@@ -139,8 +151,28 @@ export async function loadMessages(channelId: ID, older = false) {
   }
 }
 
-export function sendMessage(channelId: ID, content: string) {
-  return api<Message>('POST', `/channels/${channelId}/messages`, { content });
+// Envio otimista: a mensagem aparece na hora (meio apagada) e vira a definitiva
+// quando o servidor confirma. Uma fila garante que saem na ordem digitada.
+let outbox: Promise<unknown> = Promise.resolve();
+let localSeq = 0;
+
+export function sendMessage(channelId: ID, content: string): Promise<Message> {
+  const me = get().me;
+  // '~' ordena depois de qualquer id do servidor: a otimista fica sempre no fim.
+  const localId = `~${Date.now().toString(36)}${(++localSeq).toString(36).padStart(4, '0')}`;
+  if (me) addLocalMessage({ id: localId, channelId, authorId: me.id, content, createdAt: Date.now(), editedAt: null, pending: true });
+  const run = outbox.then(() => api<Message>('POST', `/channels/${channelId}/messages`, { content }));
+  outbox = run.catch(() => {});
+  return run.then(
+    (msg) => {
+      confirmLocalMessage(localId, msg);
+      return msg;
+    },
+    (err) => {
+      dropLocalMessage(channelId, localId);
+      throw err;
+    },
+  );
 }
 
 export function editMessage(id: ID, content: string) {

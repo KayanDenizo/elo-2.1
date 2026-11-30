@@ -6,6 +6,7 @@ import type {
   Me,
   Member,
   Message,
+  MusicState,
   PresenceStatus,
   PublicUser,
   Server,
@@ -15,8 +16,15 @@ import type {
 
 export type ServerMeta = Omit<Server, 'channels'>;
 
+/**
+ * Mensagem como a interface guarda. `pending`: mandada por mim e ainda sem
+ * resposta do servidor (aparece na hora, meio apagada). `key`: chave estável
+ * de renderização — a otimista e a confirmada são o mesmo item na tela.
+ */
+export type ChatMessage = Message & { pending?: boolean; key?: string };
+
 export interface ChannelHistory {
-  items: Message[];
+  items: ChatMessage[];
   hasMore: boolean;
   loading: boolean;
   loaded: boolean;
@@ -41,6 +49,7 @@ export interface Toast {
   id: number;
   kind: 'info' | 'error' | 'ok';
   text: string;
+  leaving?: boolean;
 }
 
 export interface ContextMenuState {
@@ -49,6 +58,8 @@ export interface ContextMenuState {
   kind: 'user' | 'message' | 'channel' | 'server';
   id: ID;
   serverId?: ID;
+  /** Aberto por um botão (cai abaixo dele) em vez do clique direito. */
+  anchored?: boolean;
 }
 
 export type Connection = 'idle' | 'connecting' | 'ready' | 'reconnecting';
@@ -71,6 +82,14 @@ interface State {
   typing: Record<ID, Record<ID, number>>;
   voice: Record<ID, VoiceState>;
   lastRead: Record<ID, ID>;
+  /** rádio de cada sala de voz (channelId → estado) */
+  music: Record<ID, MusicState>;
+  /** relógio do servidor − relógio daqui (ms) */
+  clockOffset: number;
+  spotifyClientId: string | null;
+  /** versão do app publicada no servidor */
+  latestApp: string | null;
+  radioOpen: boolean;
 
   view: View;
   lastChannel: Record<ID, ID>;
@@ -79,6 +98,8 @@ interface State {
   memberList: boolean;
   toasts: Toast[];
   menu: ContextMenuState | null;
+  /** Mensagem sendo editada (só uma por vez, em qualquer canal). */
+  editing: ID | null;
 }
 
 const LS_SESSION = 'elo:session';
@@ -107,10 +128,11 @@ const savedSession = loadJSON<{ serverUrl: string; token: string | null }>(LS_SE
   serverUrl: defaultServerUrl(),
   token: null,
 });
-const savedUi = loadJSON<{ lastChannel: Record<ID, ID>; memberList: boolean; lastServer: ID | null }>(LS_UI, {
+const savedUi = loadJSON<{ lastChannel: Record<ID, ID>; memberList: boolean; lastServer: ID | null; radioOpen: boolean }>(LS_UI, {
   lastChannel: {},
   memberList: true,
   lastServer: null,
+  radioOpen: true,
 });
 
 export const useStore = create<State>(() => ({
@@ -131,6 +153,11 @@ export const useStore = create<State>(() => ({
   typing: {},
   voice: {},
   lastRead: loadJSON<Record<ID, ID>>(LS_READ, {}),
+  music: {},
+  clockOffset: 0,
+  spotifyClientId: null,
+  latestApp: null,
+  radioOpen: savedUi.radioOpen,
 
   view: { kind: 'home' },
   lastChannel: savedUi.lastChannel,
@@ -139,6 +166,7 @@ export const useStore = create<State>(() => ({
   memberList: savedUi.memberList,
   toasts: [],
   menu: null,
+  editing: null,
 }));
 
 export const get = () => useStore.getState();
@@ -150,9 +178,12 @@ useStore.subscribe((s, prev) => {
     localStorage.setItem(LS_SESSION, JSON.stringify({ serverUrl: s.serverUrl, token: s.token }));
   }
   if (s.lastRead !== prev.lastRead) localStorage.setItem(LS_READ, JSON.stringify(s.lastRead));
-  if (s.lastChannel !== prev.lastChannel || s.memberList !== prev.memberList || s.view !== prev.view) {
+  if (s.lastChannel !== prev.lastChannel || s.memberList !== prev.memberList || s.view !== prev.view || s.radioOpen !== prev.radioOpen) {
     const lastServer = s.view.kind === 'server' ? s.view.serverId : null;
-    localStorage.setItem(LS_UI, JSON.stringify({ lastChannel: s.lastChannel, memberList: s.memberList, lastServer }));
+    localStorage.setItem(
+      LS_UI,
+      JSON.stringify({ lastChannel: s.lastChannel, memberList: s.memberList, lastServer, radioOpen: s.radioOpen }),
+    );
   }
 });
 
@@ -177,6 +208,14 @@ export function isUnread(state: State, channel: Channel): boolean {
   return !read || channel.lastMessageId > read;
 }
 
+/** Posição atual (ms) da faixa tocando, no relógio do servidor. */
+export function musicPosition(m: MusicState, clockOffset: number, now = Date.now()): number {
+  const cur = m.queue[m.index];
+  if (!cur) return 0;
+  const pos = m.playing ? m.positionMs + (now + clockOffset - m.at) : m.positionMs;
+  return Math.max(0, Math.min(pos, cur.durationMs));
+}
+
 export function displayName(state: State, userId: ID): string {
   return state.users[userId]?.displayName || 'alguém';
 }
@@ -184,9 +223,18 @@ export function displayName(state: State, userId: ID): string {
 // ---------------------------------------------------------------- ações --
 let toastSeq = 0;
 export function toast(text: string, kind: Toast['kind'] = 'info') {
+  // A mesma mensagem duas vezes seguidas só substitui a que já está na tela.
+  const same = get().toasts.find((t) => t.text === text && !t.leaving);
+  if (same) dismissToast(same.id);
   const id = ++toastSeq;
   set((s) => ({ toasts: [...s.toasts.slice(-3), { id, kind, text }] }));
-  setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), kind === 'error' ? 6000 : 3500);
+  setTimeout(() => dismissToast(id), kind === 'error' ? 6000 : 3500);
+}
+
+export function dismissToast(id: number) {
+  if (!get().toasts.some((t) => t.id === id && !t.leaving)) return;
+  set((s) => ({ toasts: s.toasts.map((t) => (t.id === id ? { ...t, leaving: true } : t)) }));
+  setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), 200);
 }
 
 export function openModal(modal: Modal | null) {
@@ -216,13 +264,31 @@ export function openServer(serverId: ID) {
     (remembered && s.channels[remembered] && s.channels[remembered].type === 'text' && remembered) ||
     channels.find((c) => c.type === 'text')?.id ||
     null;
+  if (target) rememberUnread(target);
   set({ view: { kind: 'server', serverId, channelId: target } });
   if (target) markRead(target);
+}
+
+// Onde a pessoa tinha parado de ler, capturado ANTES de marcar como lido —
+// é o que desenha a linha "novas" no chat.
+const unreadMarkers = new Map<ID, ID>();
+function rememberUnread(channelId: ID) {
+  const s = get();
+  const ch = s.channels[channelId];
+  const read = s.lastRead[channelId];
+  if (ch && read && isUnread(s, ch)) unreadMarkers.set(channelId, read);
+  else unreadMarkers.delete(channelId);
+}
+export function takeUnreadMarker(channelId: ID): ID | null {
+  const id = unreadMarkers.get(channelId) ?? null;
+  unreadMarkers.delete(channelId);
+  return id;
 }
 
 export function openChannel(channelId: ID) {
   const ch = get().channels[channelId];
   if (!ch) return;
+  rememberUnread(channelId);
   set((s) => ({
     view: { kind: 'server', serverId: ch.serverId, channelId },
     lastChannel: ch.type === 'text' ? { ...s.lastChannel, [ch.serverId]: channelId } : s.lastChannel,
@@ -245,6 +311,7 @@ export function signOutLocal() {
     history: {},
     typing: {},
     voice: {},
+    music: {},
     view: { kind: 'home' },
     modal: null,
     settingsOpen: null,
@@ -293,15 +360,50 @@ function removeServer(serverId: ID) {
   });
 }
 
-function upsertMessage(m: Message) {
+const byId = (a: ChatMessage, b: ChatMessage) => (a.id < b.id ? -1 : 1);
+
+function upsertMessage(m: Message, replaceLocalId?: ID) {
   set((s) => {
     const h = s.history[m.channelId];
     const ch = s.channels[m.channelId];
     const channels = ch && (!ch.lastMessageId || m.id > ch.lastMessageId) ? { ...s.channels, [ch.id]: { ...ch, lastMessageId: m.id } } : s.channels;
     if (!h) return { channels };
-    const idx = h.items.findIndex((x) => x.id === m.id);
-    const items = idx >= 0 ? h.items.map((x, i) => (i === idx ? m : x)) : [...h.items, m].sort((a, b) => (a.id < b.id ? -1 : 1));
+    let items = h.items;
+    const idx = items.findIndex((x) => x.id === m.id);
+    if (idx >= 0) {
+      items = items.map((x, i) => (i === idx ? { ...m, key: x.key } : x));
+      if (replaceLocalId) items = items.filter((x) => x.id !== replaceLocalId);
+    } else {
+      // Minha mensagem otimista vira a confirmada com a mesma chave de tela —
+      // chegue antes a resposta HTTP ou o evento do WebSocket.
+      const local = replaceLocalId
+        ? items.find((x) => x.id === replaceLocalId)
+        : items.find((x) => x.pending && x.authorId === m.authorId && x.content === m.content);
+      const confirmed: ChatMessage = local ? { ...m, key: local.key ?? local.id } : m;
+      items = [...items.filter((x) => x !== local), confirmed].sort(byId);
+    }
     return { channels, history: { ...s.history, [m.channelId]: { ...h, items } } };
+  });
+}
+
+/** Mensagem que acabei de mandar, antes de o servidor confirmar. */
+export function addLocalMessage(m: ChatMessage) {
+  set((s) => {
+    const h = s.history[m.channelId];
+    if (!h) return {};
+    return { history: { ...s.history, [m.channelId]: { ...h, items: [...h.items, m].sort(byId) } } };
+  });
+}
+
+export function confirmLocalMessage(localId: ID, m: Message) {
+  upsertMessage(m, localId);
+}
+
+export function dropLocalMessage(channelId: ID, localId: ID) {
+  set((s) => {
+    const h = s.history[channelId];
+    if (!h) return {};
+    return { history: { ...s.history, [channelId]: { ...h, items: h.items.filter((x) => x.id !== localId) } } };
   });
 }
 
@@ -321,6 +423,8 @@ export function applyEvent(e: ServerEvent) {
       for (const u of e.users) users[u.id] = u;
       const voice: Record<ID, VoiceState> = {};
       for (const v of e.voice) voice[v.sessionId] = v;
+      const music: Record<ID, MusicState> = {};
+      for (const m of e.music ?? []) music[m.channelId] = m;
       const prevView = get().view;
       set({
         me: e.user,
@@ -334,6 +438,10 @@ export function applyEvent(e: ServerEvent) {
         users,
         presence: e.presence,
         voice,
+        music,
+        clockOffset: typeof e.now === 'number' ? e.now - Date.now() : 0,
+        spotifyClientId: e.spotify?.clientId ?? null,
+        latestApp: e.latestApp ?? null,
         typing: {},
         // histórico já carregado pode ter furos depois de uma queda: recarrega.
         history: {},
@@ -437,6 +545,19 @@ export function applyEvent(e: ServerEvent) {
         delete voice[e.sessionId];
         return { voice };
       });
+      break;
+    case 'music.state':
+      set((s) => ({ music: { ...s.music, [e.state.channelId]: e.state }, clockOffset: e.now - Date.now() }));
+      break;
+    case 'music.clear':
+      set((s) => {
+        const music = { ...s.music };
+        delete music[e.channelId];
+        return { music };
+      });
+      break;
+    case 'app.update':
+      set({ latestApp: e.version });
       break;
     case 'error':
       toast(e.message, 'error');

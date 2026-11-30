@@ -1,0 +1,42 @@
+# Sintonia numa VPS: servidor da Sintonia + Caddy (HTTPS automático com Let's Encrypt).
+#
+#   1. aponte o seu domínio (ex.: sintonia.seudominio.com) para o IP da VPS
+#   2. copie este diretório e o .env (veja .env.example) para a VPS
+#   3. docker compose up -d --build
+#
+# O HTTPS é obrigatório na prática: o microfone/câmera e a atualização
+# automática do app só funcionam com ele.
+
+services:
+  elo:
+    build: ..
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+      UPDATES_DIR: /data/updates
+    volumes:
+      - elo-data:/data
+    expose:
+      - '3000'
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - elo
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    environment:
+      ELO_DOMAIN: ${ELO_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  elo-data:
+  caddy-data:
+  caddy-config:

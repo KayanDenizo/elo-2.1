@@ -24,7 +24,7 @@ export const AUDIO_OPTIONS: AudioOption[] = [
   {
     value: 'system',
     title: 'PC inteiro, menos a chamada',
-    body: 'Tudo que toca no seu PC (Spotify, navegador, jogo), exceto o que sai do Elo.',
+    body: 'Tudo que toca no seu PC (Spotify, navegador, jogo), exceto o que sai da Sintonia.',
   },
   {
     value: 'loopback',
@@ -220,7 +220,7 @@ function BrowserGoLive({ onClose }: { onClose: () => void }) {
     >
       <p className="golive-note">
         No navegador quem mostra a lista de janelas é o próprio Chrome. Para ir com som <b>sem eco</b>, escolha uma{' '}
-        <b>aba</b> e marque "Compartilhar áudio da aba". Para jogos, use o app instalado — lá o Elo captura só o som do jogo.
+        <b>aba</b> e marque "Compartilhar áudio da aba". Para jogos, use o app instalado — lá a Sintonia captura só o som do jogo.
       </p>
       <div className="audio-options" role="radiogroup" aria-label="Som">
         <button role="radio" aria-checked={audio === 'tab'} className={`audio-option${audio === 'tab' ? ' is-on' : ''}`} onClick={() => setAudio('tab')}>

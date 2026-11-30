@@ -1,5 +1,6 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import pkg from './package.json' with { type: 'json' };
 
 // CSP só no build: em dev o Vite injeta um script inline (react-refresh).
 // connect-src é aberto porque o servidor do Elo é configurável pela pessoa.
@@ -7,7 +8,8 @@ const CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  // i.scdn.co: capas de álbum e fotos de perfil do Spotify (rádio da sala)
+  "img-src 'self' data: blob: https://i.scdn.co",
   "media-src 'self' blob: mediastream:",
   "font-src 'self' data:",
   "connect-src 'self' http: https: ws: wss:",
@@ -28,6 +30,9 @@ function csp(): Plugin {
 export default defineConfig({
   base: './',
   plugins: [react(), csp()],
+  define: {
+    __APP_VERSION__: JSON.stringify(pkg.version),
+  },
   build: {
     outDir: 'web-dist',
     emptyOutDir: true,

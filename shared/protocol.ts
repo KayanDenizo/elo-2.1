@@ -15,6 +15,7 @@ export const LIMITS = {
   topicMax: 160,
   messageMax: 2000,
   bioMax: 190,
+  statusTextMax: 60,
   imageBytesMax: 96 * 1024,
   serversPerUser: 50,
   channelsPerServer: 60,
@@ -46,11 +47,12 @@ export interface PublicUser {
   accent: string;
   avatar: string | null;
   bio: string;
-}
-
-export interface Me extends PublicUser {
+  /** Recado curto ao lado do nome ("jogando CS", "de volta às 22h"). Vazio = nenhum. */
+  statusText: string;
   createdAt: number;
 }
+
+export type Me = PublicUser;
 
 export interface Channel {
   id: ID;
@@ -115,6 +117,56 @@ export interface VoiceState {
   joinedAt: number;
 }
 
+// ------------------------------------------------------------- rádio -----
+// Música na sala de voz: a FILA é compartilhada (vive no servidor do Elo), mas
+// o SOM não passa pela chamada — cada pessoa que conectou o Spotify ouve no
+// próprio Spotify, sincronizado. É o "ouvir junto" que as regras do Spotify
+// permitem (reprodução pessoal, controlada pela conta de cada um).
+
+export type RepeatMode = 'off' | 'all' | 'one';
+
+export interface Track {
+  /** spotify:track:<22 caracteres> */
+  uri: string;
+  name: string;
+  artists: string;
+  album: string;
+  image: string | null;
+  durationMs: number;
+}
+
+export interface QueueItem extends Track {
+  qid: ID;
+  addedBy: ID;
+}
+
+export interface MusicState {
+  channelId: ID;
+  serverId: ID;
+  queue: QueueItem[];
+  /** posição na fila do que está tocando; -1 = nada */
+  index: number;
+  playing: boolean;
+  /** posição da faixa no instante `at` (relógio do servidor) */
+  positionMs: number;
+  at: number;
+  repeat: RepeatMode;
+}
+
+export type MusicAction =
+  | { action: 'play' }
+  | { action: 'pause' }
+  | { action: 'next' }
+  | { action: 'prev' }
+  | { action: 'seek'; positionMs: number }
+  | { action: 'jump'; qid: ID }
+  | { action: 'remove'; qid: ID }
+  | { action: 'move'; qid: ID; to: number }
+  | { action: 'repeat'; repeat: RepeatMode }
+  | { action: 'clear' };
+
+export const MUSIC_LIMITS = { queueMax: 100 } as const;
+
 export interface IceConfig {
   iceServers: { urls: string | string[]; username?: string; credential?: string }[];
 }
@@ -143,7 +195,9 @@ export type ClientOp =
   | { op: 'voice.join'; channelId: ID }
   | { op: 'voice.leave' }
   | { op: 'voice.update'; muted: boolean; deafened: boolean; camera: boolean; streaming: boolean }
-  | { op: 'rtc.signal'; to: ID; data: RtcSignal };
+  | { op: 'rtc.signal'; to: ID; data: RtcSignal }
+  | { op: 'music.add'; channelId: ID; track: Track; next?: boolean }
+  | ({ op: 'music.control'; channelId: ID } & MusicAction);
 
 /** Mensagens de sinalização WebRTC — o servidor só repassa. */
 export type RtcSignal =
@@ -163,6 +217,13 @@ export type ServerEvent =
       presence: Record<ID, PresenceStatus>;
       voice: VoiceState[];
       ice: IceConfig;
+      music: MusicState[];
+      /** relógio do servidor, para alinhar a posição das músicas */
+      now: number;
+      /** client id público do app do Spotify (null = rádio desligada neste servidor) */
+      spotify: { clientId: string } | null;
+      /** versão do app publicada em /updates (null = nenhuma) */
+      latestApp: string | null;
     }
   | { t: 'pong' }
   | { t: 'error'; message: string }
@@ -184,4 +245,7 @@ export type ServerEvent =
   | { t: 'voice.state'; state: VoiceState }
   | { t: 'voice.leave'; sessionId: ID; userId: ID; channelId: ID }
   | { t: 'voice.kicked'; reason: 'moved' | 'removed' }
-  | { t: 'rtc.signal'; from: ID; fromUser: ID; data: RtcSignal };
+  | { t: 'rtc.signal'; from: ID; fromUser: ID; data: RtcSignal }
+  | { t: 'music.state'; state: MusicState; now: number; by?: ID; did?: string }
+  | { t: 'music.clear'; channelId: ID }
+  | { t: 'app.update'; version: string };

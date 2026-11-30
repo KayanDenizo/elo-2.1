@@ -17,6 +17,13 @@ export const config = {
   host: process.env.HOST || '0.0.0.0',
   dataDir: process.env.DATA_DIR || join(ROOT, 'server', 'data'),
   webDir: process.env.WEB_DIR || join(ROOT, 'web-dist'),
+  /** Versões novas do app (latest.yml + instalador). Servidas em /updates. */
+  updatesDir: process.env.UPDATES_DIR || join(ROOT, 'server', 'updates'),
+  /**
+   * Client ID do app do Spotify (developer.spotify.com). É público — vai para
+   * os apps, que fazem o login com PKCE. Sem ele, a rádio fica desligada.
+   */
+  spotifyClientId: (process.env.SPOTIFY_CLIENT_ID || '').trim(),
   /** Quanto tempo uma sessão vale sem uso (dias). */
   sessionDays: Number(process.env.SESSION_DAYS || 60),
   /** Fecha o cadastro (só convidados com conta já criada entram). */

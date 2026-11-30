@@ -1,7 +1,9 @@
-import { CheckCircle, Info, WarningCircle } from '@phosphor-icons/react';
+import { ArrowCircleUp, CheckCircle, Info, WarningCircle } from '@phosphor-icons/react';
 import { useEffect } from 'react';
+import { useShallow } from 'zustand/react/shallow';
+import { downloadUpdate, installUpdate, useUpdate } from '../lib/updates.ts';
 import { useSettings } from '../lib/settings.ts';
-import { get, openChannel, channelsOf, setState, useStore } from '../lib/store.ts';
+import { get, openChannel, channelsOf, dismissToast, setState, useStore } from '../lib/store.ts';
 import { useVoice, voice } from '../lib/voice/engine.ts';
 import { AuthScreen } from './auth/AuthScreen.tsx';
 import { ContextMenu } from './menus/ContextMenu.tsx';
@@ -49,12 +51,45 @@ function TitleBar() {
   const live = useVoice((s) => s.streaming);
   return (
     <div className={`titlebar is-${window.eloDesktop?.platform}`}>
-      <span className="titlebar-mark">elo</span>
+      <span className="titlebar-mark">sintonia</span>
       <span className="titlebar-where">{label}</span>
       {connection === 'reconnecting' && <span className="titlebar-flag label">reconectando…</span>}
-      {live && <span className="titlebar-live label">no ar</span>}
+      <span className="titlebar-right">
+        <UpdatePill />
+        {live && <span className="titlebar-live label">no ar</span>}
+      </span>
     </div>
   );
+}
+
+/** "Atualizar para 3.2.0" → barra de download → "Reiniciar e atualizar". */
+function UpdatePill() {
+  const { status, latest, percent } = useUpdate(useShallow((s) => ({ status: s.status, latest: s.latest, percent: s.percent })));
+  if (status === 'available') {
+    return (
+      <button className="update-pill" onClick={downloadUpdate} title="Baixa a versão nova e reinicia a Sintonia">
+        <ArrowCircleUp size={15} weight="fill" />
+        Atualizar para {latest}
+      </button>
+    );
+  }
+  if (status === 'downloading') {
+    return (
+      <span className="update-pill is-busy" style={{ '--p': `${percent}%` } as React.CSSProperties} role="progressbar" aria-valuenow={percent}>
+        <span className="update-pill-fill" />
+        Baixando… {percent}%
+      </span>
+    );
+  }
+  if (status === 'ready') {
+    return (
+      <button className="update-pill is-ready" onClick={installUpdate}>
+        <ArrowCircleUp size={15} weight="fill" />
+        Reiniciar e atualizar
+      </button>
+    );
+  }
+  return null;
 }
 
 /** Tela de "sintonizando" enquanto o WebSocket entrega o estado inicial. */
@@ -76,7 +111,7 @@ function Toasts() {
   return (
     <div className="toasts" role="status" aria-live="polite">
       {toasts.map((t) => (
-        <div key={t.id} className={`toast is-${t.kind}`}>
+        <div key={t.id} className={`toast is-${t.kind}${t.leaving ? ' is-leaving' : ''}`} onClick={() => dismissToast(t.id)}>
           {t.kind === 'error' ? (
             <WarningCircle size={18} weight="fill" color="var(--signal)" />
           ) : t.kind === 'ok' ? (

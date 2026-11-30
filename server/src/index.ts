@@ -6,7 +6,7 @@ const { server, hasWeb } = createEloServer();
 server.listen(config.port, config.host, () => {
   const turn = config.turn.urls.length ? 'TURN configurado' : 'sem TURN (defina TURN_URLS / TURN_USERNAME / TURN_CREDENTIAL)';
   console.log(`
-  Elo · servidor no ar em http://localhost:${config.port}`);
+  Sintonia · servidor no ar em http://localhost:${config.port}`);
   console.log(`  dados: ${config.dataDir}`);
   console.log(`  web:   ${hasWeb ? 'servindo web-dist/' : 'não buildada (npm run build:web)'}`);
   console.log(`  rede:  ${turn}

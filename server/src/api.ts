@@ -70,7 +70,12 @@ const schemas = {
     displayName: displayName.optional(),
     accent: accent.optional(),
     avatar: imageData.nullable().optional(),
-    bio: z.string().trim().max(LIMITS.bioMax).optional(),
+    bio: z.string().trim().max(LIMITS.bioMax, `No máximo ${LIMITS.bioMax} caracteres.`).optional(),
+    statusText: z
+      .string()
+      .trim()
+      .max(LIMITS.statusTextMax, `No máximo ${LIMITS.statusTextMax} caracteres.`)
+      .optional(),
   }),
   password: z.object({ current: z.string().min(1), next: password }),
   createServer: z.object({
@@ -156,7 +161,15 @@ export function createApi(store: Store, hub: Hub) {
   });
 
   app.get('/health', (c) =>
-    c.json({ ok: true, app: 'elo', version: 3, registration: config.registrationOpen, ...hub.stats }),
+    c.json({
+      ok: true,
+      app: 'elo',
+      version: 3,
+      registration: config.registrationOpen,
+      latestApp: hub.latestAppVersion,
+      spotify: Boolean(config.spotifyClientId),
+      ...hub.stats,
+    }),
   );
 
   // -------------------------------------------------------------- auth ---

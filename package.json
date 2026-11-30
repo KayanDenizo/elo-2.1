@@ -1,7 +1,7 @@
 {
-  "name": "elo",
-  "version": "3.0.0",
-  "description": "Servidores, canais de texto e voz, e transmissão de jogo sem eco. Desktop (Electron) + servidor próprio.",
+  "name": "sintonia",
+  "version": "3.1.0",
+  "description": "Servidores, canais de texto e voz, rádio do Spotify e transmissão de jogo sem eco. Desktop (Electron) + servidor próprio.",
   "author": "Kayan",
   "license": "MIT",
   "type": "module",
@@ -11,21 +11,24 @@
   },
   "scripts": {
     "dev": "concurrently -k -n server,web,app -c yellow,cyan,green \"npm:dev:server\" \"npm:dev:web\" \"npm:dev:app\"",
-    "dev:server": "node --watch --disable-warning=ExperimentalWarning server/src/index.ts",
+    "dev:server": "node --watch --env-file-if-exists=.env --disable-warning=ExperimentalWarning server/src/index.ts",
     "dev:web": "vite",
     "dev:app": "node scripts/build-audio-helper.mjs && node scripts/wait-for.mjs http://localhost:5173 && cross-env ELO_DEV_URL=http://localhost:5173 electron .",
-    "server": "node --disable-warning=ExperimentalWarning server/src/index.ts",
+    "server": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning server/src/index.ts",
     "build:web": "vite build",
     "build:native": "node scripts/build-audio-helper.mjs",
+    "icons": "electron scripts/make-icons.cjs",
     "start": "npm run build:web && npm run build:native && electron .",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --disable-warning=ExperimentalWarning --test server/test/*.test.ts",
-    "dist:win": "npm run build:web && npm run build:native && electron-builder --win",
+    "dist:win": "npm run build:web && npm run build:native && electron-builder --win --publish never",
     "dist:mac": "npm run build:web && electron-builder --mac",
-    "dist:linux": "npm run build:web && electron-builder --linux"
+    "dist:linux": "npm run build:web && electron-builder --linux",
+    "release:win": "node scripts/release.mjs"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
+    "electron-updater": "^6.8.11",
     "hono": "^4.13.23",
     "ws": "^8.23.1",
     "zod": "^4.6.7"
@@ -52,8 +55,8 @@
     "zustand": "^5.1.0"
   },
   "build": {
-    "appId": "dev.kayan.elo",
-    "productName": "Elo",
+    "appId": "dev.kayan.sintonia",
+    "productName": "Sintonia",
     "directories": {
       "output": "release"
     },
@@ -72,24 +75,35 @@
       }
     ],
     "win": {
-      "target": "nsis"
+      "target": "nsis",
+      "icon": "electron/icons/icon.ico"
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true
+      "createDesktopShortcut": true,
+      "artifactName": "Sintonia-Setup-${version}.${ext}",
+      "shortcutName": "Sintonia"
     },
     "mac": {
       "target": "dmg",
+      "icon": "electron/icons/icon.png",
       "category": "public.app-category.social-networking",
       "extendInfo": {
-        "NSCameraUsageDescription": "O Elo usa a câmera nas salas de voz.",
-        "NSMicrophoneUsageDescription": "O Elo usa o microfone nas salas de voz."
+        "NSCameraUsageDescription": "A Sintonia usa a câmera nas salas de voz.",
+        "NSMicrophoneUsageDescription": "A Sintonia usa o microfone nas salas de voz."
       }
     },
     "linux": {
       "target": "AppImage",
+      "icon": "electron/icons/icon.png",
       "category": "Network"
-    }
+    },
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "http://localhost:3000/updates"
+      }
+    ]
   }
 }

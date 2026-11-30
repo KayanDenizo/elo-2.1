@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!--
+    Ícone da Sintonia (tamanhos de 40 px para cima).
+    A marca do app: a janela do dial de rádio com a agulha âmbar "sintonizada".
+    Depois de mexer aqui, rode `npm run icons` para gerar o .ico e o .png.
+  -->
+  <defs>
+    <linearGradient id="placa" x1="0" y1="12" x2="0" y2="244" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#26241f" />
+      <stop offset="1" stop-color="#0e0d0b" />
+    </linearGradient>
+    <linearGradient id="agulha" x1="0" y1="56" x2="0" y2="200" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffc457" />
+      <stop offset="1" stop-color="#ffa514" />
+    </linearGradient>
+    <!-- recorte no aro do dial onde a agulha passa por cima -->
+    <mask id="folga" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256">
+      <rect width="256" height="256" fill="#fff" />
+      <rect x="136" y="40" width="32" height="176" fill="#000" />
+    </mask>
+  </defs>
+
+  <!-- placa -->
+  <rect x="12" y="12" width="232" height="232" rx="54" fill="url(#placa)" />
+  <rect x="13" y="13" width="230" height="230" rx="53" fill="none" stroke="#efe8dc" stroke-opacity="0.14" stroke-width="2" />
+
+  <!-- janela do dial -->
+  <rect x="50" y="89" width="156" height="78" rx="39" fill="#0b0a09" />
+  <rect x="50" y="89" width="156" height="78" rx="39" fill="none" stroke="#efe8dc" stroke-width="15.6" mask="url(#folga)" />
+
+  <!-- marcas da escala -->
+  <path d="M83 116v24M107 120.5v15M131 116v24M180 120.5v15" stroke="#8a8377" stroke-width="9.6" stroke-linecap="round" />
+
+  <!-- agulha -->
+  <rect x="143" y="56" width="18" height="144" rx="9" fill="url(#agulha)" />
+</svg>

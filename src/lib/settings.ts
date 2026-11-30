@@ -46,6 +46,12 @@ export interface Settings {
 
   userVolumes: Record<string, number>; // userId → 0..1
   locallyMuted: Record<string, boolean>;
+
+  /** Status que a pessoa escolheu. Sobrevive a reconexões e a fechar o app. */
+  presence: 'online' | 'idle' | 'dnd';
+
+  /** Tocar a rádio da sala no meu Spotify, sincronizado com a galera. */
+  spotifyListen: boolean;
 }
 
 const DEFAULTS: Settings = {
@@ -76,6 +82,10 @@ const DEFAULTS: Settings = {
 
   userVolumes: {},
   locallyMuted: {},
+
+  presence: 'online',
+
+  spotifyListen: true,
 };
 
 interface SettingsStore extends Settings {
@@ -88,7 +98,8 @@ export const useSettings = create<SettingsStore>()(
     (set) => ({
       ...DEFAULTS,
       set: (patch) => set(patch),
-      reset: () => set(DEFAULTS),
+      // Volumes por pessoa e status escolhido não são "aparência": ficam.
+      reset: () => set((s) => ({ ...DEFAULTS, userVolumes: s.userVolumes, locallyMuted: s.locallyMuted, presence: s.presence })),
     }),
     { name: 'elo:settings', version: 1 },
   ),

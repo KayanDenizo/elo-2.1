@@ -1,5 +1,8 @@
 import {
   CaretDown,
+  ChatCircleDots,
+  Check,
+  Copy,
   GearSix,
   Hash,
   Headphones,
@@ -7,19 +10,25 @@ import {
   Microphone,
   MicrophoneSlash,
   MonitorArrowUp,
+  PencilSimple,
   PhoneDisconnect,
   Plus,
   SpeakerHigh,
   SpeakerSlash,
+  UserCircle,
   UserPlus,
   VideoCamera,
+  X,
 } from '@phosphor-icons/react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import type { Channel, ID, VoiceState } from '../../../shared/protocol.ts';
+import { LIMITS, type Channel, type ID, type PresenceStatus, type VoiceState } from '../../../shared/protocol.ts';
+import { updateMe } from '../../lib/actions.ts';
 import { PRESENCE_LABEL } from '../../lib/format.ts';
 import { useSpeaking } from '../../lib/hooks.ts';
-import { send } from '../../lib/socket.ts';
+import { usePresence } from '../../lib/motion.ts';
+import { useSettings } from '../../lib/settings.ts';
+import { setPresence } from '../../lib/socket.ts';
 import {
   channelsOf,
   isUnread,
@@ -27,17 +36,19 @@ import {
   openMenu,
   openModal,
   setState,
+  toast,
   useStore,
   voiceIn,
 } from '../../lib/store.ts';
 import { useVoice, voice } from '../../lib/voice/engine.ts';
-import { Avatar, IconButton, ServerIcon } from '../ui/index.tsx';
+import { Avatar, IconButton, ServerIcon, useDismiss } from '../ui/index.tsx';
+import { Equalizer } from '../voice/RadioPanel.tsx';
 
 // =========================================================== servidor ====
 export function ServerSidebar({ serverId }: { serverId: ID }) {
   const server = useStore((s) => s.servers[serverId]);
   const channels = useStore(useShallow((s) => channelsOf(s, serverId)));
-  const [menuOpen, setMenuOpen] = useState(false);
+  const menuOpen = useStore((s) => s.menu?.kind === 'server' && s.menu.id === serverId && Boolean(s.menu.anchored));
   if (!server) return <aside className="sidebar" />;
   const admin = server.role !== 'member';
   const text = channels.filter((c) => c.type === 'text');
@@ -47,12 +58,13 @@ export function ServerSidebar({ serverId }: { serverId: ID }) {
     <aside className="sidebar">
       <button
         className={`sidebar-head${menuOpen ? ' is-open' : ''}`}
+        data-menu-toggle
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
         onClick={(e) => {
+          if (menuOpen) return openMenu(null);
           const r = e.currentTarget.getBoundingClientRect();
-          setMenuOpen(true);
-          openMenu({ x: r.left + 8, y: r.bottom + 4, kind: 'server', id: serverId });
-          const close = () => (setMenuOpen(false), window.removeEventListener('pointerdown', close));
-          setTimeout(() => window.addEventListener('pointerdown', close), 0);
+          openMenu({ x: r.left + 8, y: r.bottom + 6, kind: 'server', id: serverId, anchored: true });
         }}
       >
         <ServerIcon server={server} size={26} />
@@ -60,7 +72,7 @@ export function ServerSidebar({ serverId }: { serverId: ID }) {
         <CaretDown size={14} weight="bold" className="sidebar-caret" />
       </button>
 
-      <div className="sidebar-scroll">
+      <div className="sidebar-scroll view-fade" key={serverId}>
         <button className="invite-cta" onClick={() => openModal({ kind: 'invite', serverId })}>
           <UserPlus size={16} weight="bold" />
           Chamar a galera
@@ -128,6 +140,10 @@ function VoiceChannelRow({ channel }: { channel: Channel }) {
   const viewing = useStore((s) => s.view.kind === 'server' && s.view.channelId === channel.id);
   const mine = useVoice((s) => s.channelId === channel.id);
   const live = occupants.some((o) => o.streaming);
+  const song = useStore((s) => {
+    const m = s.music[channel.id];
+    return m?.playing && m.queue[m.index] ? `${m.queue[m.index].name} · ${m.queue[m.index].artists}` : null;
+  });
   return (
     <li>
       <button
@@ -143,6 +159,11 @@ function VoiceChannelRow({ channel }: { channel: Channel }) {
       >
         <SpeakerHigh size={17} weight={mine ? 'fill' : 'bold'} className="ch-icon" />
         <span className="ch-name">{channel.name}</span>
+        {song && (
+          <span className="ch-music" data-tip={`♪ ${song}`} aria-label={`Tocando ${song}`}>
+            <Equalizer on small />
+          </span>
+        )}
         {live && <span className="live-tag">ao vivo</span>}
         {occupants.length > 0 && !live && <span className="ch-count mono">{occupants.length}</span>}
       </button>
@@ -173,7 +194,7 @@ export function VoiceUserRow({ state: v }: { state: VoiceState }) {
           openMenu({ x: e.clientX, y: e.clientY, kind: 'user', id: v.userId, serverId: v.serverId });
         }}
       >
-        <Avatar user={user} size={22} speaking={speaking && !v.muted} />
+        <Avatar user={user} size={22} speaking={speaking && !v.muted} levelKey={connected ? (isMe ? 'self' : `voice:${v.sessionId}`) : null} />
         <span className={`voice-user-name${speaking && !v.muted ? ' is-speaking' : ''}`}>{user?.displayName}</span>
         <span className="voice-user-flags">
           {v.streaming && <span className="live-tag">ao vivo</span>}
@@ -293,38 +314,34 @@ function UserPanel() {
   const status = useStore((s) => (s.me ? s.presence[s.me.id] : 'online')) || 'online';
   const { muted, deafened, inVoice } = useVoice(useShallow((s) => ({ muted: s.muted, deafened: s.deafened, inVoice: Boolean(s.channelId) })));
   const speaking = useSpeaking(inVoice ? 'self' : null);
-  const [statusMenu, setStatusMenu] = useState(false);
+  const [open, setOpen] = useState(false);
+  const pop = usePresence(open ? true : null, 140);
+  const popRef = useRef<HTMLDivElement>(null);
+  const chipRef = useRef<HTMLButtonElement>(null);
+  useDismiss(popRef, open, () => setOpen(false), chipRef);
   if (!me) return null;
 
   return (
     <div className="user-panel">
-      <button className="user-chip" onClick={() => setStatusMenu((v) => !v)} aria-haspopup="menu" aria-expanded={statusMenu}>
-        <Avatar user={me} size={34} status={status} speaking={speaking && !muted} ring="var(--ink-0)" />
+      <button
+        ref={chipRef}
+        className={`user-chip${open ? ' is-open' : ''}`}
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+      >
+        <Avatar user={me} size={34} status={status} speaking={speaking && !muted} levelKey={inVoice ? 'self' : null} ring="var(--ink-0)" />
         <span className="user-chip-text">
           <strong>{me.displayName}</strong>
-          <span>{PRESENCE_LABEL[status]}</span>
+          <span className="user-chip-sub">
+            <span className="user-chip-swap">
+              <span>{me.statusText || PRESENCE_LABEL[status]}</span>
+              <span className="mono">@{me.username}</span>
+            </span>
+          </span>
         </span>
       </button>
-      {statusMenu && (
-        <div className="status-menu" role="menu" onMouseLeave={() => setStatusMenu(false)}>
-          {(['online', 'idle', 'dnd'] as const).map((st) => (
-            <button
-              key={st}
-              role="menuitem"
-              className={`menu-item${status === st ? ' is-on' : ''}`}
-              onClick={() => {
-                send({ op: 'presence', status: st });
-                setStatusMenu(false);
-              }}
-            >
-              <i className={`status-dot status-${st} is-inline`} />
-              {PRESENCE_LABEL[st]}
-            </button>
-          ))}
-          <div className="menu-sep" />
-          <p className="status-menu-handle mono">@{me.username}</p>
-        </div>
-      )}
+      {pop.item && <MePopover ref={popRef} leaving={pop.leaving} status={status} onClose={() => setOpen(false)} />}
       <IconButton label={muted ? 'Ligar microfone' : 'Silenciar'} active={muted} className={muted ? 'is-off' : ''} onClick={() => voice.setMuted(!muted)}>
         {muted ? <MicrophoneSlash size={19} weight="fill" /> : <Microphone size={19} weight="bold" />}
       </IconButton>
@@ -334,6 +351,153 @@ function UserPanel() {
       <IconButton label="Configurações" onClick={() => setState({ settingsOpen: 'account' })}>
         <GearSix size={19} weight="bold" />
       </IconButton>
+    </div>
+  );
+}
+
+// ----------------------------------------------------- popover do eu -----
+function MePopover({
+  ref,
+  leaving,
+  status,
+  onClose,
+}: {
+  ref: React.Ref<HTMLDivElement>;
+  leaving: boolean;
+  status: PresenceStatus;
+  onClose: () => void;
+}) {
+  const me = useStore((s) => s.me)!;
+  const chosen = useSettings((s) => s.presence);
+  const [editing, setEditing] = useState(false);
+  const [note, setNote] = useState(me.statusText ?? '');
+  const [saving, setSaving] = useState(false);
+
+  const saveNote = async (value: string) => {
+    const next = value.trim();
+    if (next === (me.statusText ?? '')) return setEditing(false);
+    setSaving(true);
+    try {
+      await updateMe({ statusText: next });
+      setEditing(false);
+    } catch (err: any) {
+      toast(err.message, 'error');
+    }
+    setSaving(false);
+  };
+
+  return (
+    <div
+      ref={ref}
+      className={`me-pop${leaving ? ' is-leaving' : ''}`}
+      role="dialog"
+      aria-label="Seu perfil e status"
+      style={{ '--accent': me.accent } as React.CSSProperties}
+    >
+      <div className="me-pop-banner" />
+      <div className="me-pop-id">
+        <Avatar user={me} size={56} status={status} ring="var(--ink-0)" />
+        <span className="grow">
+          <strong>{me.displayName}</strong>
+          <span className="mono">@{me.username}</span>
+        </span>
+      </div>
+
+      {editing ? (
+        <form
+          className="me-pop-note is-editing"
+          onSubmit={(e) => {
+            e.preventDefault();
+            saveNote(note);
+          }}
+        >
+          <ChatCircleDots size={16} weight="fill" />
+          <input
+            className="me-pop-note-input"
+            value={note}
+            maxLength={LIMITS.statusTextMax}
+            placeholder="Jogando CS, volto às 22h…"
+            autoFocus
+            disabled={saving}
+            onChange={(e) => setNote(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.stopPropagation();
+                setNote(me.statusText ?? '');
+                setEditing(false);
+              }
+            }}
+            onBlur={() => saveNote(note)}
+          />
+        </form>
+      ) : (
+        <button className={`me-pop-note${me.statusText ? '' : ' is-empty'}`} onClick={() => (setNote(me.statusText ?? ''), setEditing(true))}>
+          <ChatCircleDots size={16} weight={me.statusText ? 'fill' : 'bold'} />
+          <span className="grow">{me.statusText || 'Deixar um recado'}</span>
+          {me.statusText ? (
+            <span
+              role="button"
+              tabIndex={0}
+              className="me-pop-note-clear"
+              aria-label="Apagar recado"
+              onClick={(e) => {
+                e.stopPropagation();
+                saveNote('');
+              }}
+            >
+              <X size={12} weight="bold" />
+            </span>
+          ) : (
+            <PencilSimple size={14} weight="bold" className="me-pop-note-pen" />
+          )}
+        </button>
+      )}
+
+      <div className="me-pop-list" role="menu">
+        {(['online', 'idle', 'dnd'] as const).map((st) => (
+          <button key={st} role="menuitemradio" aria-checked={chosen === st} className={`menu-item${chosen === st ? ' is-on' : ''}`} onClick={() => setPresence(st)}>
+            <i className={`status-dot status-${st} is-inline`} />
+            <span className="grow">{PRESENCE_LABEL[st]}</span>
+            {st === 'dnd' && <small>sem sons nem avisos</small>}
+            {chosen === st && <Check size={14} weight="bold" className="menu-check" />}
+          </button>
+        ))}
+        <div className="menu-sep" />
+        <button
+          role="menuitem"
+          className="menu-item"
+          onClick={() => {
+            onClose();
+            openModal({ kind: 'profile', userId: me.id });
+          }}
+        >
+          <UserCircle size={16} weight="bold" />
+          Ver meu perfil
+        </button>
+        <button
+          role="menuitem"
+          className="menu-item"
+          onClick={() => {
+            onClose();
+            setState({ settingsOpen: 'account' });
+          }}
+        >
+          <PencilSimple size={16} weight="bold" />
+          Editar perfil
+        </button>
+        <button
+          role="menuitem"
+          className="menu-item"
+          onClick={() => {
+            navigator.clipboard.writeText(`@${me.username}`).catch(() => {});
+            toast('Usuário copiado.', 'ok');
+            onClose();
+          }}
+        >
+          <Copy size={16} weight="bold" />
+          Copiar @{me.username}
+        </button>
+      </div>
     </div>
   );
 }

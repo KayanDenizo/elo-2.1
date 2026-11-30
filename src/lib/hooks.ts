@@ -53,7 +53,7 @@ export function useDevices(): Devices & { refresh: () => void } {
   return { ...devices, refresh };
 }
 
-let capsPromise: Promise<{ platform: string; appAudio: boolean; version: string }> | null = null;
+let capsPromise: ReturnType<EloDesktopBridge['capabilities']> | null = null;
 export function useCapabilities() {
   const [caps, setCaps] = useState<{ desktop: boolean; appAudio: boolean; platform: string }>({
     desktop: Boolean(window.eloDesktop),

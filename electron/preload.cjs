@@ -21,4 +21,13 @@ contextBridge.exposeInMainWorld('eloDesktop', {
   onAppAudioChunk: (callback) => subscribe('elo:app-audio-chunk', callback),
   onAppAudioEnded: (callback) => subscribe('elo:app-audio-ended', callback),
   flashFrame: () => ipcRenderer.send('elo:flash'),
+
+  // atualização automática (versões publicadas em <servidor>/updates)
+  checkUpdate: (serverUrl) => ipcRenderer.invoke('elo:update-check', serverUrl),
+  downloadUpdate: () => ipcRenderer.invoke('elo:update-download'),
+  installUpdate: () => ipcRenderer.invoke('elo:update-install'),
+  onUpdateEvent: (callback) => subscribe('elo:update-event', callback),
+
+  // login do Spotify pelo navegador do sistema (devolve o ?code=)
+  spotifyAuth: (authorizeUrl, state) => ipcRenderer.invoke('elo:spotify-auth', { authorizeUrl, state }),
 });

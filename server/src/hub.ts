@@ -27,6 +27,8 @@ import { allow, hashToken } from './auth.ts';
 import { config, iceConfig } from './config.ts';
 import { toMe, type Store } from './db.ts';
 import { newId } from './ids.ts';
+import { cleanTrack, Radio } from './music.ts';
+import { readLatestVersion, watchLatest } from './updates.ts';
 
 interface Session {
   id: ID;
@@ -45,13 +47,44 @@ export class Hub {
   private chosenStatus = new Map<ID, Exclude<PresenceStatus, 'offline'>>();
   private voice = new Map<ID, VoiceState>(); // sessionId → estado
   readonly wss: WebSocketServer;
+  readonly radio: Radio;
   private store: Store;
+  private latestApp: string | null;
+  private stopWatching: () => void;
 
-  constructor(store: Store) {
+  constructor(store: Store, opts: { watchUpdates?: boolean } = {}) {
     this.store = store;
     this.wss = new WebSocketServer({ noServer: true, maxPayload: 512 * 1024 });
     this.wss.on('connection', (ws, req) => this.onConnection(ws, req));
     setInterval(() => this.heartbeat(), HEARTBEAT_MS).unref();
+
+    this.radio = new Radio(
+      (state, by, did) => this.toServer(state.serverId, { t: 'music.state', state, now: Date.now(), by, did }),
+      (serverId, channelId) => this.toServer(serverId, { t: 'music.clear', channelId }),
+    );
+
+    // Versão nova publicada em /updates: avisa todo mundo que está com o app aberto.
+    this.latestApp = readLatestVersion(config.updatesDir);
+    this.stopWatching =
+      opts.watchUpdates === false
+        ? () => {}
+        : watchLatest(config.updatesDir, (version) => {
+            this.latestApp = version;
+            this.broadcast({ t: 'app.update', version });
+          });
+  }
+
+  close() {
+    this.stopWatching();
+  }
+
+  private broadcast(event: ServerEvent) {
+    const payload = JSON.stringify(event);
+    for (const s of this.sessions.values()) if (s.ws.readyState === WebSocket.OPEN) s.ws.send(payload);
+  }
+
+  get latestAppVersion() {
+    return this.latestApp;
   }
 
   // ------------------------------------------------------------ envio -----
@@ -193,7 +226,17 @@ export class Hub {
       presence,
       voice: [...this.voice.values()].filter((v) => serverIds.has(v.serverId)),
       ice: iceConfig(),
+      music: this.radio.statesFor(serverIds),
+      now: Date.now(),
+      spotify: config.spotifyClientId ? { clientId: config.spotifyClientId } : null,
+      latestApp: this.latestApp,
     });
+  }
+
+  /** Só quem está NA sala de voz mexe na rádio dela. */
+  private inVoiceChannel(userId: ID, channelId: ID) {
+    for (const v of this.voice.values()) if (v.userId === userId && v.channelId === channelId) return v;
+    return null;
   }
 
   // ------------------------------------------------------- operações ------
@@ -242,6 +285,27 @@ export class Hub {
         if (target) this.send(target.ws, { t: 'rtc.signal', from: s.id, fromUser: s.userId, data: op.data });
         return;
       }
+
+      case 'music.add': {
+        const v = this.inVoiceChannel(s.userId, op.channelId);
+        if (!v) return this.send(s.ws, { t: 'error', message: 'Entre na sala de voz para pôr música.' });
+        if (!allow(`music:${s.userId}`, 10, 0.5)) return this.send(s.ws, { t: 'error', message: 'Calma! Muitas músicas de uma vez.' });
+        const track = cleanTrack(op.track);
+        if (!track) return this.send(s.ws, { t: 'error', message: 'Essa música não veio direito do Spotify.' });
+        const err = this.radio.add(v.serverId, op.channelId, s.userId, track, Boolean(op.next));
+        if (err) this.send(s.ws, { t: 'error', message: err });
+        return;
+      }
+
+      case 'music.control': {
+        const v = this.inVoiceChannel(s.userId, op.channelId);
+        if (!v) return this.send(s.ws, { t: 'error', message: 'Entre na sala de voz para controlar a rádio.' });
+        if (!allow(`music-ctl:${s.userId}`, 20, 4)) return;
+        const { op: _op, channelId: _ch, ...action } = op;
+        const err = this.radio.control(v.serverId, op.channelId, s.userId, action);
+        if (err) this.send(s.ws, { t: 'error', message: err });
+        return;
+      }
     }
   }
 
@@ -262,14 +326,6 @@ export class Hub {
     }
 
     this.leaveVoice(s.id);
-    // A mesma conta em outra janela/PC sai da voz — uma voz por pessoa.
-    for (const [sid, v] of this.voice) {
-      if (v.userId === s.userId && sid !== s.id) {
-        this.leaveVoice(sid);
-        const other = this.sessions.get(sid);
-        if (other) this.send(other.ws, { t: 'voice.kicked', reason: 'moved' });
-      }
-    }
 
     const state: VoiceState = {
       sessionId: s.id,
@@ -282,7 +338,17 @@ export class Hub {
       streaming: false,
       joinedAt: Date.now(),
     };
+    // Registra a sessão nova ANTES de tirar as outras: senão a sala fica vazia
+    // por um instante e a rádio dela seria apagada.
     this.voice.set(s.id, state);
+    // A mesma conta em outra janela/PC sai da voz — uma voz por pessoa.
+    for (const [sid, v] of this.voice) {
+      if (v.userId === s.userId && sid !== s.id) {
+        this.leaveVoice(sid);
+        const other = this.sessions.get(sid);
+        if (other) this.send(other.ws, { t: 'voice.kicked', reason: 'moved' });
+      }
+    }
     this.toServer(ch.serverId, { t: 'voice.state', state });
   }
 
@@ -291,6 +357,8 @@ export class Hub {
     if (!v) return;
     this.voice.delete(sessionId);
     this.toServer(v.serverId, { t: 'voice.leave', sessionId, userId: v.userId, channelId: v.channelId });
+    // Último a sair apaga a luz: a rádio da sala acaba junto.
+    if (![...this.voice.values()].some((o) => o.channelId === v.channelId)) this.radio.clear(v.channelId);
   }
 
   // ------------------------------------------- ganchos chamados pela API ---
@@ -324,6 +392,7 @@ export class Hub {
         if (s) this.send(s.ws, { t: 'voice.kicked', reason: 'removed' });
       }
     }
+    this.radio.clearServer(serverId);
     this.toUsers(formerMembers, { t: 'server.delete', serverId });
   }
 

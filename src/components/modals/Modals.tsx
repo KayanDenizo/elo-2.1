@@ -15,15 +15,27 @@ import {
   updateChannel,
   updateServer,
 } from '../../lib/actions.ts';
-import { PRESENCE_LABEL, plural } from '../../lib/format.ts';
+import { plural } from '../../lib/format.ts';
 import { imageToAvatar, pickImage } from '../../lib/image.ts';
+import { LeavingContext, usePresence } from '../../lib/motion.ts';
 import { openModal, toast, useStore, type Modal as ModalState } from '../../lib/store.ts';
+import { ProfileModal } from '../profile/ProfileModal.tsx';
 import { GoLiveModal } from '../voice/GoLiveModal.tsx';
 import { Avatar, Button, Field, Modal, Segmented, ServerIcon } from '../ui/index.tsx';
 
 export function Modals() {
-  const modal = useStore((s) => s.modal);
+  const current = useStore((s) => s.modal);
+  // Ao fechar, o modal continua montado mais um instante para a saída tocar.
+  const { item: modal, leaving } = usePresence(current);
   if (!modal) return null;
+  return (
+    <LeavingContext.Provider value={leaving}>
+      <ModalSwitch modal={modal} />
+    </LeavingContext.Provider>
+  );
+}
+
+function ModalSwitch({ modal }: { modal: ModalState }) {
   const close = () => openModal(null);
   switch (modal.kind) {
     case 'create-server':
@@ -257,7 +269,7 @@ function InviteModal({ onClose, serverId }: { onClose: () => void; serverId: ID 
   }, [serverId, expiry]);
 
   const pretty = invite ? `${invite.code.slice(0, 4)}-${invite.code.slice(4)}` : '····-····';
-  const message = invite ? `Entra no "${server?.name}" no Elo — código do convite: ${invite.code}` : '';
+  const message = invite ? `Entra no "${server?.name}" na Sintonia — código do convite: ${invite.code}` : '';
 
   const copy = async () => {
     if (!invite) return;
@@ -275,7 +287,7 @@ function InviteModal({ onClose, serverId }: { onClose: () => void; serverId: ID 
         </Button>
       </div>
       <p className="field-hint">
-        Manda por WhatsApp, SMS, grito no corredor. A pessoa abre o Elo, clica em <b>Entrar com convite</b> e cola.
+        Manda por WhatsApp, SMS, grito no corredor. A pessoa abre a Sintonia, clica em <b>Entrar com convite</b> e cola.
       </p>
       <div className="field">
         <span className="label field-label">Vale por</span>
@@ -545,33 +557,6 @@ function MemberAdmin({ serverId }: { serverId: ID }) {
           );
         })}
     </ul>
-  );
-}
-
-// -------------------------------------------------------------- perfil ---
-function ProfileModal({ onClose, userId }: { onClose: () => void; userId: ID }) {
-  const user = useStore((s) => s.users[userId]);
-  const status = useStore((s) => s.presence[userId] ?? 'offline');
-  const me = useStore((s) => s.me);
-  const shared = useStore(useShallow((s) => s.serverOrder.filter((sid) => s.members[sid]?.[userId]).map((sid) => s.servers[sid]?.name)));
-  if (!user) return null;
-  return (
-    <Modal title="" onClose={onClose} width={380} className="profile">
-      <div className="profile-banner" style={{ '--accent': user.accent } as React.CSSProperties} />
-      <div className="profile-main">
-        <Avatar user={user} size={88} status={status} ring="var(--ink-2)" />
-        <h2>{user.displayName}</h2>
-        <p className="mono profile-handle">@{user.username}</p>
-        <p className="profile-status">{PRESENCE_LABEL[status]}</p>
-        {user.bio && <p className="profile-bio">{user.bio}</p>}
-        {shared.length > 0 && userId !== me?.id && (
-          <div className="profile-shared">
-            <span className="label">servidores em comum</span>
-            <p>{shared.join(' · ')}</p>
-          </div>
-        )}
-      </div>
-    </Modal>
   );
 }
 

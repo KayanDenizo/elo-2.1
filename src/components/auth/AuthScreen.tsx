@@ -42,8 +42,8 @@ export function AuthScreen() {
         {scene3d && <LinkScene className="auth-scene" />}
 
         <header className="auth-brand">
-          <span className="wordmark display">elo</span>
-          <span className="label auth-version">v3 · desktop</span>
+          <span className="wordmark display">sintonia</span>
+          <span className="label auth-version">v{__APP_VERSION__} · {window.eloDesktop ? 'desktop' : 'web'}</span>
         </header>
 
         <div className="auth-pitch">
@@ -90,8 +90,8 @@ export function AuthScreen() {
             ]}
           />
 
-          <div className="auth-title">
-            <h2>{mode === 'login' ? 'De volta ao ar.' : 'Sua conta no Elo.'}</h2>
+          <div className="auth-title" key={mode}>
+            <h2>{mode === 'login' ? 'De volta ao ar.' : 'Sua conta na Sintonia.'}</h2>
             <p>
               {mode === 'login'
                 ? 'Entre com o usuário e a senha que você criou.'
@@ -119,16 +119,18 @@ export function AuthScreen() {
           </Field>
 
           {mode === 'register' && (
-            <Field label="Como te chamam" htmlFor="auth-name" error={errFor('displayName')} hint="Aparece nas conversas. Dá para mudar depois.">
-              <input
-                id="auth-name"
-                className="input"
-                maxLength={LIMITS.displayNameMax}
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="Kayan"
-              />
-            </Field>
+            <div className="auth-extra">
+              <Field label="Como te chamam" htmlFor="auth-name" error={errFor('displayName')} hint="Aparece nas conversas. Dá para mudar depois.">
+                <input
+                  id="auth-name"
+                  className="input"
+                  maxLength={LIMITS.displayNameMax}
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="Kayan"
+                />
+              </Field>
+            </div>
           )}
 
           <Field
@@ -172,7 +174,7 @@ export function AuthScreen() {
   );
 }
 
-/** Mostra (e deixa trocar) em qual servidor do Elo a pessoa está entrando. */
+/** Mostra (e deixa trocar) em qual servidor da Sintonia a pessoa está entrando. */
 function ServerPicker() {
   const serverUrl = useStore((s) => s.serverUrl);
   const [editing, setEditing] = useState(false);

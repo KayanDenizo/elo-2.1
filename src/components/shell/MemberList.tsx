@@ -62,8 +62,10 @@ function MemberRow({ member, serverId }: { member: Member; serverId: ID }) {
             <span className="member-sub is-voice">
               <SpeakerHigh size={12} weight="fill" /> em voz
             </span>
-          ) : user.bio ? (
-            <span className="member-sub">{user.bio}</span>
+          ) : user.statusText ? (
+            <span className="member-sub" title={user.statusText}>
+              {user.statusText}
+            </span>
           ) : null}
         </span>
       </button>

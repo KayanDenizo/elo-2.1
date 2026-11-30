@@ -6,6 +6,7 @@ import {
   Microphone,
   MicrophoneSlash,
   MonitorArrowUp,
+  MusicNotes,
   PhoneDisconnect,
   SpeakerHigh,
   SpeakerSlash,
@@ -16,10 +17,12 @@ import { useEffect, useRef, type CSSProperties } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { ID, VoiceState } from '../../../shared/protocol.ts';
 import { useSpeaking } from '../../lib/hooks.ts';
+import { usePresence } from '../../lib/motion.ts';
 import { useSettings } from '../../lib/settings.ts';
-import { openMenu, openModal, useStore, voiceIn } from '../../lib/store.ts';
+import { openMenu, openModal, setState, useStore, voiceIn } from '../../lib/store.ts';
 import { useVoice, voice } from '../../lib/voice/engine.ts';
-import { Avatar, Button, Slider, VuMeter } from '../ui/index.tsx';
+import { Avatar, Button, Slider, SpeechBubble, VuMeter } from '../ui/index.tsx';
+import { Equalizer, RadioPanel } from './RadioPanel.tsx';
 
 export const AUDIO_LABEL = {
   app: 'som só do app',
@@ -51,6 +54,7 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
               occupants.map((o) => <PreviewPerson key={o.sessionId} userId={o.userId} streaming={o.streaming} />)
             )}
           </div>
+          <NowPlayingChip channelId={channelId} />
           <Button variant="primary" size="lg" icon={<SpeakerHigh size={20} weight="fill" />} onClick={() => voice.join(channelId)}>
             Entrar na voz
           </Button>
@@ -64,9 +68,11 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
 
   return (
     <div className={`stage${focused ? ' is-focus' : ''}`}>
+      <div className="stage-main">
       <header className="stage-head">
         <SpeakerHigh size={20} weight="fill" className="stage-head-icon" />
         <h1>{channel.name}</h1>
+        <NowPlayingChip channelId={channelId} />
         <span className="stage-count label">{occupants.length} na sala</span>
       </header>
 
@@ -96,7 +102,34 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
       )}
 
       <Dock />
+      </div>
+      <Radio channelId={channelId} />
     </div>
+  );
+}
+
+function Radio({ channelId }: { channelId: ID }) {
+  const open = useStore((s) => s.radioOpen);
+  const { item, leaving } = usePresence(open ? true : null, 200);
+  if (!item) return null;
+  return <RadioPanel channelId={channelId} leaving={leaving} onClose={() => setState({ radioOpen: false })} />;
+}
+
+/** "♪ Faixa — Artista" no cabeçalho da sala; clicar abre a rádio. */
+function NowPlayingChip({ channelId }: { channelId: ID }) {
+  const cur = useStore((s) => {
+    const m = s.music[channelId];
+    return m && m.index >= 0 ? m.queue[m.index] : null;
+  });
+  const playing = useStore((s) => Boolean(s.music[channelId]?.playing));
+  if (!cur) return null;
+  return (
+    <button className="np-chip" onClick={() => setState({ radioOpen: true })} title={`${cur.name} — ${cur.artists}`}>
+      <Equalizer on={playing} small />
+      <span>
+        {cur.name} <small>· {cur.artists}</small>
+      </span>
+    </button>
   );
 }
 
@@ -154,10 +187,11 @@ function ParticipantTile({ state: v, isMe }: { state: VoiceState; isMe: boolean 
         <Video stream={stream} mirror={isMe} />
       ) : (
         <div className="tile-avatar">
-          <Avatar user={user} size={84} speaking={speaking} ring="var(--ink-1)" />
+          <Avatar user={user} size={84} speaking={speaking} levelKey={levelKey} ring="var(--ink-1)" />
         </div>
       )}
       <div className="tile-foot">
+        {showVideo && <SpeechBubble on={speaking} levelKey={levelKey} className="is-inline" />}
         <span className="tile-name">
           {user?.displayName}
           {isMe && <small> (você)</small>}
@@ -228,6 +262,9 @@ function Dock() {
   const { muted, deafened, camera, streaming, micError } = useVoice(
     useShallow((s) => ({ muted: s.muted, deafened: s.deafened, camera: s.camera, streaming: s.streaming, micError: s.micError })),
   );
+  const radioOpen = useStore((s) => s.radioOpen);
+  const myChannel = useVoice((s) => s.channelId);
+  const radioPlaying = useStore((s) => Boolean(myChannel && s.music[myChannel]?.playing));
   return (
     <div className="dock" role="toolbar" aria-label="Controles da voz">
       <DockBtn label={muted ? 'Ligar microfone' : 'Silenciar'} off={muted} onClick={() => voice.setMuted(!muted)} hint={micError ?? 'Ctrl+Shift+M'}>
@@ -245,6 +282,9 @@ function Dock() {
         onClick={() => (streaming ? voice.stopStream() : openModal({ kind: 'go-live' }))}
       >
         <MonitorArrowUp size={22} weight={streaming ? 'fill' : 'bold'} />
+      </DockBtn>
+      <DockBtn label={radioOpen ? 'Esconder a rádio' : 'Rádio da sala'} on={radioOpen} onClick={() => setState({ radioOpen: !radioOpen })}>
+        {radioPlaying && !radioOpen ? <Equalizer on small /> : <MusicNotes size={22} weight={radioOpen ? 'fill' : 'bold'} />}
       </DockBtn>
       <i className="dock-sep" />
       <button className="dock-leave" onClick={() => voice.leave()} aria-label="Sair da voz" data-tip="Sair da voz">

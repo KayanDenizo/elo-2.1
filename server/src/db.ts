@@ -87,6 +87,8 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX invites_server ON invites(server_id);
   `,
+  // v2 — recado de status no perfil ("jogando CS", "volto às 22h").
+  `ALTER TABLE users ADD COLUMN status_text TEXT NOT NULL DEFAULT '';`,
 ];
 
 export interface UserRow {
@@ -97,6 +99,7 @@ export interface UserRow {
   accent: string;
   avatar: string | null;
   bio: string;
+  status_text: string;
   created_at: number;
 }
 
@@ -107,9 +110,11 @@ const toPublicUser = (r: Row): PublicUser => ({
   accent: r.accent,
   avatar: r.avatar ?? null,
   bio: r.bio ?? '',
+  statusText: r.status_text ?? '',
+  createdAt: r.created_at,
 });
 
-export const toMe = (r: UserRow): Me => ({ ...toPublicUser(r), createdAt: r.created_at });
+export const toMe = (r: UserRow): Me => toPublicUser(r);
 
 const toChannel = (r: Row): Channel => ({
   id: r.id,
@@ -235,13 +240,17 @@ export class Store {
     return r ? toPublicUser(r) : null;
   }
 
-  updateUser(id: string, patch: { displayName?: string; accent?: string; avatar?: string | null; bio?: string }) {
+  updateUser(
+    id: string,
+    patch: { displayName?: string; accent?: string; avatar?: string | null; bio?: string; statusText?: string },
+  ) {
     const sets: string[] = [];
     const vals: any[] = [];
     if (patch.displayName !== undefined) (sets.push('display_name = ?'), vals.push(patch.displayName));
     if (patch.accent !== undefined) (sets.push('accent = ?'), vals.push(patch.accent));
     if (patch.avatar !== undefined) (sets.push('avatar = ?'), vals.push(patch.avatar));
     if (patch.bio !== undefined) (sets.push('bio = ?'), vals.push(patch.bio));
+    if (patch.statusText !== undefined) (sets.push('status_text = ?'), vals.push(patch.statusText));
     if (sets.length) this.run(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`, ...vals, id);
     return this.userById(id)!;
   }

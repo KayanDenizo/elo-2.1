@@ -1,48 +1,82 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { deleteMessage, kickMember, leaveServer, setMemberRole } from '../../lib/actions.ts';
 import { settings, useSettings } from '../../lib/settings.ts';
-import { get, markRead, openMenu, openModal, toast, useStore, channelsOf } from '../../lib/store.ts';
+import { usePresence } from '../../lib/motion.ts';
+import { get, markRead, openMenu, openModal, setState, toast, useStore, channelsOf } from '../../lib/store.ts';
 import { useVoice } from '../../lib/voice/engine.ts';
 import { Slider } from '../ui/index.tsx';
 
 export function ContextMenu() {
-  const menu = useStore((s) => s.menu);
+  const current = useStore((s) => s.menu);
+  const { item: menu, leaving } = usePresence(current, 120);
   const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState({ x: 0, y: 0 });
+  const [pos, setPos] = useState<{ x: number; y: number; flipX: boolean; flipY: boolean } | null>(null);
 
+  // Mede antes de pintar: o menu nunca aparece cortado na borda da janela.
   useLayoutEffect(() => {
-    if (!menu || !ref.current) return;
+    if (!current || !ref.current) return;
     const r = ref.current.getBoundingClientRect();
+    const flipX = current.x + r.width > window.innerWidth - 8;
+    const flipY = current.y + r.height > window.innerHeight - 8;
     setPos({
-      x: Math.min(menu.x, window.innerWidth - r.width - 8),
-      y: Math.min(menu.y, window.innerHeight - r.height - 8),
+      x: flipX ? Math.max(8, current.x - r.width) : current.x,
+      y: flipY ? Math.max(8, window.innerHeight - r.height - 8) : current.y,
+      flipX,
+      flipY,
     });
-  }, [menu]);
+  }, [current]);
 
   useEffect(() => {
-    if (!menu) return;
+    if (!current) return;
     const close = (e: Event) => {
-      if (e instanceof PointerEvent && ref.current?.contains(e.target as Node)) return;
+      if (e instanceof PointerEvent) {
+        const t = e.target as Element;
+        if (ref.current?.contains(t)) return;
+        // O botão que abriu o menu cuida de fechá-lo (senão ele reabre no clique).
+        if (current.anchored && t.closest?.('[data-menu-toggle]')) return;
+      }
       openMenu(null);
     };
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && openMenu(null);
-    window.addEventListener('pointerdown', close);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        openMenu(null);
+        return;
+      }
+      // Setas navegam entre os itens.
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      const items = [...(ref.current?.querySelectorAll<HTMLElement>('.menu-item') ?? [])];
+      if (!items.length) return;
+      e.preventDefault();
+      const i = items.indexOf(document.activeElement as HTMLElement);
+      const next = e.key === 'ArrowDown' ? (i + 1) % items.length : (i - 1 + items.length) % items.length;
+      items[i < 0 ? (e.key === 'ArrowDown' ? 0 : items.length - 1) : next].focus();
+    };
+    window.addEventListener('pointerdown', close, true);
     window.addEventListener('blur', close);
     window.addEventListener('resize', close);
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
     return () => {
-      window.removeEventListener('pointerdown', close);
+      window.removeEventListener('pointerdown', close, true);
       window.removeEventListener('blur', close);
       window.removeEventListener('resize', close);
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
     };
-  }, [menu]);
+  }, [current]);
 
   if (!menu) return null;
   const done = () => openMenu(null);
+  const origin = `${pos?.flipY ? 'bottom' : 'top'} ${pos?.flipX ? 'right' : 'left'}`;
 
   return (
-    <div ref={ref} className="menu" role="menu" style={{ left: pos.x || menu.x, top: pos.y || menu.y }} onContextMenu={(e) => e.preventDefault()}>
+    <div
+      ref={ref}
+      key={`${menu.kind}:${menu.id}:${menu.x}:${menu.y}`}
+      className={`menu${leaving ? ' is-leaving' : ''}${pos ? '' : ' is-measuring'}`}
+      role="menu"
+      style={{ left: pos?.x ?? menu.x, top: pos?.y ?? menu.y, transformOrigin: origin }}
+      onContextMenu={(e) => e.preventDefault()}
+    >
       {menu.kind === 'user' && <UserMenu userId={menu.id} serverId={menu.serverId} done={done} />}
       {menu.kind === 'message' && <MessageMenu messageId={menu.id} done={done} />}
       {menu.kind === 'channel' && <ChannelMenu channelId={menu.id} done={done} />}
@@ -135,7 +169,8 @@ function MessageMenu({ messageId, done }: { messageId: string; done: () => void 
     .find((m) => m.id === messageId);
   if (!msg) return null;
   const ch = s.channels[msg.channelId];
-  const canDelete = msg.authorId === s.me?.id || (ch && s.servers[ch.serverId]?.role !== 'member');
+  const mine = msg.authorId === s.me?.id;
+  const canDelete = !msg.pending && (mine || (ch && s.servers[ch.serverId]?.role !== 'member'));
   return (
     <>
       <Item
@@ -147,6 +182,25 @@ function MessageMenu({ messageId, done }: { messageId: string; done: () => void 
       >
         Copiar texto
       </Item>
+      {mine && !msg.pending && (
+        <Item
+          onClick={() => {
+            done();
+            setState({ editing: msg.id });
+          }}
+        >
+          Editar mensagem
+        </Item>
+      )}
+      <Item
+        onClick={() => {
+          done();
+          openModal({ kind: 'profile', userId: msg.authorId });
+        }}
+      >
+        Ver perfil do autor
+      </Item>
+      {canDelete && <div className="menu-sep" />}
       {canDelete && (
         <Item
           danger

@@ -11,7 +11,9 @@
   background: color-mix(in oklab, var(--accent) 26%, var(--ink-3));
   color: color-mix(in oklab, var(--accent) 70%, white);
   box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 35%, transparent);
-  transition: box-shadow var(--d-fast) var(--ease);
+  transition:
+    box-shadow var(--d-fast) var(--ease),
+    transform var(--d-slow) var(--ease-spring);
 }
 .avatar img {
   width: 100%;
@@ -26,8 +28,110 @@
   letter-spacing: 0.01em;
   line-height: 1;
 }
+/* Falando: nada de anel verde — o avatar dá um "pulinho" e o balão aparece. */
 .avatar.is-speaking {
-  box-shadow: 0 0 0 2px var(--ring), 0 0 0 4px var(--phosphor);
+  transform: scale(1.04);
+}
+
+/* ------------------------------------------------------ balão de fala --- */
+.speech {
+  --lvl: 0;
+  --b: clamp(15px, calc(var(--size, 32px) * 0.42), 36px);
+  position: absolute;
+  left: 68%;
+  bottom: 70%;
+  z-index: 2;
+  width: var(--b);
+  height: calc(var(--b) * 0.7);
+  border-radius: calc(var(--b) * 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--b) * 0.1);
+  background: var(--accent, var(--phosphor));
+  box-shadow:
+    0 0 0 2px var(--ring, var(--ink-1)),
+    0 4px 10px -3px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+  transform-origin: 8% 100%;
+  transform: scale(0.15) rotate(-12deg);
+  opacity: 0;
+  transition:
+    transform 340ms var(--ease-spring),
+    opacity 120ms var(--ease);
+}
+/* rabinho do balão, apontando para o avatar */
+.speech::after {
+  content: '';
+  position: absolute;
+  left: 4%;
+  top: 72%;
+  width: 34%;
+  height: 46%;
+  background: inherit;
+  clip-path: polygon(0 100%, 34% 0, 100% 0);
+}
+.speech.is-on {
+  transform: none;
+  opacity: 1;
+}
+.speech i {
+  position: relative;
+  z-index: 1;
+  width: max(2px, calc(var(--b) * 0.11));
+  height: 46%;
+  border-radius: 99px;
+  background: rgba(12, 11, 10, 0.82);
+  /* escala vem do volume real; a animação por cima dá vida mesmo com voz constante */
+  scale: 1 calc(0.4 + var(--lvl) * 0.6);
+  transition: scale 90ms linear;
+}
+.speech i:nth-child(2) {
+  height: 66%;
+}
+.speech.is-on i {
+  animation: talk 460ms ease-in-out infinite alternate;
+}
+.speech.is-on i:nth-child(2) {
+  animation-delay: -150ms;
+}
+.speech.is-on i:nth-child(3) {
+  animation-delay: -300ms;
+}
+@keyframes talk {
+  from {
+    transform: scaleY(1);
+  }
+  to {
+    transform: scaleY(0.55);
+  }
+}
+/* versão "em linha" (ao lado do nome, quando a câmera está ligada) */
+.speech.is-inline {
+  position: relative;
+  left: auto;
+  bottom: auto;
+  --b: 20px;
+  flex: none;
+  transform-origin: left center;
+  transform: scale(0.2);
+  box-shadow: none;
+  margin-right: -2px;
+  width: 0;
+  transition:
+    transform 340ms var(--ease-spring),
+    opacity 120ms var(--ease),
+    width 240ms var(--ease-out);
+}
+.speech.is-inline:not(.is-on) {
+  margin-right: -6px; /* some sem deixar o espaço do gap */
+}
+.speech.is-inline.is-on {
+  transform: none;
+  width: var(--b);
+}
+.speech.is-inline::after {
+  display: none;
 }
 
 .status-dot {
@@ -150,7 +254,7 @@
     color var(--d-fast) var(--ease);
 }
 .btn:active:not(:disabled) {
-  transform: translateY(1px);
+  transform: scale(0.97);
 }
 .btn-sm {
   height: 30px;
@@ -254,7 +358,11 @@
   position: relative;
   transition:
     background var(--d-fast) var(--ease),
-    color var(--d-fast) var(--ease);
+    color var(--d-fast) var(--ease),
+    transform var(--d-fast) var(--ease);
+}
+.icon-btn:active {
+  transform: scale(0.9);
 }
 .icon-btn:hover {
   background: var(--ink-4);
@@ -501,6 +609,7 @@
 
 /* ------------------------------------------------------------ segmented -- */
 .segmented {
+  position: relative;
   display: inline-flex;
   align-self: flex-start;
   padding: 3px;
@@ -509,24 +618,40 @@
   border-radius: var(--r-sm);
   box-shadow: inset 0 0 0 1px var(--hair-2);
 }
+/* o "trilho" que desliza até a opção escolhida */
+.segmented-thumb {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 4px;
+  background: var(--ink-4);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 1px 2px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+.segmented.is-ready .segmented-thumb {
+  transition:
+    transform 340ms var(--ease-out),
+    width 340ms var(--ease-out),
+    height 340ms var(--ease-out);
+}
 .segmented button {
+  position: relative;
+  z-index: 1;
   height: 30px;
   padding: 0 12px;
   border-radius: 4px;
   font-size: var(--t-sm);
   font-weight: 600;
   color: var(--paper-3);
-  transition:
-    background var(--d-fast) var(--ease),
-    color var(--d-fast) var(--ease);
+  transition: color var(--d-mid) var(--ease);
 }
 .segmented button:hover:not(:disabled) {
   color: var(--paper-1);
 }
 .segmented button.is-on {
-  background: var(--ink-4);
   color: var(--paper-1);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 .segmented button:disabled {
   opacity: 0.4;
@@ -541,9 +666,10 @@
   place-items: center;
   padding: 24px;
   background: rgba(6, 5, 4, 0.72);
-  animation: fade var(--d-mid) var(--ease);
+  animation: fade var(--d-mid) var(--ease-out);
 }
 .modal {
+  position: relative;
   max-width: 100%;
   max-height: calc(100vh - 48px);
   display: flex;
@@ -551,8 +677,33 @@
   background: var(--ink-2);
   border-radius: var(--r-lg);
   box-shadow: var(--lift), inset 0 0 0 1px var(--hair-2);
-  animation: rise var(--d-slow) var(--ease);
+  animation: modal-in 360ms var(--ease-out);
   overflow: hidden;
+  outline: none;
+}
+.modal-backdrop.is-leaving {
+  pointer-events: none;
+  animation: fade-out var(--d-exit) var(--ease-in) forwards;
+}
+.modal-backdrop.is-leaving .modal {
+  animation: modal-out var(--d-exit) var(--ease-in) forwards;
+}
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.965);
+  }
+}
+@keyframes modal-out {
+  to {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
 }
 .modal-head {
   display: flex;
@@ -684,8 +835,28 @@
   box-shadow: var(--lift), inset 0 0 0 1px var(--hair-2);
   font-size: var(--t-sm);
   font-weight: 500;
-  animation: rise var(--d-slow) var(--ease);
+  animation: toast-in 420ms var(--ease-spring);
   pointer-events: auto;
+  cursor: pointer;
+}
+.toast > svg {
+  flex: none;
+}
+.toast.is-leaving {
+  pointer-events: none;
+  animation: toast-out 200ms var(--ease-in) forwards;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.94);
+  }
+}
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
 }
 .toast i {
   flex: none;
@@ -709,7 +880,32 @@
   background: var(--ink-0);
   border-radius: var(--r-md);
   box-shadow: var(--lift), inset 0 0 0 1px var(--hair-2);
-  animation: fade var(--d-fast) var(--ease);
+  animation: menu-in 200ms var(--ease-out);
+}
+.menu.is-leaving {
+  pointer-events: none;
+  animation: menu-out 120ms var(--ease-in) forwards;
+}
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+@keyframes menu-out {
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+.menu-item small {
+  font-size: var(--t-xs);
+  color: var(--paper-4);
+  font-weight: 500;
+}
+.menu-check {
+  flex: none;
+  color: var(--amber);
 }
 .menu-item {
   width: 100%;

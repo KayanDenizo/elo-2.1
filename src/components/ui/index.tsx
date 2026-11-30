@@ -2,13 +2,16 @@ import { X } from '@phosphor-icons/react';
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
+  useState,
   type ButtonHTMLAttributes,
   type CSSProperties,
   type ReactNode,
 } from 'react';
 import type { PresenceStatus, PublicUser } from '../../../shared/protocol.ts';
 import { initials } from '../../lib/format.ts';
+import { useLeaving } from '../../lib/motion.ts';
 import { subscribeLevel } from '../../lib/voice/levels.ts';
 
 // ------------------------------------------------------------- Avatar -----
@@ -17,12 +20,16 @@ export function Avatar({
   size = 32,
   status,
   speaking,
+  levelKey,
   ring = 'var(--ink-1)',
 }: {
   user: Pick<PublicUser, 'displayName' | 'accent' | 'avatar'> | null | undefined;
   size?: number;
   status?: PresenceStatus;
+  /** Liga o balãozinho de fala. */
   speaking?: boolean;
+  /** Fonte de nível que mexe as barrinhas do balão (ex.: "self", "voice:<sessão>"). */
+  levelKey?: string | null;
   ring?: string;
 }) {
   const name = user?.displayName || '?';
@@ -35,6 +42,32 @@ export function Avatar({
     <span className={`avatar${speaking ? ' is-speaking' : ''}`} style={style} aria-hidden="true">
       {user?.avatar ? <img src={user.avatar} alt="" draggable={false} /> : <span className="avatar-initials">{initials(name)}</span>}
       {status && <i className={`status-dot status-${status}`} />}
+      {levelKey !== undefined && <SpeechBubble on={Boolean(speaking)} levelKey={levelKey} />}
+    </span>
+  );
+}
+
+/**
+ * Balãozinho de fala — no lugar do anel verde. Aparece com uma molinha quando
+ * a pessoa fala, e as três barrinhas dentro dele seguem o volume da voz de
+ * verdade (mexendo no DOM direto, sem re-render). A cor é a da pessoa.
+ */
+export function SpeechBubble({ on, levelKey, className = '' }: { on: boolean; levelKey?: string | null; className?: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !on || !levelKey) return;
+    return subscribeLevel(levelKey, (level) => {
+      // 0.3 ≈ limiar de fala; 0.85 ≈ grito. Abaixo/acima disso, satura.
+      const v = Math.max(0, Math.min(1, (level - 0.3) / 0.55));
+      el.style.setProperty('--lvl', v.toFixed(3));
+    });
+  }, [on, levelKey]);
+  return (
+    <span ref={ref} className={`speech${on ? ' is-on' : ''} ${className}`} aria-hidden="true">
+      <i />
+      <i />
+      <i />
     </span>
   );
 }
@@ -229,8 +262,36 @@ export function Segmented<T extends string>({
   onChange: (v: T) => void;
   label: string;
 }) {
+  // Um "trilho" desliza até a opção escolhida (em vez de trocar de fundo seco).
+  const ref = useRef<HTMLDivElement>(null);
+  const [thumb, setThumb] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const [ready, setReady] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const on = el.querySelector<HTMLElement>('button[aria-checked="true"]');
+      setThumb(on ? { x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight } : null);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [value, options.length]);
+  useEffect(() => {
+    // Só anima depois da primeira medida — senão o trilho "voa" do canto ao abrir.
+    if (thumb && !ready) requestAnimationFrame(() => setReady(true));
+  }, [thumb, ready]);
+
   return (
-    <div className="segmented" role="radiogroup" aria-label={label}>
+    <div className={`segmented${ready ? ' is-ready' : ''}`} role="radiogroup" aria-label={label} ref={ref}>
+      {thumb && (
+        <span
+          className="segmented-thumb"
+          aria-hidden="true"
+          style={{ width: thumb.w, height: thumb.h, transform: `translate(${thumb.x}px, ${thumb.y}px)` }}
+        />
+      )}
       {options.map((o) => (
         <button
           key={o.value}
@@ -267,24 +328,42 @@ export function Modal({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  const leaving = useLeaving();
+  const close = useRef(onClose);
+  close.current = onClose;
+
   useEffect(() => {
+    if (leaving) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        onClose();
+        close.current();
       }
     };
     window.addEventListener('keydown', onKey);
-    const first = ref.current?.querySelector<HTMLElement>('input, textarea, select, button:not(.modal-close)');
-    first?.focus();
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [leaving]);
+
+  // Foco no primeiro campo só ao abrir — e só se nenhum campo com autoFocus
+  // já pegou o foco antes.
+  // Sem campo de texto, o foco vai para o próprio diálogo (Tab segue dali) —
+  // focar um botão sozinho acenderia o anel de foco e a dica dele à toa.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || el.contains(document.activeElement)) return;
+    const field = el.querySelector<HTMLElement>('input:not([type=hidden]), textarea, select');
+    (field ?? el).focus({ preventScroll: true });
+  }, []);
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div
+      className={`modal-backdrop${leaving ? ' is-leaving' : ''}`}
+      onMouseDown={(e) => !leaving && e.target === e.currentTarget && onClose()}
+    >
       <div
         ref={ref}
         className={`modal ${className}`}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -344,6 +423,30 @@ export function VuMeter({
       {threshold !== undefined && <b className="vu-threshold" style={{ left: `${threshold * 100}%` }} />}
     </div>
   );
+}
+
+/** Fecha um popover ao clicar fora, apertar Esc ou a janela perder o foco. */
+export function useDismiss(ref: React.RefObject<HTMLElement | null>, open: boolean, onClose: () => void, ignore?: React.RefObject<HTMLElement | null>) {
+  const cb = useRef(onClose);
+  cb.current = onClose;
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (ref.current?.contains(t) || ignore?.current?.contains(t)) return;
+      cb.current();
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && (e.stopPropagation(), cb.current());
+    const onBlur = () => cb.current();
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [open, ref, ignore]);
 }
 
 export function Kbd({ children }: { children: ReactNode }) {

@@ -168,6 +168,31 @@
 .auth-form .segmented {
   align-self: flex-start;
 }
+.auth-title {
+  animation: view-in 320ms var(--ease-out);
+}
+/* campo extra do cadastro: abre a altura e aparece, em vez de pular na tela */
+.auth-extra {
+  display: grid;
+  grid-template-rows: 1fr;
+  animation: grow-in 360ms var(--ease-out);
+}
+.auth-extra > .field {
+  min-height: 0;
+  overflow: hidden;
+  /* folga para o anel de foco do campo não ser cortado */
+  padding: 3px;
+  margin: -3px;
+}
+@keyframes grow-in {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+  to {
+    grid-template-rows: 1fr;
+  }
+}
 .auth-title h2 {
   font-size: var(--t-2xl);
   font-weight: 750;

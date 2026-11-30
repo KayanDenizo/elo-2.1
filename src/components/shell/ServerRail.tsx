@@ -6,14 +6,13 @@ import { channelsOf, goHome, isUnread, openMenu, openModal, openServer, useStore
 import { useVoice } from '../../lib/voice/engine.ts';
 import { ServerIcon } from '../ui/index.tsx';
 
-export function EloMark({ size = 26 }: { size?: number }) {
-  // Dois elos: o âmbar passa por cima do de papel à esquerda e por baixo à direita.
+/** Marca da Sintonia: a janela do dial de rádio com a agulha âmbar "sintonizada". */
+export function BrandMark({ size = 26 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" fill="none" aria-hidden="true">
-      <rect x="13" y="10" width="16" height="12" rx="6" stroke="var(--paper-1)" strokeWidth="3" />
-      <rect x="3" y="10" width="16" height="12" rx="6" stroke="var(--amber)" strokeWidth="3" />
-      <path d="M23 10.1a6 6 0 0 1 4.6 4.4" stroke="var(--ink-0)" strokeWidth="5.5" />
-      <path d="M23 10a6 6 0 0 1 6 6" stroke="var(--paper-1)" strokeWidth="3" />
+    <svg width={size} height={size} viewBox="0 0 32 32" fill="none" aria-hidden="true" className="brand-mark">
+      <rect x="3" y="9.5" width="26" height="13" rx="6.5" stroke="var(--paper-1)" strokeWidth="2.6" />
+      <path d="M8.5 14v4M12.5 14.75v2.5M16.5 14v4M24 14.75v2.5" stroke="var(--paper-3)" strokeWidth="1.6" strokeLinecap="round" />
+      <path className="brand-needle" d="M20 5.5v21" stroke="var(--amber)" strokeWidth="3" strokeLinecap="round" />
     </svg>
   );
 }
@@ -27,7 +26,7 @@ export function ServerRail() {
       <button className={`rail-item rail-home${isHome ? ' is-active' : ''}`} onClick={goHome} data-tip="Início" data-tip-side="right">
         <span className="rail-pip" />
         <span className="rail-home-tile">
-          <EloMark />
+          <BrandMark />
         </span>
       </button>
       <div className="rail-sep" />

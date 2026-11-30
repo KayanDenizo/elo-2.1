@@ -17,9 +17,32 @@ interface EloAppAudioStart {
   mode?: 'include' | 'exclude';
 }
 
+interface EloUpdateCheck {
+  ok: boolean;
+  /** unsupported: dev ou fora do Windows · insecure: servidor sem HTTPS · none: nada publicado */
+  reason?: 'unsupported' | 'insecure' | 'none' | string;
+  current: string;
+  latest?: string | null;
+  available?: boolean;
+  notes?: string;
+}
+
+type EloUpdateEvent =
+  | { kind: 'progress'; percent: number }
+  | { kind: 'downloaded'; version: string }
+  | { kind: 'error'; message: string };
+
 interface EloDesktopBridge {
   platform: string;
-  capabilities(): Promise<{ platform: string; appAudio: boolean; version: string }>;
+  capabilities(): Promise<{ platform: string; appAudio: boolean; version: string; updates?: boolean }>;
+  checkUpdate(serverUrl: string): Promise<EloUpdateCheck>;
+  downloadUpdate(): Promise<boolean>;
+  installUpdate(): Promise<boolean>;
+  onUpdateEvent(callback: (event: EloUpdateEvent) => void): () => void;
+  spotifyAuth(
+    authorizeUrl: string,
+    state: string,
+  ): Promise<{ ok: true; code: string; redirectUri: string } | { ok: false; reason: string }>;
   getSources(): Promise<EloSource[]>;
   selectSource(id: string, systemLoopback: boolean): Promise<boolean>;
   startAppAudio(sourceId: string, mode: 'app' | 'system'): Promise<EloAppAudioStart>;

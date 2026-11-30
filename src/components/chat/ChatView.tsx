@@ -1,24 +1,31 @@
-import { Hash, PaperPlaneRight, PencilSimple, Trash, UsersThree } from '@phosphor-icons/react';
+import { ArrowDown, Hash, PaperPlaneRight, PencilSimple, Trash, UsersThree } from '@phosphor-icons/react';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { LIMITS, type ID, type Message } from '../../../shared/protocol.ts';
+import { LIMITS, type ID } from '../../../shared/protocol.ts';
 import { deleteMessage, editMessage, loadMessages, sendMessage } from '../../lib/actions.ts';
 import { fmtDay, fmtFull, fmtStamp, fmtTime, sameDay } from '../../lib/format.ts';
+import { reducedMotion } from '../../lib/motion.ts';
 import { useSettings } from '../../lib/settings.ts';
 import { send } from '../../lib/socket.ts';
-import { get, markRead, openMenu, openModal, setState, toast, useStore } from '../../lib/store.ts';
+import { get, markRead, openMenu, openModal, setState, takeUnreadMarker, toast, useStore, type ChatMessage } from '../../lib/store.ts';
 import { Avatar, IconButton } from '../ui/index.tsx';
 import { mentionsMe, renderMarkdown } from './markdown.tsx';
+
+// Rascunho por canal: trocar de canal (ou de servidor) não perde o que estava escrito.
+const drafts = new Map<ID, string>();
 
 export function ChatView({ channelId }: { channelId: ID }) {
   const channel = useStore((s) => s.channels[channelId]);
   const memberList = useStore((s) => s.memberList);
-  const [editing, setEditing] = useState<ID | null>(null);
+  // Onde a pessoa tinha parado — capturado uma vez, ao abrir o canal.
+  const [marker] = useState(() => takeUnreadMarker(channelId));
 
   useEffect(() => {
     const h = get().history[channelId];
     if (!h?.loaded) loadMessages(channelId);
-    setEditing(null);
+    return () => {
+      if (get().editing) setState({ editing: null });
+    };
   }, [channelId]);
 
   // Lida enquanto está aberta e a janela tem foco.
@@ -54,79 +61,181 @@ export function ChatView({ channelId }: { channelId: ID }) {
           <UsersThree size={20} weight="bold" />
         </IconButton>
       </header>
-      <MessageList channelId={channelId} editing={editing} setEditing={setEditing} />
-      <Composer channelId={channelId} channelName={channel.name} onEditLast={setEditing} />
+      <MessageList channelId={channelId} marker={marker} />
+      <Composer channelId={channelId} channelName={channel.name} />
     </div>
   );
 }
 
 // ------------------------------------------------------------- lista -----
-function MessageList({ channelId, editing, setEditing }: { channelId: ID; editing: ID | null; setEditing: (id: ID | null) => void }) {
+type Row =
+  | { kind: 'day'; ts: number; key: string }
+  | { kind: 'new'; key: string }
+  | { kind: 'msg'; m: ChatMessage; head: boolean; key: string };
+
+function MessageList({ channelId, marker }: { channelId: ID; marker: ID | null }) {
   const history = useStore((s) => s.history[channelId]);
   const channel = useStore((s) => s.channels[channelId]);
+  const meId = useStore((s) => s.me?.id);
   const density = useSettings((s) => s.density);
   const fontSize = useSettings((s) => s.chatFontSize);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const prevHeight = useRef(0);
+  const prevCount = useRef(0);
+  const prevLast = useRef<string | null>(null);
+  const lastTop = useRef(0);
+  const [away, setAway] = useState(false);
+  const [unseen, setUnseen] = useState(0);
   const items = history?.items ?? [];
+
+  // Tudo que já existia quando a lista carregou entra parado; só o que chega
+  // depois (ao vivo) ganha animação de entrada.
+  const baseline = useRef<string | null>(null);
+  if (baseline.current === null && history?.loaded) baseline.current = items.length ? items[items.length - 1].id : '';
 
   // Gruda no fim quando chega mensagem nova (se a pessoa já estava no fim);
   // ao carregar antigas, mantém a posição de leitura.
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    if (stick.current) el.scrollTop = el.scrollHeight;
-    else if (prevHeight.current && el.scrollHeight > prevHeight.current && el.scrollTop < 200) {
+    const last = items[items.length - 1];
+    // "Cresceu no fim" = chegou mensagem nova (carregar antigas cresce no topo).
+    const grew = items.length > prevCount.current && (last?.key ?? last?.id) !== prevLast.current;
+    prevLast.current = last?.key ?? last?.id ?? null;
+    const mineJustSent = grew && last?.authorId === meId && last?.pending;
+    if (mineJustSent) stick.current = true;
+
+    if (stick.current) {
+      const fresh = grew && prevCount.current > 0 && !reducedMotion();
+      if (fresh) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+      else el.scrollTop = el.scrollHeight;
+    } else if (prevHeight.current && el.scrollHeight > prevHeight.current && el.scrollTop < 200 && !grew) {
+      // Chegaram mensagens antigas no topo: mantém o que a pessoa estava lendo.
       el.scrollTop += el.scrollHeight - prevHeight.current;
+    } else if (grew && prevCount.current > 0) {
+      setUnseen((n) => n + 1);
     }
     prevHeight.current = el.scrollHeight;
-  }, [items.length, channelId]);
-
-  useEffect(() => {
-    stick.current = true;
-  }, [channelId]);
+    prevCount.current = items.length;
+  }, [items.length, channelId, meId]);
 
   const onScroll = () => {
     const el = scroller.current!;
-    stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-    if (el.scrollTop < 120 && history?.hasMore && !history.loading) {
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    // Só "solta" do fim quando a PESSOA rola para cima. Conteúdo novo chegando
+    // (ou a rolagem suave ainda a caminho do fim) não conta como sair do fim.
+    const wentUp = el.scrollTop < lastTop.current - 2;
+    lastTop.current = el.scrollTop;
+    if (distance < 80) stick.current = true;
+    else if (wentUp) stick.current = false;
+    const isAway = distance > 320;
+    if (isAway !== away) setAway(isAway);
+    if (stick.current && unseen) setUnseen(0);
+    if (el.scrollTop < 160 && history?.hasMore && !history.loading) {
       prevHeight.current = el.scrollHeight;
       loadMessages(channelId, true);
     }
   };
 
+  const toBottom = () => {
+    const el = scroller.current;
+    if (!el) return;
+    stick.current = true;
+    setUnseen(0);
+    el.scrollTo({ top: el.scrollHeight, behavior: reducedMotion() ? 'auto' : 'smooth' });
+  };
+
   const rows = useMemo(() => {
-    const out: ({ kind: 'day'; ts: number; key: string } | { kind: 'msg'; m: Message; head: boolean; key: string })[] = [];
-    let prev: Message | null = null;
+    const out: Row[] = [];
+    let prev: ChatMessage | null = null;
+    let markerPlaced = !marker;
     for (const m of items) {
       if (!prev || !sameDay(prev.createdAt, m.createdAt)) out.push({ kind: 'day', ts: m.createdAt, key: `d${m.id}` });
-      const head = !prev || prev.authorId !== m.authorId || m.createdAt - prev.createdAt > 6 * 60_000 || !sameDay(prev.createdAt, m.createdAt);
-      out.push({ kind: 'msg', m, head, key: m.id });
+      let breakGroup = false;
+      if (!markerPlaced && m.id > marker! && m.authorId !== meId && !m.pending) {
+        out.push({ kind: 'new', key: 'new' });
+        markerPlaced = true;
+        breakGroup = true;
+      }
+      const head =
+        breakGroup ||
+        !prev ||
+        prev.authorId !== m.authorId ||
+        m.createdAt - prev.createdAt > 6 * 60_000 ||
+        !sameDay(prev.createdAt, m.createdAt);
+      out.push({ kind: 'msg', m, head, key: m.key ?? m.id });
       prev = m;
     }
     return out;
-  }, [items]);
+  }, [items, marker, meId]);
+
+  const loadingFirst = !history?.loaded;
 
   return (
-    <div
-      className={`messages density-${density}`}
-      ref={scroller}
-      onScroll={onScroll}
-      style={{ '--msg-size': `${fontSize}px` } as React.CSSProperties}
-    >
-      {history?.loaded && !history.hasMore && <ChannelStart name={channel?.name ?? ''} />}
-      {history?.loading && <div className="messages-loading label">carregando…</div>}
-      {rows.map((r) =>
-        r.kind === 'day' ? (
-          <div key={r.key} className="day-rule" role="separator">
-            <span className="label">{fmtDay(r.ts)}</span>
-          </div>
+    <div className="messages-wrap">
+      <div
+        className={`messages density-${density}`}
+        ref={scroller}
+        onScroll={onScroll}
+        style={{ '--msg-size': `${fontSize}px` } as React.CSSProperties}
+      >
+        {history?.loaded && !history.hasMore && <ChannelStart name={channel?.name ?? ''} />}
+        {loadingFirst ? (
+          <Skeleton />
         ) : (
-          <MessageItem key={r.key} message={r.m} head={r.head} editing={editing === r.m.id} onEdit={setEditing} />
-        ),
-      )}
-      <TypingLine channelId={channelId} />
+          history?.loading && (
+            <div className="messages-loading" aria-label="carregando">
+              <span />
+              <span />
+              <span />
+            </div>
+          )
+        )}
+        {rows.map((r) =>
+          r.kind === 'day' ? (
+            <div key={r.key} className="day-rule" role="separator">
+              <span className="label">{fmtDay(r.ts)}</span>
+            </div>
+          ) : r.kind === 'new' ? (
+            <div key={r.key} className="new-rule" role="separator">
+              <span className="label">novas</span>
+            </div>
+          ) : (
+            <MessageItem key={r.key} message={r.m} head={r.head} fresh={baseline.current !== null && r.m.id > baseline.current} />
+          ),
+        )}
+        <TypingLine channelId={channelId} />
+      </div>
+      <button className={`jump${away || unseen ? ' is-on' : ''}`} onClick={toBottom} tabIndex={away || unseen ? 0 : -1} aria-hidden={!(away || unseen)}>
+        {unseen > 0 ? `${unseen} ${unseen === 1 ? 'mensagem nova' : 'mensagens novas'}` : 'Voltar ao fim'}
+        <ArrowDown size={14} weight="bold" />
+      </button>
+    </div>
+  );
+}
+
+function Skeleton() {
+  // Larguras fixas: o "esqueleto" não pula entre renders.
+  const rows = [
+    [38, 72, 54],
+    [26, 88],
+    [44, 63, 31],
+    [33, 80],
+  ];
+  return (
+    <div className="skeleton" aria-label="carregando mensagens">
+      {rows.map((lines, i) => (
+        <div key={i} className="skeleton-row" style={{ animationDelay: `${i * 90}ms` }}>
+          <i className="skeleton-avatar" />
+          <div className="grow">
+            <i className="skeleton-name" style={{ width: `${lines[0] + 40}px` }} />
+            {lines.slice(1).map((w, j) => (
+              <i key={j} className="skeleton-line" style={{ width: `${w}%` }} />
+            ))}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
@@ -143,29 +252,22 @@ function ChannelStart({ name }: { name: string }) {
   );
 }
 
-const MessageItem = memo(function MessageItem({
-  message: m,
-  head,
-  editing,
-  onEdit,
-}: {
-  message: Message;
-  head: boolean;
-  editing: boolean;
-  onEdit: (id: ID | null) => void;
-}) {
+const MessageItem = memo(function MessageItem({ message: m, head, fresh }: { message: ChatMessage; head: boolean; fresh: boolean }) {
   const author = useStore((s) => s.users[m.authorId]);
   const me = useStore((s) => s.me);
+  const editing = useStore((s) => s.editing === m.id);
   const canModerate = useStore((s) => {
     const ch = s.channels[m.channelId];
     return ch ? s.servers[ch.serverId]?.role !== 'member' : false;
   });
   const mine = me?.id === m.authorId;
-  const mentioned = me ? mentionsMe(m.content, me.username) : false;
+  const mentioned = me && !mine ? mentionsMe(m.content, me.username) : false;
+  // Só anima na primeira montagem; re-render (edição, confirmação) não repete.
+  const [animate] = useState(fresh);
 
   return (
     <article
-      className={`msg${head ? ' is-head' : ''}${mentioned ? ' is-mention' : ''}${editing ? ' is-editing' : ''}`}
+      className={`msg${head ? ' is-head' : ''}${mentioned ? ' is-mention' : ''}${editing ? ' is-editing' : ''}${m.pending ? ' is-pending' : ''}${animate ? ' is-fresh' : ''}`}
       onContextMenu={(e) => {
         e.preventDefault();
         openMenu({ x: e.clientX, y: e.clientY, kind: 'message', id: m.id });
@@ -187,12 +289,12 @@ const MessageItem = memo(function MessageItem({
               {author?.displayName ?? 'alguém'}
             </button>
             <time className="msg-time mono" title={fmtFull(m.createdAt)}>
-              {fmtStamp(m.createdAt)}
+              {m.pending ? 'enviando…' : fmtStamp(m.createdAt)}
             </time>
           </header>
         )}
         {editing ? (
-          <EditBox message={m} onDone={() => onEdit(null)} />
+          <EditBox message={m} onDone={() => setState({ editing: null })} />
         ) : (
           <div className="msg-text">
             {renderMarkdown(m.content, me?.username)}
@@ -204,10 +306,10 @@ const MessageItem = memo(function MessageItem({
           </div>
         )}
       </div>
-      {!editing && (mine || canModerate) && (
+      {!editing && !m.pending && (mine || canModerate) && (
         <div className="msg-tools">
           {mine && (
-            <IconButton label="Editar" onClick={() => onEdit(m.id)}>
+            <IconButton label="Editar" onClick={() => setState({ editing: m.id })}>
               <PencilSimple size={16} weight="bold" />
             </IconButton>
           )}
@@ -234,22 +336,31 @@ const MessageItem = memo(function MessageItem({
   );
 });
 
-function EditBox({ message, onDone }: { message: Message; onDone: () => void }) {
+function EditBox({ message, onDone }: { message: ChatMessage; onDone: () => void }) {
   const [text, setText] = useState(message.content);
+  const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     const el = ref.current!;
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
   }, []);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = '0px';
+    el.style.height = Math.min(el.scrollHeight, 300) + 'px';
+  }, [text]);
   const save = async () => {
     const content = text.trim();
     if (!content || content === message.content) return onDone();
+    setBusy(true);
     try {
       await editMessage(message.id, content);
       onDone();
     } catch (err: any) {
       toast(err.message, 'error');
+      setBusy(false);
     }
   };
   return (
@@ -259,10 +370,14 @@ function EditBox({ message, onDone }: { message: Message; onDone: () => void }) 
         className="composer-input"
         value={text}
         rows={1}
+        disabled={busy}
         maxLength={LIMITS.messageMax}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') onDone();
+          if (e.key === 'Escape') {
+            e.stopPropagation();
+            onDone();
+          }
           if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
             save();
@@ -270,7 +385,14 @@ function EditBox({ message, onDone }: { message: Message; onDone: () => void }) 
         }}
       />
       <p className="edit-hint">
-        Esc para cancelar · Enter para salvar
+        <button className="link-btn" onClick={onDone}>
+          cancelar
+        </button>{' '}
+        (Esc) ·{' '}
+        <button className="link-btn" onClick={save}>
+          salvar
+        </button>{' '}
+        (Enter)
       </p>
     </div>
   );
@@ -286,41 +408,43 @@ function TypingLine({ channelId }: { channelId: ID }) {
         .map(([uid]) => s.users[uid]?.displayName ?? 'alguém');
     }),
   );
-  if (!names.length) return <div className="typing" />;
   const text =
-    names.length === 1
-      ? `${names[0]} está digitando`
-      : names.length === 2
-        ? `${names[0]} e ${names[1]} estão digitando`
-        : 'Várias pessoas estão digitando';
+    names.length === 0
+      ? ''
+      : names.length === 1
+        ? `${names[0]} está digitando`
+        : names.length === 2
+          ? `${names[0]} e ${names[1]} estão digitando`
+          : 'Várias pessoas estão digitando';
+  // Guarda o último texto para a saída não "piscar" vazia.
+  const last = useRef(text);
+  if (text) last.current = text;
   return (
-    <div className="typing is-on" aria-live="polite">
+    <div className={`typing${names.length ? ' is-on' : ''}`} aria-live="polite">
       <span className="typing-dots" aria-hidden="true">
         <i />
         <i />
         <i />
       </span>
-      {text}…
+      <span>{last.current}…</span>
     </div>
   );
 }
 
 // -------------------------------------------------------- compositor -----
-function Composer({ channelId, channelName, onEditLast }: { channelId: ID; channelName: string; onEditLast: (id: ID) => void }) {
-  const [text, setText] = useState('');
-  const [sending, setSending] = useState(false);
+function Composer({ channelId, channelName }: { channelId: ID; channelName: string }) {
+  const [text, setText] = useState(() => drafts.get(channelId) ?? '');
   const ref = useRef<HTMLTextAreaElement>(null);
   const lastTyping = useRef(0);
-  const drafts = useRef(new Map<ID, string>());
 
-  // Rascunho por canal: trocar de canal não perde o que estava escrito.
   useEffect(() => {
-    setText(drafts.current.get(channelId) ?? '');
-    ref.current?.focus();
-    return () => {
-      drafts.current.set(channelId, ref.current?.value ?? '');
-    };
+    ref.current?.focus({ preventScroll: true });
   }, [channelId]);
+
+  useEffect(() => {
+    if (text) drafts.set(channelId, text);
+    else drafts.delete(channelId);
+  }, [channelId, text]);
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -329,20 +453,16 @@ function Composer({ channelId, channelName, onEditLast }: { channelId: ID; chann
     el.style.height = Math.min(el.scrollHeight, 240) + 'px';
   }, [text]);
 
-  const submit = async () => {
+  const submit = () => {
     const content = text.trim();
-    if (!content || sending) return;
-    setSending(true);
+    if (!content || content.length > LIMITS.messageMax) return;
     setText('');
-    try {
-      await sendMessage(channelId, content);
-    } catch (err: any) {
-      setText(content);
+    lastTyping.current = 0;
+    sendMessage(channelId, content).catch((err) => {
+      // Devolve o texto para a pessoa não perder o que escreveu.
+      setText((t) => (t ? t : content));
       toast(err.message, 'error');
-    } finally {
-      setSending(false);
-      ref.current?.focus();
-    }
+    });
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -351,19 +471,20 @@ function Composer({ channelId, channelName, onEditLast }: { channelId: ID; chann
       submit();
     } else if (e.key === 'ArrowUp' && !text) {
       const me = get().me?.id;
-      const mine = [...(get().history[channelId]?.items ?? [])].reverse().find((m) => m.authorId === me);
+      const mine = [...(get().history[channelId]?.items ?? [])].reverse().find((m) => m.authorId === me && !m.pending);
       if (mine) {
         e.preventDefault();
-        onEditLast(mine.id);
+        setState({ editing: mine.id });
       }
     }
   };
 
   const remaining = LIMITS.messageMax - text.length;
+  const canSend = Boolean(text.trim());
 
   return (
     <div className="composer">
-      <div className="composer-box">
+      <div className={`composer-box${canSend ? ' has-text' : ''}`}>
         <textarea
           ref={ref}
           className="composer-input"
@@ -382,7 +503,7 @@ function Composer({ channelId, channelName, onEditLast }: { channelId: ID; chann
           aria-label={`Mensagem em #${channelName}`}
         />
         {remaining < 200 && <span className={`composer-count mono${remaining < 0 ? ' is-over' : ''}`}>{remaining}</span>}
-        <button className="composer-send" onClick={submit} disabled={!text.trim()} aria-label="Enviar">
+        <button className="composer-send" onClick={submit} disabled={!canSend} aria-label="Enviar" tabIndex={canSend ? 0 : -1}>
           <PaperPlaneRight size={18} weight="fill" />
         </button>
       </div>

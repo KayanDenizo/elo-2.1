@@ -78,13 +78,30 @@
     radial-gradient(70% 70% at 50% 45%, color-mix(in oklab, var(--accent) 14%, transparent), transparent 70%),
     var(--ink-1);
   box-shadow: inset 0 0 0 1px var(--hair);
-  transition: box-shadow var(--d-mid) var(--ease);
-  animation: rise var(--d-slow) var(--ease);
+  transition: box-shadow var(--d-slow) var(--ease);
+  animation: tile-in 460ms var(--ease-out);
+}
+@keyframes tile-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+/* Falando: sem borda verde. O tile "acende" na cor da pessoa e o balão aparece. */
+.tile::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(60% 65% at 50% 46%, color-mix(in oklab, var(--accent) 30%, transparent), transparent 72%);
+  opacity: 0;
+  transition: opacity 360ms var(--ease);
+}
+.tile.is-speaking::before {
+  opacity: 1;
 }
 .tile.is-speaking {
-  box-shadow:
-    inset 0 0 0 2px var(--phosphor),
-    0 0 24px -6px rgba(61, 220, 151, 0.45);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 40%, transparent);
 }
 .tile.is-connecting .tile-avatar {
   opacity: 0.45;

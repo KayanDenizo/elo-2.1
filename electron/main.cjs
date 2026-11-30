@@ -23,9 +23,13 @@ const {
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { AppAudioCapture, isSupported } = require('./app-audio.cjs');
+const { setupUpdater } = require('./updater.cjs');
+const { setupSpotifyAuth } = require('./spotify-auth.cjs');
 
 const DEV_URL = process.env.ELO_DEV_URL || '';
 const WEB_ROOT = path.join(__dirname, '..', 'web-dist');
+/** Ícone da janela. Empacotado, o exe já tem o ícone; isto cobre o `npm run dev` e o Linux. */
+const WINDOW_ICON = path.join(__dirname, 'icons', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -54,7 +58,8 @@ function createWindow() {
     minHeight: 600,
     show: false,
     backgroundColor: '#0F0E0C',
-    title: 'Elo',
+    title: 'Sintonia',
+    icon: WINDOW_ICON,
     autoHideMenuBar: true,
     titleBarStyle: isWin || process.platform === 'darwin' ? 'hidden' : 'default',
     titleBarOverlay: isWin ? { color: '#0F0E0C', symbolColor: '#BDB5A8', height: 34 } : undefined,
@@ -147,7 +152,11 @@ function setupIpc() {
     platform: process.platform,
     appAudio: isSupported(app),
     version: app.getVersion(),
+    updates: app.isPackaged && process.platform === 'win32',
   }));
+
+  setupUpdater(() => mainWindow);
+  setupSpotifyAuth();
 
   ipcMain.handle('elo:get-sources', async () => {
     const own = mainWindow && !mainWindow.isDestroyed() ? mainWindow.getMediaSourceId() : '';
@@ -210,7 +219,7 @@ function setupIpc() {
 }
 
 app.whenReady().then(() => {
-  if (process.platform === 'win32') app.setAppUserModelId('dev.kayan.elo');
+  if (process.platform === 'win32') app.setAppUserModelId('dev.kayan.sintonia');
   serveInterface();
   setupPermissions();
   setupIpc();

@@ -29,18 +29,21 @@ export function AppShell() {
       <ServerRail />
       {view.kind === 'home' ? <HomeSidebar /> : <ServerSidebar serverId={view.serverId} />}
       <main className="main">
-        {view.kind === 'home' ? (
-          <HomeView />
-        ) : channel?.type === 'voice' ? (
-          <VoiceStage channelId={channel.id} />
-        ) : channel ? (
-          <ChatView channelId={channel.id} />
-        ) : (
-          <div className="empty-main">
-            <p className="label">sem canais</p>
-            <p>Esse servidor ainda não tem canal de texto.</p>
-          </div>
-        )}
+        {/* A chave troca a cada canal: o conteúdo novo entra com um fade curto. */}
+        <div className="view view-fade" key={view.kind === 'home' ? 'home' : (channel?.id ?? view.serverId)}>
+          {view.kind === 'home' ? (
+            <HomeView />
+          ) : channel?.type === 'voice' ? (
+            <VoiceStage channelId={channel.id} />
+          ) : channel ? (
+            <ChatView channelId={channel.id} />
+          ) : (
+            <div className="empty-main">
+              <p className="label">sem canais</p>
+              <p>Esse servidor ainda não tem canal de texto.</p>
+            </div>
+          )}
+        </div>
       </main>
       {showMembers && <MemberList serverId={view.serverId} />}
     </div>

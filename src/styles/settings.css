@@ -6,12 +6,22 @@
   display: grid;
   grid-template-columns: minmax(220px, 1fr) minmax(0, 2.4fr);
   background: var(--ink-2);
-  animation: settings-in var(--d-slow) var(--ease);
+  animation: settings-in 380ms var(--ease-out);
+}
+.settings.is-leaving {
+  pointer-events: none;
+  animation: settings-out var(--d-exit) var(--ease-in) forwards;
 }
 @keyframes settings-in {
   from {
     opacity: 0;
-    transform: scale(1.015);
+    transform: scale(1.02);
+  }
+}
+@keyframes settings-out {
+  to {
+    opacity: 0;
+    transform: scale(1.012);
   }
 }
 .settings-nav {
@@ -42,6 +52,10 @@
   font-weight: 500;
   color: var(--paper-2);
   text-align: left;
+  transition:
+    background var(--d-fast) var(--ease),
+    color var(--d-fast) var(--ease),
+    box-shadow var(--d-mid) var(--ease-out);
 }
 .settings-link:hover {
   background: var(--ink-3);
@@ -68,7 +82,11 @@
 .settings-page {
   max-width: 740px;
   padding: 48px 48px 80px;
-  animation: rise var(--d-slow) var(--ease);
+  animation: view-in 340ms var(--ease-out);
+}
+.settings-page:has(.account) {
+  max-width: 1000px;
+  padding-right: 96px;
 }
 .settings-title {
   font-size: var(--t-2xl);
@@ -226,57 +244,398 @@
   color: var(--phosphor);
 }
 
-.profile-card {
-  margin-top: 24px;
+/* ===================================================== minha conta ===== */
+.account {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 330px;
+  gap: 40px;
+  align-items: start;
+}
+.account-form {
+  min-width: 0;
+}
+.account-preview {
+  position: sticky;
+  top: 24px;
+  margin-top: 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.account-preview .pcard {
+  --pcard-bg: var(--ink-1);
+  box-shadow:
+    0 24px 48px -24px rgba(0, 0, 0, 0.7),
+    inset 0 0 0 1px var(--hair-2);
+}
+.avatar-edit {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.avatar-edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.avatar-edit-actions .field-hint {
+  flex-basis: 100%;
+  margin-top: 2px;
+}
+.counted {
+  position: relative;
+}
+.counted .input {
+  padding-right: 48px;
+}
+.counted .textarea {
+  padding-bottom: 24px;
+}
+.counter {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: var(--t-micro);
+  color: var(--paper-4);
+  pointer-events: none;
+  transition: color var(--d-fast) var(--ease);
+}
+.counted .textarea + .counter {
+  top: auto;
+  bottom: 8px;
+  transform: none;
+}
+.counter.is-low {
+  color: var(--amber);
+}
+.counted-clear {
+  position: absolute;
+  right: 9px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--paper-3);
+  animation: fade var(--d-fast) var(--ease);
+}
+.counted-clear:hover {
+  background: var(--ink-4);
+  color: var(--paper-1);
+}
+.field-hint code {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--paper-2);
+}
+.settings-block > header .link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--t-xs);
+}
+
+/* barra "alterações não salvas" — sobe com molinha, balança se você tenta sair */
+.savebar {
+  position: sticky;
+  bottom: 20px;
+  z-index: 5;
+  margin-top: 36px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 9px 9px 18px;
   border-radius: var(--r-lg);
+  background: var(--ink-0);
+  box-shadow:
+    var(--lift),
+    inset 0 0 0 1px var(--hair-2);
+  animation: savebar-in 440ms var(--ease-spring);
+}
+.savebar-text {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--paper-2);
+}
+.savebar.is-leaving {
+  pointer-events: none;
+  animation: savebar-out var(--d-exit) var(--ease-in) forwards;
+}
+.savebar.is-nudged {
+  animation: nudge 460ms var(--ease);
+  box-shadow:
+    var(--lift),
+    inset 0 0 0 1px var(--signal-line);
+}
+.savebar.is-nudged .savebar-text {
+  color: #ff8a80;
+}
+@keyframes savebar-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px) scale(0.97);
+  }
+}
+@keyframes savebar-out {
+  to {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+@keyframes nudge {
+  15%,
+  55% {
+    transform: translateX(-7px);
+  }
+  35%,
+  75% {
+    transform: translateX(7px);
+  }
+}
+
+/* ===================================================== cartão de perfil == */
+@property --pc {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #5f5a52;
+}
+.pcard {
+  --pcard-bg: var(--ink-2);
+  --pc: var(--accent);
+  position: relative;
   overflow: hidden;
-  background: var(--ink-1);
-  box-shadow: inset 0 0 0 1px var(--hair);
+  border-radius: var(--r-lg);
+  background: var(--pcard-bg);
+  /* trocar a cor no editor desliza o degradê em vez de piscar */
+  transition: --pc 520ms var(--ease-out);
 }
-.profile-card-banner {
-  height: 84px;
+.pcard-banner {
+  position: relative;
+  height: 104px;
   background:
-    linear-gradient(120deg, color-mix(in oklab, var(--accent) 60%, var(--ink-1)), color-mix(in oklab, var(--accent) 18%, var(--ink-1))),
-    var(--accent);
+    radial-gradient(90% 140% at 0% 0%, color-mix(in oklab, var(--pc) 80%, white 6%), transparent 62%),
+    linear-gradient(135deg, color-mix(in oklab, var(--pc) 58%, var(--ink-1)), color-mix(in oklab, var(--pc) 14%, var(--ink-1)));
 }
-.profile-card-body {
+/* régua de dial no pé do banner — a assinatura "rádio" do Elo */
+.pcard-banner::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 12px;
+  background: repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.22) 0 1px, transparent 1px 8px);
+  -webkit-mask: linear-gradient(transparent, #000);
+  mask: linear-gradient(transparent, #000);
+}
+.pcard-top {
   display: flex;
   align-items: flex-end;
-  gap: 16px;
-  padding: 0 18px 16px;
-  margin-top: -36px;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 16px 0 18px;
+  margin-top: -46px;
+  position: relative;
 }
-.profile-card-body strong {
-  display: block;
-  font-size: var(--t-xl);
-  font-weight: 750;
-  font-variation-settings: 'wdth' 110;
-}
-.profile-card-body .mono {
-  font-size: var(--t-xs);
-  color: var(--paper-3);
-}
-.profile-card-avatar {
+.pcard-avatar {
   position: relative;
   border-radius: 50%;
-  box-shadow: 0 0 0 6px var(--ink-1);
+  box-shadow: 0 0 0 6px var(--pcard-bg);
+  animation: pcard-avatar-in 520ms var(--ease-spring);
 }
-.profile-card-avatar span {
+@keyframes pcard-avatar-in {
+  from {
+    transform: scale(0.8);
+  }
+}
+.pcard-avatar.is-editable {
+  cursor: pointer;
+}
+.pcard-avatar-hover {
   position: absolute;
   inset: 0;
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: rgba(12, 11, 10, 0.65);
-  font-family: var(--font-mono);
-  font-size: var(--t-micro);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  background: rgba(12, 11, 10, 0.6);
+  color: var(--paper-1);
   opacity: 0;
   transition: opacity var(--d-fast) var(--ease);
 }
-.profile-card-avatar:hover span {
+.pcard-avatar.is-editable:hover .pcard-avatar-hover,
+.pcard-avatar.is-editable:focus-visible .pcard-avatar-hover {
   opacity: 1;
+}
+.pcard-actions {
+  display: flex;
+  gap: 4px;
+  padding-bottom: 6px;
+}
+.pcard-id {
+  padding: 12px 18px 0;
+}
+.pcard-name {
+  font-size: 22px;
+  font-weight: 800;
+  font-variation-settings: 'wdth' 112;
+  letter-spacing: -0.015em;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.pcard-handle {
+  margin-top: 2px;
+  font-size: var(--t-xs);
+  color: var(--paper-3);
+  font-variation-settings: 'wdth' 87.5;
+}
+/* recado — um balão de fala, que sai do avatar */
+.pcard-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 12px 18px 0;
+  padding: 9px 12px;
+  border-radius: 4px 14px 14px 14px;
+  background: var(--ink-3);
+  box-shadow: inset 0 0 0 1px var(--hair);
+  font-size: var(--t-sm);
+  color: var(--paper-1);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  transform-origin: top left;
+  animation: note-in 420ms var(--ease-spring);
+}
+.pcard-note svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--pc);
+}
+@keyframes note-in {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
+.pcard-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 14px;
+  padding: 14px 18px 18px;
+  border-top: 1px solid var(--hair);
+}
+.pcard-section .label {
+  margin-bottom: 6px;
+}
+.pcard-bio {
+  color: var(--paper-1);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  user-select: text;
+}
+.pcard-since {
+  font-size: var(--t-sm);
+  color: var(--paper-2);
+}
+.pcard-presence {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--paper-2);
+}
+.pcard-presence.is-offline {
+  color: var(--paper-3);
+}
+.pcard-voice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 10px 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--phosphor-wash);
+  box-shadow: inset 0 0 0 1px rgba(61, 220, 151, 0.18);
+  color: var(--phosphor);
+}
+.pcard-voice strong {
+  display: block;
+  font-size: var(--t-sm);
+  color: var(--paper-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pcard-voice small {
+  display: block;
+  font-size: var(--t-xs);
+  color: var(--paper-3);
+}
+.pcard-servers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pcard-server {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  height: 30px;
+  padding: 0 10px 0 4px;
+  border-radius: var(--r-full);
+  background: var(--ink-3);
+  box-shadow: inset 0 0 0 1px var(--hair);
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--paper-2);
+  transition:
+    background var(--d-fast) var(--ease),
+    color var(--d-fast) var(--ease),
+    transform var(--d-fast) var(--ease);
+}
+.pcard-server:hover {
+  background: var(--ink-4);
+  color: var(--paper-1);
+}
+.pcard-server:active {
+  transform: scale(0.97);
+}
+.pcard-server .server-icon {
+  border-radius: 50%;
+}
+.pcard-server > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pcard-role {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--paper-3);
+  font-variation-settings: 'wdth' 87.5;
+}
+.pcard-role.is-owner {
+  color: var(--amber);
+}
+.pcard-volume {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pcard-volume .slider {
+  flex: 1;
 }
 
 .swatches {
@@ -369,6 +728,18 @@
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
+}
+/* cartões da home entram em sequência */
+.tilt-card,
+.server-card {
+  animation: card-in 480ms var(--ease-out) backwards;
+  animation-delay: calc(var(--i, 0) * 55ms);
+}
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
 }
 .tilt-card {
   --card-accent: var(--amber);
@@ -634,56 +1005,49 @@
   line-height: 1.55;
 }
 
+/* modal de perfil: o cartão ocupa tudo, o X flutua sobre o banner */
 .modal.profile .modal-head {
   position: absolute;
-  right: 6px;
-  top: 4px;
-  z-index: 2;
-  padding: 12px;
+  right: 10px;
+  top: 10px;
+  z-index: 3;
+  padding: 0;
+}
+.modal.profile .modal-head > div {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+.modal.profile .modal-close {
+  margin: 0;
+  background: rgba(12, 11, 10, 0.42);
+  color: var(--paper-1);
+  backdrop-filter: blur(6px);
+}
+.modal.profile .modal-close:hover {
+  background: rgba(12, 11, 10, 0.7);
 }
 .modal.profile .modal-body {
   padding: 0;
+  gap: 0;
 }
-.profile-banner {
-  height: 96px;
-  background: linear-gradient(120deg, color-mix(in oklab, var(--accent) 60%, var(--ink-2)), color-mix(in oklab, var(--accent) 15%, var(--ink-2)));
-}
-.profile-main {
-  padding: 0 22px 22px;
-  margin-top: -44px;
-}
-.profile-main .avatar {
-  box-shadow: 0 0 0 6px var(--ink-2);
-}
-.profile-main h2 {
-  margin-top: 12px;
-  font-size: var(--t-xl);
-  font-weight: 750;
-  font-variation-settings: 'wdth' 110;
-}
-.profile-handle {
-  font-size: var(--t-xs);
-  color: var(--paper-3);
-}
-.profile-status {
-  margin-top: 10px;
-  font-size: var(--t-sm);
-  color: var(--paper-2);
-}
-.profile-bio {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--hair);
-  color: var(--paper-1);
-  white-space: pre-wrap;
-}
-.profile-shared {
-  margin-top: 14px;
-}
-.profile-shared p {
-  margin-top: 4px;
-  font-size: var(--t-sm);
-  color: var(--paper-2);
+
+@media (max-width: 1180px) {
+  .account {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .account-preview {
+    position: static;
+    order: -1;
+    max-width: 360px;
+    margin-top: 24px;
+  }
+  .settings-page:has(.account) {
+    padding-right: 48px;
+  }
 }
 
 @media (max-width: 1100px) {

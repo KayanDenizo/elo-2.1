@@ -39,6 +39,13 @@
 }
 
 /* ------------------------------------------------------------ mensagens -- */
+.messages-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
 .messages {
   --msg-size: 15px;
   flex: 1;
@@ -53,8 +60,126 @@
   margin-top: auto;
 }
 .messages-loading {
-  text-align: center;
-  padding: 14px;
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+  padding: 16px;
+}
+.messages-loading span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--paper-3);
+  animation: typing 1.1s infinite ease-in-out;
+}
+.messages-loading span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.messages-loading span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+/* esqueleto enquanto o canal carrega pela primeira vez */
+.skeleton {
+  padding: 18px 16px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.skeleton-row {
+  display: flex;
+  gap: 18px;
+  animation: fade 500ms var(--ease-out) both;
+}
+.skeleton i {
+  display: block;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--ink-3) 0%, var(--ink-4) 50%, var(--ink-3) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+.skeleton-avatar {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 50% !important;
+}
+.skeleton-name {
+  height: 12px;
+  margin: 3px 0 10px;
+}
+.skeleton-line {
+  height: 10px;
+  max-width: 560px;
+}
+.skeleton-line + .skeleton-line {
+  margin-top: 8px;
+}
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+/* linha "novas": onde você tinha parado de ler */
+.new-rule {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 18px 0;
+  animation: fade 400ms var(--ease-out);
+}
+.new-rule::before {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--signal-line);
+}
+.new-rule .label {
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: var(--signal-wash);
+  color: #ff8a80;
+}
+
+/* pílula "voltar ao fim" */
+.jump {
+  position: absolute;
+  left: 50%;
+  bottom: 30px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: var(--r-full);
+  background: var(--ink-0);
+  box-shadow: var(--lift), inset 0 0 0 1px var(--hair-2);
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--paper-1);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 14px) scale(0.96);
+  transition:
+    opacity var(--d-mid) var(--ease),
+    transform 380ms var(--ease-spring),
+    background var(--d-fast) var(--ease);
+}
+.jump.is-on {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(-50%, 0);
+}
+.jump:hover {
+  background: var(--ink-3);
+}
+.jump svg {
+  color: var(--amber);
 }
 .channel-start {
   padding: 40px 24px 18px;
@@ -110,8 +235,30 @@
 .density-compact .msg.is-head {
   margin-top: 6px;
 }
+.msg {
+  transition: background var(--d-fast) var(--ease);
+}
 .msg:hover {
   background: rgba(239, 232, 220, 0.025);
+}
+/* chegou agora (ao vivo): sobe e aparece; o histórico entra parado */
+.msg.is-fresh {
+  animation: msg-in 420ms var(--ease-out);
+}
+@keyframes msg-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+.msg-text {
+  transition: opacity 260ms var(--ease);
+}
+.msg.is-pending .msg-text {
+  opacity: 0.5;
+}
+.msg.is-pending .msg-time {
+  color: var(--amber);
 }
 .msg.is-mention {
   background: var(--amber-wash);
@@ -173,15 +320,24 @@
   position: absolute;
   right: 14px;
   top: -14px;
-  display: none;
+  display: flex;
   gap: 2px;
   padding: 2px;
   border-radius: var(--r-sm);
   background: var(--ink-1);
   box-shadow: var(--lift), inset 0 0 0 1px var(--hair-2);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(3px) scale(0.96);
+  transition:
+    opacity var(--d-fast) var(--ease),
+    transform var(--d-mid) var(--ease-out);
 }
-.msg:hover .msg-tools {
-  display: flex;
+.msg:hover .msg-tools,
+.msg:focus-within .msg-tools {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
 }
 .msg-tools .icon-btn {
   width: 30px;
@@ -257,6 +413,10 @@
   font-size: var(--t-xs);
   color: var(--paper-3);
 }
+.edit-hint .link-btn {
+  margin: 0;
+  font-size: inherit;
+}
 
 .typing {
   height: 22px;
@@ -267,6 +427,15 @@
   padding: 0 18px;
   font-size: var(--t-xs);
   color: var(--paper-3);
+  opacity: 0;
+  transform: translateY(4px);
+  transition:
+    opacity var(--d-mid) var(--ease),
+    transform var(--d-mid) var(--ease-out);
+}
+.typing.is-on {
+  opacity: 1;
+  transform: none;
 }
 .typing b {
   color: var(--paper-2);
@@ -319,7 +488,12 @@
 .composer-box:focus-within {
   box-shadow:
     inset 0 0 0 1px var(--hair-3),
-    0 0 0 3px rgba(239, 232, 220, 0.03);
+    0 0 0 3px rgba(239, 232, 220, 0.035);
+}
+.composer-box.has-text:focus-within {
+  box-shadow:
+    inset 0 0 0 1px var(--amber-line),
+    0 0 0 3px var(--amber-wash);
 }
 .composer-input {
   flex: 1;
@@ -356,11 +530,18 @@
   background: var(--amber);
   transition:
     opacity var(--d-fast) var(--ease),
-    transform var(--d-fast) var(--ease);
+    transform 360ms var(--ease-spring),
+    background var(--d-fast) var(--ease);
+}
+.composer-send:hover {
+  background: var(--amber-2);
+}
+.composer-send:active {
+  transform: scale(0.88);
 }
 .composer-send:disabled {
   opacity: 0;
-  transform: scale(0.85);
+  transform: scale(0.5) rotate(-25deg);
   pointer-events: none;
 }
 .composer-hint {

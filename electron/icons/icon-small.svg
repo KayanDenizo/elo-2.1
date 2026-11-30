@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <!--
+    Ícone da Sintonia para tamanhos pequenos (16 a 32 px): placa cheia, traços
+    alinhados à grade de pixels e só duas marcas na escala, para não embolar.
+  -->
+  <defs>
+    <linearGradient id="placa" x1="0" y1="0" x2="0" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#26241f" />
+      <stop offset="1" stop-color="#0e0d0b" />
+    </linearGradient>
+    <mask id="folga" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32">
+      <rect width="32" height="32" fill="#fff" />
+      <rect x="18" y="0" width="8" height="32" fill="#000" />
+    </mask>
+  </defs>
+
+  <rect width="32" height="32" rx="7" fill="url(#placa)" />
+
+  <rect x="5" y="11" width="22" height="10" rx="5" fill="#0b0a09" />
+  <rect x="5" y="11" width="22" height="10" rx="5" fill="none" stroke="#efe8dc" stroke-width="2" mask="url(#folga)" />
+
+  <path d="M9 14v4M13 14v4" stroke="#8a8377" stroke-width="2" />
+
+  <rect x="20" y="4" width="4" height="24" rx="2" fill="#ffb020" />
+</svg>

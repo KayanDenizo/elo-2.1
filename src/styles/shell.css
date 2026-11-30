@@ -79,6 +79,30 @@
   display: grid;
   grid-template-columns: var(--rail) var(--sidebar) minmax(0, 1fr);
   background: var(--ink-0);
+  animation: shell-in 480ms var(--ease-out);
+}
+@keyframes shell-in {
+  from {
+    opacity: 0;
+    transform: scale(0.992);
+  }
+}
+
+/* troca de canal/servidor: o conteúdo novo entra com um fade curtinho */
+.view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.view-fade {
+  animation: view-in 260ms var(--ease-out);
+}
+@keyframes view-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
 }
 .shell.with-members {
   grid-template-columns: var(--rail) var(--sidebar) minmax(0, 1fr) var(--members);
@@ -150,8 +174,20 @@
   background: var(--paper-1);
   transform: translateY(-50%);
   transition:
-    height var(--d-mid) var(--ease),
-    background var(--d-mid) var(--ease);
+    height 380ms var(--ease-spring),
+    background var(--d-mid) var(--ease),
+    box-shadow var(--d-mid) var(--ease);
+}
+/* aperto: o ícone afunda um pouquinho */
+.rail-tilt,
+.rail-home-tile,
+.rail-action-tile {
+  transition-property: transform, scale, background, border-radius;
+}
+.rail-item:active .rail-tilt,
+.rail-item:active .rail-home-tile,
+.rail-item:active .rail-action-tile {
+  scale: 0.92;
 }
 .rail-item.is-unread .rail-pip {
   height: 8px;
@@ -176,7 +212,9 @@
   box-shadow: inset 0 0 0 1px var(--hair);
   transition:
     background var(--d-mid) var(--ease),
-    border-radius var(--d-mid) var(--ease);
+    border-radius var(--d-mid) var(--ease),
+    color var(--d-mid) var(--ease),
+    scale var(--d-fast) var(--ease);
 }
 .rail-home.is-active .rail-home-tile,
 .rail-home:hover .rail-home-tile {
@@ -185,6 +223,13 @@
 }
 .rail-action-tile {
   color: var(--phosphor);
+}
+/* a agulha do dial "procura a estação" quando você passa o mouse no Início */
+.brand-needle {
+  transition: transform 520ms var(--ease-spring);
+}
+.rail-home:hover .brand-needle {
+  transform: translateX(-6px);
 }
 .rail-action:hover .rail-action-tile {
   background: var(--phosphor);
@@ -198,10 +243,14 @@
   border-radius: 14px;
   transform: perspective(240px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
   transform-style: preserve-3d;
-  transition: transform var(--d-slow) var(--ease);
+  transition:
+    transform var(--d-slow) var(--ease),
+    scale var(--d-fast) var(--ease);
 }
 .rail-server:hover .rail-tilt {
-  transition: transform 60ms linear;
+  transition:
+    transform 60ms linear,
+    scale var(--d-fast) var(--ease);
 }
 .rail-server .server-icon {
   transition: border-radius var(--d-mid) var(--ease);
@@ -455,10 +504,11 @@
   background: var(--ink-3);
   color: var(--paper-2);
 }
-.voice-user .avatar.is-speaking {
-  box-shadow:
-    0 0 0 2px var(--ink-1),
-    0 0 0 3.5px var(--phosphor);
+.voice-user {
+  transition:
+    background var(--d-fast) var(--ease),
+    color var(--d-fast) var(--ease);
+  animation: view-in 260ms var(--ease-out);
 }
 .voice-user-name {
   flex: 1;
@@ -468,6 +518,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  transition: color var(--d-mid) var(--ease);
 }
 .voice-user-name.is-speaking {
   color: var(--paper-1);
@@ -613,14 +664,18 @@
   border-radius: var(--r-sm);
   text-align: left;
 }
-.user-chip:hover {
+.user-chip {
+  transition: background var(--d-fast) var(--ease);
+}
+.user-chip:hover,
+.user-chip.is-open {
   background: var(--ink-3);
 }
 .user-chip-text {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  line-height: 1.2;
+  line-height: 1.25;
 }
 .user-chip-text strong {
   font-size: var(--t-sm);
@@ -628,32 +683,183 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.user-chip-text span {
+/* segunda linha: recado/status; no hover desliza para o @usuário */
+.user-chip-sub {
+  display: block;
+  height: 1.25em;
+  overflow: hidden;
   font-size: var(--t-xs);
   color: var(--paper-3);
+}
+.user-chip-swap {
+  display: flex;
+  flex-direction: column;
+  transition: transform 320ms var(--ease-out);
+}
+.user-chip-swap > span {
+  height: 1.25em;
+  flex: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.user-chip-swap > .mono {
+  font-size: 10.5px;
+  font-variation-settings: 'wdth' 87.5;
+}
+.user-chip:hover .user-chip-swap,
+.user-chip.is-open .user-chip-swap {
+  transform: translateY(-50%);
 }
 .user-panel .icon-btn.is-off {
   color: var(--signal);
 }
-.status-menu {
+
+/* ------------------------------------------------------- popover do eu --- */
+.me-pop {
   position: absolute;
   left: 8px;
-  bottom: calc(100% + 6px);
-  width: 220px;
-  padding: 6px;
-  background: var(--ink-0);
-  border-radius: var(--r-md);
-  box-shadow: var(--lift), inset 0 0 0 1px var(--hair-2);
+  bottom: calc(100% + 8px);
+  width: 288px;
   z-index: 40;
-  animation: rise var(--d-mid) var(--ease);
+  overflow: hidden;
+  border-radius: var(--r-lg);
+  background: var(--ink-0);
+  box-shadow: var(--lift), inset 0 0 0 1px var(--hair-2);
+  transform-origin: 12% 100%;
+  animation: pop-in 300ms var(--ease-out);
 }
-.status-menu .menu-item.is-on {
-  color: var(--paper-1);
+.me-pop.is-leaving {
+  pointer-events: none;
+  animation: pop-out 140ms var(--ease-in) forwards;
 }
-.status-menu-handle {
-  padding: 4px 10px 6px;
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.95);
+  }
+}
+@keyframes pop-out {
+  to {
+    opacity: 0;
+    transform: translateY(4px) scale(0.97);
+  }
+}
+.me-pop-banner {
+  height: 54px;
+  background:
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.16) 0 1px, transparent 1px 7px) bottom / 100% 9px no-repeat,
+    linear-gradient(135deg, color-mix(in oklab, var(--accent) 62%, var(--ink-1)), color-mix(in oklab, var(--accent) 14%, var(--ink-1)));
+}
+.me-pop-id {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 0 14px;
+  margin-top: -28px;
+}
+.me-pop-id .grow {
+  width: 100%;
+}
+.me-pop-id .avatar {
+  box-shadow: 0 0 0 4px var(--ink-0);
+}
+.me-pop-id strong {
+  display: block;
+  font-weight: 750;
+  font-variation-settings: 'wdth' 108;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.me-pop-id .mono {
+  display: block;
   font-size: var(--t-xs);
   color: var(--paper-3);
+  font-variation-settings: 'wdth' 87.5;
+}
+.me-pop-note {
+  margin: 12px 12px 2px;
+  width: calc(100% - 24px);
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 0 10px;
+  border-radius: 4px 13px 13px 13px;
+  background: var(--ink-3);
+  color: var(--paper-1);
+  font-size: var(--t-sm);
+  text-align: left;
+  transition:
+    background var(--d-fast) var(--ease),
+    box-shadow var(--d-fast) var(--ease);
+}
+.me-pop-note > svg:first-child {
+  flex: none;
+  color: var(--accent);
+}
+.me-pop-note .grow {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+button.me-pop-note:hover {
+  background: var(--ink-4);
+}
+.me-pop-note.is-empty {
+  background: transparent;
+  color: var(--paper-3);
+  box-shadow: inset 0 0 0 1px var(--hair-2);
+}
+.me-pop-note.is-empty > svg:first-child {
+  color: var(--paper-3);
+}
+.me-pop-note.is-empty:hover {
+  color: var(--paper-1);
+  background: var(--ink-3);
+}
+.me-pop-note-pen {
+  flex: none;
+  color: var(--paper-4);
+}
+.me-pop-note.is-editing {
+  background: var(--ink-2);
+  box-shadow:
+    inset 0 0 0 1px var(--amber-line),
+    0 0 0 3px var(--amber-wash);
+}
+.me-pop-note-input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  border: none;
+  outline: none;
+  background: none;
+  font-size: var(--t-sm);
+}
+.me-pop-note-input::placeholder {
+  color: var(--paper-4);
+}
+.me-pop-note-clear {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--paper-3);
+}
+.me-pop-note-clear:hover {
+  background: var(--ink-5);
+  color: var(--paper-1);
+}
+.me-pop-list {
+  padding: 8px 6px 6px;
+}
+.me-pop-list .menu-item.is-on {
+  color: var(--paper-1);
 }
 
 /* ------------------------------------------------------------- members ---- */

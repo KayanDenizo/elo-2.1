@@ -8,6 +8,7 @@ import './styles/shell.css';
 import './styles/chat.css';
 import './styles/voice.css';
 import './styles/settings.css';
+import './styles/radio.css';
 
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -15,12 +16,16 @@ import { App } from './components/App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { bootSession } from './lib/actions.ts';
 import { startNotifications } from './lib/notify.ts';
+import { startSpotifySync } from './lib/spotify.ts';
+import { startUpdates } from './lib/updates.ts';
 
 if (!window.eloDesktop) document.documentElement.style.setProperty('--titlebar', '0px');
 document.documentElement.dataset.platform = window.eloDesktop?.platform || 'web';
 
 bootSession();
 startNotifications();
+startUpdates();
+startSpotifySync();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

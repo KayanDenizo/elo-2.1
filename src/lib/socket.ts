@@ -1,4 +1,5 @@
 import type { ClientOp, ServerEvent } from '../../shared/protocol.ts';
+import { settings } from './settings.ts';
 import { applyEvent, get, setState, signOutLocal, toast } from './store.ts';
 
 // Um WebSocket por janela. Reconecta sozinho com espera crescente
@@ -38,6 +39,11 @@ export function connectSocket() {
     }
     if (event.t === 'ready') attempt = 0;
     applyEvent(event);
+    // O servidor esquece o status escolhido quando a conexão cai: reenvia.
+    if (event.t === 'ready') {
+      const status = effectivePresence();
+      if (status !== 'online') send({ op: 'presence', status });
+    }
   };
 
   socket.onclose = (ev) => {
@@ -79,17 +85,32 @@ export function send(op: ClientOp): boolean {
   return true;
 }
 
-// Ausente depois de 10 minutos sem mexer em nada.
-let idle = false;
+// Status: o que a pessoa escolheu manda. "Ausente automático" (10 min sem
+// mexer em nada) só vale para quem está "Disponível" — nunca atropela um
+// "Não perturbe" escolhido de propósito.
+let autoIdle = false;
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
+
+function effectivePresence() {
+  const chosen = settings().presence;
+  return chosen === 'online' && autoIdle ? 'idle' : chosen;
+}
+
+export function setPresence(status: 'online' | 'idle' | 'dnd') {
+  settings().set({ presence: status });
+  autoIdle = false;
+  send({ op: 'presence', status });
+}
+
 function activity() {
-  if (idle) {
-    idle = false;
-    send({ op: 'presence', status: 'online' });
+  if (autoIdle) {
+    autoIdle = false;
+    if (settings().presence === 'online') send({ op: 'presence', status: 'online' });
   }
   if (idleTimer) clearTimeout(idleTimer);
   idleTimer = setTimeout(() => {
-    idle = true;
+    if (settings().presence !== 'online') return;
+    autoIdle = true;
     send({ op: 'presence', status: 'idle' });
   }, 10 * 60_000);
 }

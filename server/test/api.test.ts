@@ -11,7 +11,7 @@ let close: () => void;
 
 before(async () => {
   process.env.ELO_RATE_LIMIT = 'off'; // vários cadastros do mesmo IP em poucos ms
-  const { server } = createEloServer(new Store('', ':memory:'));
+  const { server } = createEloServer(new Store('', ':memory:'), { watchUpdates: false });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const { port } = server.address() as AddressInfo;
   base = `http://127.0.0.1:${port}/api`;
@@ -86,6 +86,16 @@ describe('contas', () => {
     const me = await call('GET', '/me', undefined, login.json.token);
     assert.equal(me.json.username, 'kayan');
     assert.equal(me.json.password_hash, undefined, 'hash nunca sai do servidor');
+    assert.equal(me.json.statusText, '');
+    assert.ok(me.json.createdAt > 0);
+
+    const patched = await call('PATCH', '/me', { statusText: '  jogando CS  ', bio: 'oi' }, login.json.token);
+    assert.equal(patched.status, 200);
+    assert.equal(patched.json.statusText, 'jogando CS', 'status é aparado');
+    assert.equal(patched.json.bio, 'oi');
+    const long = await call('PATCH', '/me', { statusText: 'x'.repeat(61) }, login.json.token);
+    assert.equal(long.status, 400);
+    assert.equal(long.json.field, 'statusText');
 
     const out = await call('POST', '/auth/logout', {}, login.json.token);
     assert.equal(out.status, 200);
@@ -206,6 +216,107 @@ describe('tempo real', () => {
 
     wa.ws.close();
     wc.ws.close();
+  });
+});
+
+describe('rádio da sala', () => {
+  const track = (n: number, durationMs = 180_000) => ({
+    uri: `spotify:track:${String(n).padStart(22, 'A')}`,
+    name: `Faixa ${n}`,
+    artists: 'Banda',
+    album: 'Disco',
+    image: 'https://i.scdn.co/image/abc123',
+    durationMs,
+  });
+
+  test('fila, controles, repetir e permissão só para quem está na sala', async () => {
+    const a = (await call('POST', '/auth/register', { username: 'dj.ana', password: 'senha-da-dj-1' })).json;
+    const b = (await call('POST', '/auth/register', { username: 'dj.bia', password: 'senha-da-dj-2' })).json;
+    const server = (await call('POST', '/servers', { name: 'Som' }, a.token)).json;
+    const invite = (await call('POST', `/servers/${server.id}/invites`, {}, a.token)).json;
+    await call('POST', `/invites/${invite.code}/join`, {}, b.token);
+    const voice = server.channels.find((x: any) => x.type === 'voice');
+
+    const wa = connect(a.token);
+    const wb = connect(b.token);
+    const ready = await wa.wait('ready');
+    await wb.wait('ready');
+    assert.deepEqual(ready.music, []);
+    assert.ok(Math.abs(ready.now - Date.now()) < 5000);
+
+    // Fora da sala: recusado.
+    wb.send({ op: 'music.add', channelId: voice.id, track: track(1) });
+    assert.match((await wb.wait('error')).message, /sala de voz/);
+
+    wa.send({ op: 'voice.join', channelId: voice.id });
+    await wa.wait('voice.state', (e) => e.state.userId === a.user.id);
+
+    // Faixa com formato errado: recusada.
+    wa.send({ op: 'music.add', channelId: voice.id, track: { ...track(1), uri: 'spotify:track:curta' } });
+    assert.match((await wa.wait('error')).message, /Spotify/);
+
+    // A primeira faixa começa na hora; a segunda entra na fila.
+    wa.send({ op: 'music.add', channelId: voice.id, track: track(1) });
+    const first = await wb.wait('music.state', (e) => e.state.queue.length === 1);
+    assert.equal(first.state.index, 0);
+    assert.equal(first.state.playing, true);
+    assert.equal(first.by, a.user.id);
+    wa.send({ op: 'music.add', channelId: voice.id, track: track(2) });
+    wa.send({ op: 'music.add', channelId: voice.id, track: track(3), next: true });
+    const three = await wb.wait('music.state', (e) => e.state.queue.length === 3);
+    assert.deepEqual(three.state.queue.map((q) => q.name), ['Faixa 1', 'Faixa 3', 'Faixa 2'], '"tocar a seguir" entra logo depois da atual');
+
+    wa.send({ op: 'music.control', channelId: voice.id, action: 'pause' });
+    const paused = await wb.wait('music.state', (e) => !e.state.playing);
+    assert.ok(paused.state.positionMs >= 0);
+    wa.send({ op: 'music.control', channelId: voice.id, action: 'next' });
+    const next = await wb.wait('music.state', (e) => e.state.index === 1);
+    assert.equal(next.state.playing, true, 'pular volta a tocar');
+
+    // Tirar a que está tocando passa para a seguinte.
+    wa.send({ op: 'music.control', channelId: voice.id, action: 'remove', qid: next.state.queue[1].qid });
+    const removed = await wb.wait('music.state', (e) => e.did === 'remove');
+    assert.equal(removed.state.queue.length, 2);
+    assert.equal(removed.state.queue[removed.state.index].name, 'Faixa 2');
+
+    // Fim da fila sem repetir: para. Com "repetir tudo": volta ao começo.
+    wa.send({ op: 'music.control', channelId: voice.id, action: 'repeat', repeat: 'all' });
+    await wb.wait('music.state', (e) => e.state.repeat === 'all');
+    wa.send({ op: 'music.control', channelId: voice.id, action: 'next' });
+    const wrapped = await wb.wait('music.state', (e) => e.did === 'next' && e.state.index === 0);
+    assert.equal(wrapped.state.playing, true);
+
+    // Último a sair da sala: a rádio some para todo mundo.
+    wa.send({ op: 'voice.leave' });
+    const cleared = await wb.wait('music.clear');
+    assert.equal(cleared.channelId, voice.id);
+
+    wa.ws.close();
+    wb.ws.close();
+  });
+
+  test('avança sozinho quando a faixa acaba', async () => {
+    const a = (await call('POST', '/auth/register', { username: 'dj.caio', password: 'senha-do-dj-3' })).json;
+    const server = (await call('POST', '/servers', { name: 'Som 2' }, a.token)).json;
+    const voice = server.channels.find((x: any) => x.type === 'voice');
+    const wa = connect(a.token);
+    await wa.wait('ready');
+    wa.send({ op: 'voice.join', channelId: voice.id });
+    await wa.wait('voice.state');
+    wa.send({ op: 'music.add', channelId: voice.id, track: track(7, 1000) });
+    wa.send({ op: 'music.add', channelId: voice.id, track: track(8, 1000) });
+    const auto = await wa.wait('music.state', (e) => e.did === 'auto');
+    assert.equal(auto.state.index, 1);
+
+    // A mesma conta entrando por outro PC "herda" a sala: a rádio não pode sumir.
+    const wa2 = connect(a.token);
+    await wa2.wait('ready');
+    wa2.send({ op: 'voice.join', channelId: voice.id });
+    await wa.wait('voice.kicked');
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(wa.events.some((e) => e.t === 'music.clear'), false, 'trocar de PC não apaga a rádio');
+    wa.ws.close();
+    wa2.ws.close();
   });
 });
 

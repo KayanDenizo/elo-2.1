@@ -1,8 +1,12 @@
 import {
   Bell,
   Broadcast,
+  Camera,
+  Eye,
+  EyeSlash,
   Keyboard,
   Microphone,
+  MusicNotes,
   PaintBrush,
   PlugsConnected,
   SignOut,
@@ -10,16 +14,23 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
-import { LIMITS } from '../../../shared/protocol.ts';
+import { useShallow } from 'zustand/react/shallow';
+import { LIMITS, type Me } from '../../../shared/protocol.ts';
 import { changePassword, signOut, updateMe } from '../../lib/actions.ts';
+import { fmtDate } from '../../lib/format.ts';
 import { useCapabilities, useDevices } from '../../lib/hooks.ts';
 import { imageToAvatar, pickImage } from '../../lib/image.ts';
+import { usePresence } from '../../lib/motion.ts';
 import { QUALITY, useSettings, type StreamQuality } from '../../lib/settings.ts';
 import { play } from '../../lib/sounds.ts';
 import { setState, toast, useStore, type SettingsSection } from '../../lib/store.ts';
 import { meter, unmeter } from '../../lib/voice/levels.ts';
 import { useVoice } from '../../lib/voice/engine.ts';
+import { connectSpotify, disconnectSpotify, useSpotify } from '../../lib/spotify.ts';
+import { checkForUpdate, downloadUpdate, installUpdate, useUpdate } from '../../lib/updates.ts';
+import { renderMarkdown } from '../chat/markdown.tsx';
 import { Swatches } from '../modals/Modals.tsx';
+import { ProfileCard, ProfileSection } from '../profile/ProfileCard.tsx';
 import { Avatar, Button, Field, Kbd, Segmented, Slider, Switch, VuMeter } from '../ui/index.tsx';
 import { AUDIO_OPTIONS, EchoDiagram } from '../voice/GoLiveModal.tsx';
 
@@ -30,29 +41,43 @@ const SECTIONS: { id: SettingsSection; label: string; icon: React.ReactNode; gro
   { id: 'notifications', label: 'Notificações', icon: <Bell size={18} weight="bold" />, group: 'App' },
   { id: 'appearance', label: 'Aparência', icon: <PaintBrush size={18} weight="bold" />, group: 'App' },
   { id: 'keys', label: 'Atalhos', icon: <Keyboard size={18} weight="bold" />, group: 'App' },
-  { id: 'connection', label: 'Conexão', icon: <PlugsConnected size={18} weight="bold" />, group: 'App' },
+  { id: 'connection', label: 'Conexões e versão', icon: <PlugsConnected size={18} weight="bold" />, group: 'App' },
 ];
 
+/**
+ * Página com alterações não salvas pode segurar a saída: devolve true para
+ * bloquear (e ela mesma avisa a pessoa, balançando a barra de salvar).
+ */
+let leaveGuard: (() => boolean) | null = null;
+const tryLeave = (then: () => void) => {
+  if (leaveGuard?.()) return;
+  then();
+};
+
 export function SettingsScreen() {
-  const section = useStore((s) => s.settingsOpen);
+  const open = useStore((s) => s.settingsOpen);
+  const { item: section, leaving } = usePresence(open);
   useEffect(() => {
-    if (!section) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !useStore.getState().modal && setState({ settingsOpen: null });
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !useStore.getState().modal && !useStore.getState().menu) tryLeave(() => setState({ settingsOpen: null }));
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [section]);
+  }, [open]);
   if (!section) return null;
-  const close = () => setState({ settingsOpen: null });
+  const close = () => tryLeave(() => setState({ settingsOpen: null }));
+  const go = (id: SettingsSection) => id !== section && tryLeave(() => setState({ settingsOpen: id }));
 
   return (
-    <div className="settings" role="dialog" aria-modal="true" aria-label="Configurações">
+    <div className={`settings${leaving ? ' is-leaving' : ''}`} role="dialog" aria-modal="true" aria-label="Configurações">
       <nav className="settings-nav">
         <div className="settings-nav-inner">
           {['Você', 'App'].map((group) => (
             <div key={group} className="settings-group">
               <p className="label">{group}</p>
               {SECTIONS.filter((s) => s.group === group).map((s) => (
-                <button key={s.id} className={`settings-link${section === s.id ? ' is-active' : ''}`} onClick={() => setState({ settingsOpen: s.id })}>
+                <button key={s.id} className={`settings-link${section === s.id ? ' is-active' : ''}`} onClick={() => go(s.id)}>
                   {s.icon}
                   {s.label}
                 </button>
@@ -60,12 +85,14 @@ export function SettingsScreen() {
             </div>
           ))}
           <div className="settings-group">
-            <button className="settings-link is-danger" onClick={() => signOut()}>
+            <button className="settings-link is-danger" onClick={() => tryLeave(() => signOut())}>
               <SignOut size={18} weight="bold" />
               Sair da conta
             </button>
           </div>
-          <p className="settings-version mono">elo 3.0 · {window.eloDesktop ? 'desktop' : 'web'}</p>
+          <p className="settings-version mono">
+            sintonia {__APP_VERSION__} · {window.eloDesktop ? 'desktop' : 'web'}
+          </p>
         </div>
       </nav>
       <div className="settings-content">
@@ -110,77 +137,296 @@ function Block({ title, children, aside }: { title: string; children: React.Reac
 }
 
 // ------------------------------------------------------------ conta ------
+type ProfileDraft = Pick<Me, 'displayName' | 'bio' | 'statusText' | 'accent' | 'avatar'>;
+const draftOf = (me: Me): ProfileDraft => ({
+  displayName: me.displayName,
+  bio: me.bio,
+  statusText: me.statusText ?? '',
+  accent: me.accent,
+  avatar: me.avatar,
+});
+const DRAFT_KEYS = ['displayName', 'bio', 'statusText', 'accent', 'avatar'] as const;
+
 function AccountPage() {
   const me = useStore((s) => s.me)!;
-  const [displayName, setDisplayName] = useState(me.displayName);
-  const [bio, setBio] = useState(me.bio);
+  const status = useStore((s) => s.presence[s.me!.id] ?? 'online');
+  const [draft, setDraft] = useState<ProfileDraft>(() => draftOf(me));
   const [busy, setBusy] = useState(false);
-  const dirty = displayName !== me.displayName || bio !== me.bio;
+  const [error, setError] = useState<{ field?: string; message: string } | null>(null);
+  const [nudge, setNudge] = useState(0);
 
-  const save = async (patch: Parameters<typeof updateMe>[0]) => {
+  // Se o perfil mudar por fora (outra janela, outro PC), os campos que a pessoa
+  // não mexeu acompanham; o que ela está editando fica como está.
+  const prevMe = useRef(me);
+  useEffect(() => {
+    const before = draftOf(prevMe.current);
+    const now = draftOf(me);
+    prevMe.current = me;
+    setDraft((d) => {
+      const next = { ...d };
+      for (const k of DRAFT_KEYS) if (d[k] === before[k]) (next as any)[k] = now[k];
+      return next;
+    });
+  }, [me]);
+
+  const current = draftOf(me);
+  const changed = DRAFT_KEYS.filter((k) => draft[k] !== current[k]);
+  const dirty = changed.length > 0;
+  const valid = draft.displayName.trim().length > 0;
+  const edit = (patch: Partial<ProfileDraft>) => {
+    setError(null);
+    setDraft((d) => ({ ...d, ...patch }));
+  };
+
+  const save = async () => {
+    if (!dirty || !valid || busy) return;
     setBusy(true);
+    setError(null);
+    const patch: Partial<ProfileDraft> = {};
+    for (const k of changed) (patch as any)[k] = typeof draft[k] === 'string' && k !== 'avatar' ? (draft[k] as string).trim() : draft[k];
     try {
-      await updateMe(patch);
+      const updated = await updateMe(patch);
+      setDraft(draftOf(updated));
       toast('Perfil salvo.', 'ok');
     } catch (err: any) {
-      toast(err.message, 'error');
+      setError({ field: err.field, message: err.message });
     }
     setBusy(false);
   };
+  const discard = () => {
+    setDraft(current);
+    setError(null);
+  };
+
+  // Segura a saída das configurações com alteração pendente: balança a barra.
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  useEffect(() => {
+    leaveGuard = () => {
+      if (!dirtyRef.current) return false;
+      setNudge((n) => n + 1);
+      return true;
+    };
+    return () => {
+      leaveGuard = null;
+    };
+  }, []);
+
+  // Ctrl+S salva.
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        saveRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const changeAvatar = async () => {
     const file = await pickImage();
     if (!file) return;
     try {
-      await save({ avatar: await imageToAvatar(file) });
+      edit({ avatar: await imageToAvatar(file) });
     } catch (err: any) {
       toast(err.message, 'error');
     }
   };
 
+  const errFor = (field: string) => (error?.field === field ? error.message : null);
+
   return (
-    <Page title="Minha conta">
-      <div className="profile-card" style={{ '--accent': me.accent } as React.CSSProperties}>
-        <div className="profile-card-banner" />
-        <div className="profile-card-body">
-          <button className="profile-card-avatar" onClick={changeAvatar} aria-label="Trocar foto">
-            <Avatar user={me} size={84} ring="var(--ink-1)" />
-            <span>trocar</span>
-          </button>
-          <div className="grow">
-            <strong>{me.displayName}</strong>
-            <span className="mono">@{me.username}</span>
-          </div>
-          {me.avatar && (
-            <Button size="sm" variant="quiet" onClick={() => save({ avatar: null })}>
-              Remover foto
-            </Button>
-          )}
+    <Page title="Minha conta" lead="É assim que a galera te vê. A prévia ao lado muda enquanto você edita.">
+      <div className="account">
+        <div className="account-form">
+          <Block title="Perfil">
+            <div className="form-stack">
+              <div className="avatar-edit">
+                <Avatar user={{ ...me, ...draft }} size={56} ring="var(--ink-2)" />
+                <div className="avatar-edit-actions">
+                  <Button size="sm" variant="ghost" icon={<Camera size={15} weight="bold" />} onClick={changeAvatar}>
+                    {draft.avatar ? 'Trocar foto' : 'Escolher foto'}
+                  </Button>
+                  {draft.avatar && (
+                    <Button size="sm" variant="quiet" onClick={() => edit({ avatar: null })}>
+                      Remover
+                    </Button>
+                  )}
+                  <p className="field-hint">PNG, JPG, WEBP ou GIF. A gente corta quadrado, no centro.</p>
+                </div>
+              </div>
+
+              <Field label="Nome de exibição" htmlFor="me-name" error={errFor('displayName')}>
+                <CountedInput
+                  id="me-name"
+                  value={draft.displayName}
+                  max={LIMITS.displayNameMax}
+                  onChange={(displayName) => edit({ displayName })}
+                />
+              </Field>
+
+              <Field
+                label="Recado"
+                htmlFor="me-status"
+                error={errFor('statusText')}
+                hint="Aparece embaixo do seu nome na lista de membros e no seu perfil."
+              >
+                <CountedInput
+                  id="me-status"
+                  value={draft.statusText}
+                  max={LIMITS.statusTextMax}
+                  placeholder="Jogando CS, estudando, volto às 22h…"
+                  onChange={(statusText) => edit({ statusText })}
+                  clearable
+                />
+              </Field>
+
+              <Field label="Sobre você" htmlFor="me-bio" error={errFor('bio')} hint={<>Aceita <code>**negrito**</code>, <code>*itálico*</code> e links.</>}>
+                <div className="counted">
+                  <textarea
+                    id="me-bio"
+                    className="textarea"
+                    value={draft.bio}
+                    maxLength={LIMITS.bioMax}
+                    rows={3}
+                    onChange={(e) => edit({ bio: e.target.value })}
+                    placeholder="Main suporte, nunca carrega ninguém."
+                  />
+                  <Counter value={draft.bio} max={LIMITS.bioMax} />
+                </div>
+              </Field>
+
+              <div className="field">
+                <span className="label field-label">Sua cor</span>
+                <Swatches value={draft.accent} onChange={(accent) => edit({ accent })} />
+                <p className="field-hint">Pinta seu nome no chat, o fundo do perfil e o seu balãozinho de fala.</p>
+              </div>
+            </div>
+          </Block>
+
+          <Block title="Conta">
+            <dl className="conn-list">
+              <div>
+                <dt className="label">usuário</dt>
+                <dd className="mono">@{me.username}</dd>
+              </div>
+              {me.createdAt ? (
+                <div>
+                  <dt className="label">no elo desde</dt>
+                  <dd>{fmtDate(me.createdAt)}</dd>
+                </div>
+              ) : null}
+            </dl>
+          </Block>
+
+          <PasswordBlock />
         </div>
+
+        <aside className="account-preview">
+          <p className="label">prévia</p>
+          <ProfileCard user={{ ...me, ...draft }} status={status} onAvatarClick={changeAvatar}>
+            {draft.bio.trim() && (
+              <ProfileSection label="sobre">
+                <div className="pcard-bio">{renderMarkdown(draft.bio, me.username)}</div>
+              </ProfileSection>
+            )}
+            {me.createdAt ? (
+              <ProfileSection label="no elo desde">
+                <p className="pcard-since">{fmtDate(me.createdAt)}</p>
+              </ProfileSection>
+            ) : null}
+          </ProfileCard>
+        </aside>
       </div>
 
-      <Block title="Perfil">
-        <div className="form-stack">
-          <Field label="Nome de exibição" htmlFor="me-name">
-            <input id="me-name" className="input" value={displayName} maxLength={LIMITS.displayNameMax} onChange={(e) => setDisplayName(e.target.value)} />
-          </Field>
-          <Field label="Sobre você" htmlFor="me-bio" hint={`${bio.length}/${LIMITS.bioMax}`}>
-            <textarea id="me-bio" className="textarea" value={bio} maxLength={LIMITS.bioMax} onChange={(e) => setBio(e.target.value)} placeholder="Main suporte, nunca carrega ninguém." />
-          </Field>
-          <div className="field">
-            <span className="label field-label">Cor do nome</span>
-            <Swatches value={me.accent} onChange={(accent) => save({ accent })} />
-          </div>
-          <div>
-            <Button variant="primary" disabled={!dirty || !displayName.trim()} loading={busy} onClick={() => save({ displayName: displayName.trim(), bio })}>
-              Salvar perfil
-            </Button>
-          </div>
-        </div>
-      </Block>
-
-      <PasswordBlock />
+      <SaveBar
+        show={dirty}
+        nudge={nudge}
+        busy={busy}
+        canSave={valid}
+        error={error && !error.field ? error.message : !valid ? 'O nome de exibição não pode ficar vazio.' : null}
+        onSave={save}
+        onDiscard={discard}
+      />
     </Page>
+  );
+}
+
+function Counter({ value, max }: { value: string; max: number }) {
+  const left = max - value.length;
+  return <span className={`counter mono${left <= 10 ? ' is-low' : ''}`}>{left}</span>;
+}
+
+function CountedInput({
+  id,
+  value,
+  max,
+  onChange,
+  placeholder,
+  clearable,
+}: {
+  id: string;
+  value: string;
+  max: number;
+  onChange: (v: string) => void;
+  placeholder?: string;
+  clearable?: boolean;
+}) {
+  return (
+    <div className="counted">
+      <input id={id} className="input" value={value} maxLength={max} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
+      {clearable && value ? (
+        <button type="button" className="counted-clear" onClick={() => onChange('')} aria-label="Limpar">
+          <X size={13} weight="bold" />
+        </button>
+      ) : (
+        <Counter value={value} max={max} />
+      )}
+    </div>
+  );
+}
+
+/** Barra que sobe quando há alteração não salva. Balança se a pessoa tenta sair. */
+function SaveBar({
+  show,
+  nudge,
+  busy,
+  canSave,
+  error,
+  onSave,
+  onDiscard,
+}: {
+  show: boolean;
+  nudge: number;
+  busy: boolean;
+  canSave: boolean;
+  error: string | null;
+  onSave: () => void;
+  onDiscard: () => void;
+}) {
+  const { item, leaving } = usePresence(show ? true : null);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!nudge || !ref.current) return;
+    const el = ref.current;
+    el.classList.remove('is-nudged');
+    void el.offsetWidth; // reinicia a animação
+    el.classList.add('is-nudged');
+  }, [nudge]);
+  if (!item) return null;
+  return (
+    <div ref={ref} className={`savebar${leaving ? ' is-leaving' : ''}`} role="region" aria-label="Alterações não salvas">
+      <span className="savebar-text">{error ?? 'Você tem alterações não salvas.'}</span>
+      <Button variant="quiet" size="sm" onClick={onDiscard} disabled={busy}>
+        Desfazer
+      </Button>
+      <Button variant="primary" size="sm" onClick={onSave} loading={busy} disabled={!canSave}>
+        Salvar
+      </Button>
+    </div>
   );
 }
 
@@ -188,6 +434,7 @@ function PasswordBlock() {
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState(false);
   const [error, setError] = useState<{ field?: string; message: string } | null>(null);
   const submit = async () => {
     setBusy(true);
@@ -202,19 +449,42 @@ function PasswordBlock() {
     }
     setBusy(false);
   };
+  const type = show ? 'text' : 'password';
   return (
-    <Block title="Senha">
-      <div className="form-row">
-        <Field label="Senha atual" htmlFor="pw-cur" error={error?.field === 'current' ? error.message : null}>
-          <input id="pw-cur" type="password" className="input" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" />
-        </Field>
-        <Field label="Nova senha" htmlFor="pw-new" error={error && error.field !== 'current' ? error.message : null} hint={`${LIMITS.passwordMin}+ caracteres`}>
-          <input id="pw-new" type="password" className="input" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" />
-        </Field>
-      </div>
-      <Button variant="ghost" onClick={submit} loading={busy} disabled={!current || next.length < LIMITS.passwordMin}>
-        Trocar senha
-      </Button>
+    <Block
+      title="Senha"
+      aside={
+        <button type="button" className="link-btn" onClick={() => setShow((v) => !v)}>
+          {show ? <EyeSlash size={14} weight="bold" /> : <Eye size={14} weight="bold" />} {show ? 'esconder' : 'mostrar'}
+        </button>
+      }
+    >
+      <form
+        className="form-stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (current && next.length >= LIMITS.passwordMin) submit();
+        }}
+      >
+        <div className="form-row">
+          <Field label="Senha atual" htmlFor="pw-cur" error={error?.field === 'current' ? error.message : null}>
+            <input id="pw-cur" type={type} className="input" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" />
+          </Field>
+          <Field
+            label="Nova senha"
+            htmlFor="pw-new"
+            error={error && error.field !== 'current' ? error.message : null}
+            hint={next && next.length < LIMITS.passwordMin ? `Faltam ${LIMITS.passwordMin - next.length} caracteres` : `${LIMITS.passwordMin}+ caracteres`}
+          >
+            <input id="pw-new" type={type} className="input" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" />
+          </Field>
+        </div>
+        <div>
+          <Button type="submit" variant="ghost" loading={busy} disabled={!current || next.length < LIMITS.passwordMin}>
+            Trocar senha
+          </Button>
+        </div>
+      </form>
     </Block>
   );
 }
@@ -274,7 +544,7 @@ function VoicePage() {
       <Block title="Sensibilidade">
         <Switch
           label="Ajustar sozinho"
-          description="O Elo mede o ruído do seu quarto e só abre o microfone quando você fala."
+          description="A Sintonia mede o ruído do seu quarto e só abre o microfone quando você fala."
           checked={s.autoSensitivity}
           onChange={(v) => s.set({ autoSensitivity: v })}
         />
@@ -394,7 +664,7 @@ function StreamPage() {
       title="Transmissão"
       lead={
         <>
-          Quando você transmite um jogo, o Elo manda o som dele numa trilha separada da sua voz. Escolha aqui o que entra
+          Quando você transmite um jogo, a Sintonia manda o som dele numa trilha separada da sua voz. Escolha aqui o que entra
           nessa trilha — é o padrão do botão <b>Transmitir</b>, e dá para trocar na hora de entrar ao vivo.
         </>
       }
@@ -403,8 +673,8 @@ function StreamPage() {
         <h3>Por que a voz voltava?</h3>
         <p>
           O jeito comum de capturar o som do PC grava <b>tudo</b> que sai no seu fone — inclusive seus amigos falando na
-          chamada. Aí a transmissão leva a voz deles de volta para eles, com atraso. O Elo usa a captura por aplicativo do
-          Windows: pega só o processo do jogo (ou tudo, menos o próprio Elo).
+          chamada. Aí a transmissão leva a voz deles de volta para eles, com atraso. A Sintonia usa a captura por aplicativo do
+          Windows: pega só o processo do jogo (ou tudo, menos a própria Sintonia).
         </p>
       </div>
 
@@ -486,7 +756,7 @@ function NotificationsPage() {
       <Block title="Fora do app">
         <Switch
           label="Notificação do sistema"
-          description="Quando o Elo está minimizado ou em segundo plano."
+          description="Quando a Sintonia está minimizada ou em segundo plano."
           checked={s.desktopNotifications}
           onChange={(v) => {
             s.set({ desktopNotifications: v });
@@ -522,7 +792,7 @@ function AppearancePage() {
       </Block>
       <Block title="Movimento">
         <Switch label="Reduzir movimento" description="Corta animações e transições." checked={s.reduceMotion} onChange={(v) => s.set({ reduceMotion: v })} />
-        <Switch label="Elos em 3D" description="A corrente animada da tela de entrada e do início. Desligar economiza GPU." checked={s.scene3d} onChange={(v) => s.set({ scene3d: v })} />
+        <Switch label="Cena 3D" description="A corrente animada da tela de entrada e do início. Desligar economiza GPU." checked={s.scene3d} onChange={(v) => s.set({ scene3d: v })} />
       </Block>
     </Page>
   );
@@ -539,7 +809,7 @@ function KeysPage() {
     ['Fechar janela ou modal', ['Esc']],
   ];
   return (
-    <Page title="Atalhos" lead="Funcionam com o Elo em foco.">
+    <Page title="Atalhos" lead="Funcionam com a Sintonia em foco.">
       <ul className="keys">
         {rows.map(([label, keys]) => (
           <li key={label}>
@@ -563,8 +833,8 @@ function ConnectionPage() {
   const ice = useStore((s) => s.ice);
   const hasTurn = ice.iceServers.some((s) => [s.urls].flat().some((u) => String(u).startsWith('turn')));
   return (
-    <Page title="Conexão">
-      <Block title="Servidor do Elo">
+    <Page title="Conexões e versão">
+      <Block title="Servidor da Sintonia">
         <dl className="conn-list">
           <div>
             <dt className="label">endereço</dt>
@@ -581,6 +851,113 @@ function ConnectionPage() {
         </dl>
         <p className="field-hint">Para trocar de servidor, saia da conta e use "trocar" na tela de entrada.</p>
       </Block>
+      <SpotifyBlock />
+      <UpdatesBlock />
     </Page>
+  );
+}
+
+function SpotifyBlock() {
+  const configured = useStore((s) => Boolean(s.spotifyClientId));
+  const { connected, profile, connecting } = useSpotify(
+    useShallow((s) => ({ connected: Boolean(s.tokens), profile: s.profile, connecting: s.connecting })),
+  );
+  const listen = useSettings((s) => s.spotifyListen);
+  const set = useSettings((s) => s.set);
+  return (
+    <Block
+      title="Spotify"
+      aside={<span className={`cap-chip${connected ? ' is-ok' : ''}`}>{connected ? 'conectado' : configured ? 'desconectado' : 'indisponível'}</span>}
+    >
+      {!configured ? (
+        <p className="field-hint">
+          Este servidor ainda não tem a rádio ligada. Quem cuida dele precisa definir <code>SPOTIFY_CLIENT_ID</code> (veja o <code>DEPLOY.md</code>).
+        </p>
+      ) : connected ? (
+        <>
+          <div className="spotify-row">
+            <span className="spotify-badge">
+              <MusicNotes size={18} weight="fill" />
+            </span>
+            <span className="grow">
+              <strong>{profile?.name ?? 'Conta do Spotify'}</strong>
+              <small>A rádio das salas toca no seu Spotify, sincronizada com a galera.</small>
+            </span>
+            <Button size="sm" variant="quiet" className="is-danger" onClick={disconnectSpotify}>
+              Desconectar
+            </Button>
+          </div>
+          <Switch
+            label="Ouvir junto ao entrar numa sala"
+            description="Quando a sala tiver música, a Sintonia manda o seu Spotify tocar a mesma faixa, no mesmo ponto. Precisa de Premium e do Spotify aberto em algum aparelho."
+            checked={listen}
+            onChange={(v) => set({ spotifyListen: v })}
+          />
+        </>
+      ) : (
+        <div className="spotify-row">
+          <span className="spotify-badge is-off">
+            <MusicNotes size={18} weight="fill" />
+          </span>
+          <span className="grow">
+            <strong>Rádio da sala</strong>
+            <small>Conecte para buscar músicas, montar a fila e ouvir junto na call.</small>
+          </span>
+          {window.eloDesktop ? (
+            <Button size="sm" variant="primary" loading={connecting} onClick={connectSpotify}>
+              Conectar
+            </Button>
+          ) : (
+            <small className="field-hint">só no app desktop</small>
+          )}
+        </div>
+      )}
+    </Block>
+  );
+}
+
+function UpdatesBlock() {
+  const { status, current, latest, percent, error } = useUpdate(
+    useShallow((s) => ({ status: s.status, current: s.current, latest: s.latest, percent: s.percent, error: s.error })),
+  );
+  const text =
+    status === 'unsupported'
+      ? window.eloDesktop
+        ? 'Atualização automática só funciona no app instalado (no Windows).'
+        : 'A versão web se atualiza sozinha quando o servidor atualiza.'
+      : status === 'checking'
+        ? 'Procurando…'
+        : status === 'available'
+          ? `A versão ${latest} está disponível.`
+          : status === 'downloading'
+            ? `Baixando a versão ${latest}… ${percent}%`
+            : status === 'ready'
+              ? `A versão ${latest} está pronta. Reinicie para instalar.`
+              : status === 'latest'
+                ? 'Você está na versão mais nova.'
+                : status === 'error'
+                  ? error
+                  : 'A Sintonia procura versões novas no servidor sozinha.';
+  return (
+    <Block title="Atualizações" aside={<span className="cap-chip mono">v{current}</span>}>
+      <p className="field-hint">{text}</p>
+      {status !== 'unsupported' && (
+        <div className="row-gap">
+          {status === 'available' ? (
+            <Button variant="primary" onClick={downloadUpdate}>
+              Baixar e instalar
+            </Button>
+          ) : status === 'ready' ? (
+            <Button variant="primary" onClick={installUpdate}>
+              Reiniciar e atualizar
+            </Button>
+          ) : (
+            <Button variant="ghost" loading={status === 'checking' || status === 'downloading'} onClick={() => checkForUpdate(true)}>
+              Procurar atualização
+            </Button>
+          )}
+        </div>
+      )}
+    </Block>
   );
 }

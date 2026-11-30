@@ -1,0 +1,5 @@
+# HTTPS automático para a Sintonia. O WebSocket (/ws) passa direto pelo proxy.
+{$ELO_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy elo:3000
+}

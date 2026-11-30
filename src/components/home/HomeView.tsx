@@ -25,7 +25,7 @@ export function HomeView() {
             : 'Escolha um servidor, ou veja quem está em voz agora na coluna ao lado.'}
         </p>
         <div className="home-actions">
-          <TiltCard onClick={() => openModal({ kind: 'create-server' })} accent="var(--amber)">
+          <TiltCard i={0} onClick={() => openModal({ kind: 'create-server' })} accent="var(--amber)">
             <Plus size={22} weight="bold" />
             <span>
               <strong>Criar servidor</strong>
@@ -33,7 +33,7 @@ export function HomeView() {
             </span>
             <ArrowRight size={18} weight="bold" className="tilt-arrow" />
           </TiltCard>
-          <TiltCard onClick={() => openModal({ kind: 'join-server' })} accent="var(--phosphor)">
+          <TiltCard i={1} onClick={() => openModal({ kind: 'join-server' })} accent="var(--phosphor)">
             <SignIn size={22} weight="bold" />
             <span>
               <strong>Entrar com convite</strong>
@@ -48,8 +48,8 @@ export function HomeView() {
         <section className="home-servers">
           <h2 className="label">seus servidores</h2>
           <div className="server-cards">
-            {order.map((id) => (
-              <ServerCard key={id} id={id} />
+            {order.map((id, i) => (
+              <ServerCard key={id} id={id} i={i + 2} />
             ))}
           </div>
         </section>
@@ -58,7 +58,7 @@ export function HomeView() {
   );
 }
 
-function TiltCard({ children, onClick, accent }: { children: React.ReactNode; onClick: () => void; accent: string }) {
+function TiltCard({ children, onClick, accent, i }: { children: React.ReactNode; onClick: () => void; accent: string; i: number }) {
   const tilt = useTilt<HTMLButtonElement>(8);
   return (
     <button
@@ -66,7 +66,7 @@ function TiltCard({ children, onClick, accent }: { children: React.ReactNode; on
       onPointerMove={tilt.onPointerMove}
       onPointerLeave={tilt.onPointerLeave}
       className="tilt-card"
-      style={{ '--card-accent': accent } as React.CSSProperties}
+      style={{ '--card-accent': accent, '--i': i } as React.CSSProperties}
       onClick={onClick}
     >
       {children}
@@ -74,7 +74,7 @@ function TiltCard({ children, onClick, accent }: { children: React.ReactNode; on
   );
 }
 
-function ServerCard({ id }: { id: ID }) {
+function ServerCard({ id, i }: { id: ID; i: number }) {
   const server = useStore((s) => s.servers[id]);
   // Seletores separados: um objeto com array dentro seria "novo" a cada leitura
   // e o React entraria em loop de renderização.
@@ -90,7 +90,7 @@ function ServerCard({ id }: { id: ID }) {
       onPointerMove={tilt.onPointerMove}
       onPointerLeave={tilt.onPointerLeave}
       className="server-card"
-      style={{ '--card-accent': server.accent } as React.CSSProperties}
+      style={{ '--card-accent': server.accent, '--i': Math.min(i, 12) } as React.CSSProperties}
       onClick={() => openServer(id)}
     >
       <ServerIcon server={server} size={52} />

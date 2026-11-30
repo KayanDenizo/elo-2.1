@@ -17,10 +17,25 @@ import { config } from './config.ts';
 import { Store } from './db.ts';
 import { Hub } from './hub.ts';
 
-export function createEloServer(store = new Store(config.dataDir)) {
-  const hub = new Hub(store);
+export function createEloServer(store = new Store(config.dataDir), opts: { watchUpdates?: boolean } = {}) {
+  const hub = new Hub(store, opts);
   const app = new Hono();
   app.route('/api', createApi(store, hub));
+
+  // Versões do app (electron-updater). O latest.yml nunca vai para cache:
+  // é ele que diz "tem versão nova".
+  app.use('/updates/*', async (c, next) => {
+    await next();
+    if (c.req.path.endsWith('.yml')) {
+      c.header('cache-control', 'no-store');
+      c.header('content-type', 'text/yaml; charset=utf-8');
+    }
+  });
+  app.use(
+    '/updates/*',
+    serveStatic({ root: config.updatesDir, rewriteRequestPath: (p) => p.replace(/^\/updates/, '') }),
+  );
+  app.get('/updates/*', (c) => c.text('Nenhuma versão publicada aqui.', 404));
 
   const hasWeb = existsSync(join(config.webDir, 'index.html'));
   if (hasWeb) {
@@ -28,7 +43,7 @@ export function createEloServer(store = new Store(config.dataDir)) {
     app.get('*', serveStatic({ root: config.webDir, path: 'index.html' }));
   } else {
     app.get('/', (c) =>
-      c.text('Servidor do Elo rodando. A versão web não foi buildada (npm run build:web) — use o app desktop.'),
+      c.text('Servidor da Sintonia rodando. A versão web não foi buildada (npm run build:web) — use o app desktop.'),
     );
   }
 

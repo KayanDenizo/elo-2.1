@@ -1,136 +1,70 @@
-# Elo
+# Sintonia
 
-Chamada de vídeo em malha para até **três pessoas**, com câmera, microfone,
-compartilhamento de tela (com áudio do sistema) e chat de texto. O vídeo e o
-áudio vão direto de uma máquina para a outra (P2P via WebRTC) — nenhum
-servidor nosso fica no meio da chamada.
+Servidores, canais de texto e voz, transmissão de jogo **sem eco** e uma
+rádio do Spotify para ouvir junto na call. É um app desktop (Electron) com
+servidor próprio.
 
----
+- **Servidores e canais** de texto e voz, convite por código de 8 letras,
+  donos e admins.
+- **Chat** com envio instantâneo, edição, menções, markdown, "digitando…",
+  marcador de mensagens novas e notificações.
+- **Voz e vídeo** ponto a ponto (malha WebRTC, até 8 pessoas por sala), com
+  câmera e medidor de nível. Quem está falando ganha um **balãozinho de fala**
+  na própria cor, com barrinhas que seguem o volume da voz.
+- **Transmissão de tela até 1080p60**. O som da transmissão é **só o do
+  jogo**: um helper nativo captura o áudio por processo (API do Windows), então
+  a voz dos amigos não volta para eles.
+- **Rádio da sala**: fila compartilhada do Spotify, com tocar a seguir,
+  repetir e pular. Cada pessoa ouve no próprio Spotify, sincronizado com a sala.
+- **Perfil** com foto, cor, recado e bio. O editor mostra uma prévia ao vivo.
+- **Atualização automática**: você publica a versão nova no servidor e o app
+  dos seus amigos oferece "Atualizar", baixa e reinicia sozinho.
 
-## Testar em 30 segundos (sem instalar nada)
+## Como é por dentro
 
-Abra o `index.html` em até três computadores — no Chrome ou no Edge.
-
-Se a câmera não abrir ao clicar direto no arquivo, sirva por `localhost`
-(que o navegador trata como contexto seguro):
-
-```bash
-cd elo
-python -m http.server 8000
-# abra http://localhost:8000
+```
+ app (Electron + React)  ──HTTP──▶  servidor da Sintonia (Node + Hono + SQLite)
+        │      ▲                         │
+        │      └────── WebSocket ────────┘  presença, mensagens ao vivo,
+        │                                   sinalização WebRTC, rádio
+        └──── WebRTC (P2P) ────▶ outros apps   voz, câmera, tela
 ```
 
-**Como entrar:**
-
-1. Quem cria a chamada clica em **"Criar uma sala"** e recebe um código de
-   6 letras (tipo `PLR8K2`).
-2. Manda esse código para as outras duas pessoas por qualquer canal
-   (WhatsApp, SMS, voz).
-3. Cada uma delas clica em **"Entrar com um código"**, digita o código e
-   pronto — a chamada abre sozinha nos três lados.
-
-Não tem código gigante para copiar e colar. Por trás dos panos, os três só
-precisam se *encontrar* — isso usa o broker público e gratuito do
-[PeerJS](https://peerjs.com) só para essa apresentação inicial; o vídeo, o
-áudio e o chat continuam 100% ponto a ponto depois disso. Se dois convidados
-digitarem o código ao mesmo tempo, cada um cai numa vaga diferente
-automaticamente — sem briga de sala.
-
----
-
-## Instalar de verdade (gerar o `.exe`)
-
-Isso é o que transforma a pasta num app instalável que seu amigo abre pelo
-menu Iniciar.
-
-```bash
-cd elo
-npm install
-npm start          # roda em modo desenvolvimento
-npm run dist:win   # gera o instalador em dist/
-```
-
-O instalador sai em `dist/Elo Setup 2.2.0.exe`. Só mandar esse arquivo para ele.
-
-- macOS: `npm run dist:mac` → `.dmg`
-- Linux: `npm run dist:linux` → `.AppImage`
-
-Um detalhe honesto: o instalador não vai ser assinado digitalmente. O Windows
-vai mostrar "Editor desconhecido" e seu amigo precisa clicar em
-*Mais informações → Executar assim mesmo*. Certificado de code signing custa
-dinheiro (uns US$ 100–400/ano) e só vale a pena se você for distribuir de verdade.
-
----
-
-## Limitações reais (leia antes de prometer pro seu amigo)
-
-**1. Sem TURN, a conexão falha em muitas redes.** O STUN só descobre seu IP
-público. Em CGNAT de operadora, rede de faculdade ou NAT simétrica não existe
-caminho direto entre as duas máquinas, e a chamada morre em "negociando".
-A solução é um servidor **TURN**, que retransmite o vídeo.
-
-Como configurar (grátis, 20 GB por mês):
-
-1. Crie conta em [dashboard.metered.ca/signup](https://dashboard.metered.ca/signup)
-2. Dê um nome ao app e escolha o plano **Free**
-3. Clique em **Generate Credential**
-4. Abra o `index.html`, ache o bloco `const TURN` logo no começo do `<script>`
-   e cole usuário e senha:
-
-```js
-const TURN = {
-  host:     'standard.relay.metered.ca',
-  username: 'seu_usuario_aqui',
-  password: 'sua_senha_aqui'
-};
-```
-
-Os dois lados precisam da versão com as credenciais. Depois de conectar, o canto
-superior direito mostra se foi **conexão direta** ou **via relay (TURN)** — bom
-para saber se você está gastando a cota.
-
-Alternativa sem depender de terceiro: subir um
-[coturn](https://github.com/coturn/coturn) numa VPS.
-
-**2. O código da sala passa por um servidor de terceiro (PeerJS).** É o broker
-público gratuito `0.peerjs.com`, usado só para os três participantes se
-encontrarem — ele nunca vê vídeo, áudio ou chat, só os três IDs
-`elo-<código>-A/B/C`. Para não depender dele (ou se ele estiver fora do ar),
-dá para subir seu próprio [PeerServer](https://github.com/peers/peerjs-server)
-de graça no Render/Fly.io e apontar `host`/`port`/`key` no `new Peer(...)`
-dentro do `index.html`.
-
-**3. Até três pessoas.** A malha P2P (cada um manda vídeo para os outros dois)
-não escala além disso: uma quarta pessoa dobraria de novo o tráfego de saída
-de todo mundo. Para 4+ pessoas ao mesmo tempo entra uma SFU
-(mediasoup, LiveKit, Janus) — arquitetura bem diferente.
-
-**4. Ainda não tem criptografia de aplicação.** O WebRTC já criptografa a mídia
-em trânsito por padrão (DTLS-SRTP), então ninguém no caminho vê o vídeo. Mas
-quem descobrir o código da sala entra como se fosse a terceira pessoa — mande
-o código por um canal em que você confia, e não em público.
-
----
-
-## Onde mexer
-
-| Arquivo | O que faz |
+| Pasta | O que tem |
 |---|---|
-| `index.html` | O app inteiro: interface, CSS e toda a lógica WebRTC/PeerJS |
-| `main.js` | Casca Electron: janela, permissão de mídia, seletor de tela/janela |
-| `preload.js` | Ponte segura entre a página e o Electron (só o seletor de tela passa por aqui) |
-| `vendor/peerjs.min.js` | Cliente do PeerJS, baixado do npm e incluído localmente |
-| `package.json` | Scripts e configuração do instalador |
+| `src/` | Interface em React 19 + Zustand. `lib/voice/engine.ts` é o motor WebRTC ("perfect negotiation"). |
+| `server/` | API REST (Hono + Zod), hub WebSocket, rádio, SQLite via `node:sqlite` (sem dependência nativa). |
+| `shared/protocol.ts` | O contrato entre app e servidor: tipos e limites, importados pelos dois lados. |
+| `electron/` | Processo principal: protocolo `elo://`, seletor de tela, captura de áudio por app, atualizador, login do Spotify. |
+| `native/` | Helper em C# que captura o áudio de **um** processo (`AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK`). |
 
-Os pontos-chave no `index.html` estão numerados em comentários (1. mídia local,
-2. mixer de áudio tela+mic, 3. sala/PeerJS, 4. grade de vídeo, 5. controles,
-6. chat, 7. seletor de tela, 8. lobby, 9. utilitários).
+O projeto se chamava **Elo**, e por dentro o código ainda usa esse prefixo:
+o protocolo `elo://`, as chaves `elo:` e `window.eloDesktop`. O nome mudou
+porque já existe o app de chat elo.now e a bandeira de cartão Elo.
 
----
+Algumas decisões:
 
-## Por que isso vale como projeto de portfólio
+- **Sem servidor de mídia.** A voz vai direto entre os PCs. O servidor só
+  apresenta as pessoas e repassa a sinalização para quem está **no mesmo
+  canal**.
+- **Senhas com scrypt** e tokens de sessão opacos (o banco guarda só o
+  SHA-256). Há rate limit no login, no cadastro e nas mensagens, e o tempo de
+  resposta é constante para usuário inexistente.
+- **A rádio não retransmite áudio.** O servidor é o "relógio" da fila: diz o
+  que toca e desde quando. Cada app manda o Spotify da própria pessoa tocar o
+  mesmo trecho, dentro das regras do Spotify (reprodução pessoal).
+- **A atualização só aceita HTTPS** e confere o SHA-512 do instalador.
 
-Chamada de vídeo é um dos poucos temas em que dá para demonstrar de uma vez:
-negociação de SDP, ICE/NAT traversal, manipulação de `MediaStreamTrack`,
-`replaceTrack` sem renegociar, `RTCDataChannel` e empacotamento desktop.
-É bem mais convincente numa entrevista do que mais um CRUD.
+## Rodar
+
+Precisa do Node 22.18 ou mais novo (ele roda `.ts` direto).
+
+```bash
+npm install
+npm run dev        # servidor :3000 + Vite :5173 + Electron
+npm test           # testes de ponta a ponta do servidor
+npm run typecheck
+```
+
+Para pôr no ar, ligar o Spotify e publicar atualizações, veja o
+**[DEPLOY.md](DEPLOY.md)**.
