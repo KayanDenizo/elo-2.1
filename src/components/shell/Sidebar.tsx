@@ -20,7 +20,7 @@ import {
   VideoCamera,
   X,
 } from '@phosphor-icons/react';
-import { useRef, useState } from 'react';
+import { useRef, useState, type CSSProperties } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { LIMITS, type Channel, type ID, type PresenceStatus, type VoiceState } from '../../../shared/protocol.ts';
 import { updateMe } from '../../lib/actions.ts';
@@ -31,6 +31,7 @@ import { useSettings } from '../../lib/settings.ts';
 import { setPresence } from '../../lib/socket.ts';
 import {
   channelsOf,
+  get,
   isUnread,
   openChannel,
   openMenu,
@@ -41,6 +42,7 @@ import {
   voiceIn,
 } from '../../lib/store.ts';
 import { useVoice, voice } from '../../lib/voice/engine.ts';
+import { Portal } from '../fx/Portal.tsx';
 import { Avatar, IconButton, ServerIcon, useDismiss } from '../ui/index.tsx';
 import { Equalizer } from '../voice/RadioPanel.tsx';
 
@@ -184,8 +186,13 @@ export function VoiceUserRow({ state: v }: { state: VoiceState }) {
   const isMe = v.sessionId === mySession;
   const connected = useVoice((s) => Boolean(s.remote[v.sessionId]) || isMe);
   const speaking = useSpeaking(connected ? (isMe ? 'self' : `voice:${v.sessionId}`) : null);
+  // Acabou de entrar (não é quem já estava lá quando a lista abriu): chega por um portal.
+  const [arriving] = useState(() => {
+    const s = get();
+    return Date.now() + s.clockOffset - v.joinedAt < 2500;
+  });
   return (
-    <li>
+    <li className={arriving ? 'is-arriving' : undefined} style={{ '--portal-c': user?.portalColor } as CSSProperties}>
       <button
         className="voice-user"
         onClick={() => openModal({ kind: 'profile', userId: v.userId })}
@@ -194,7 +201,10 @@ export function VoiceUserRow({ state: v }: { state: VoiceState }) {
           openMenu({ x: e.clientX, y: e.clientY, kind: 'user', id: v.userId, serverId: v.serverId });
         }}
       >
-        <Avatar user={user} size={22} speaking={speaking && !v.muted} levelKey={connected ? (isMe ? 'self' : `voice:${v.sessionId}`) : null} />
+        <span className="voice-user-avatar">
+          {arriving && <Portal size={34} mini className="arrive-portal" />}
+          <Avatar user={user} size={22} speaking={speaking && !v.muted} levelKey={connected ? (isMe ? 'self' : `voice:${v.sessionId}`) : null} />
+        </span>
         <span className={`voice-user-name${speaking && !v.muted ? ' is-speaking' : ''}`}>{user?.displayName}</span>
         <span className="voice-user-flags">
           {v.streaming && <span className="live-tag">ao vivo</span>}

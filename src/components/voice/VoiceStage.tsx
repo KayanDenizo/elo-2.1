@@ -112,12 +112,13 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
 
 /** Entrou na sala agora: um portal abre e a galera "sai" dele. Voltar para a tela da sala não repete. */
 function JoinPortal({ channelId }: { channelId: ID }) {
+  const color = useStore((s) => s.me?.portalColor);
   const [fresh] = useState(() => {
     const s = getStore();
     const me = s.sessionId ? s.voice[s.sessionId] : null;
     return !me || me.channelId !== channelId || Date.now() + s.clockOffset - me.joinedAt < 4000;
   });
-  return fresh ? <PortalFlash /> : null;
+  return fresh ? <PortalFlash color={color} /> : null;
 }
 
 function Radio({ channelId }: { channelId: ID }) {
@@ -189,7 +190,7 @@ function ParticipantTile({ state: v, isMe }: { state: VoiceState; isMe: boolean 
   return (
     <div
       className={`tile${speaking ? ' is-speaking' : ''}${connecting ? ' is-connecting' : ''}`}
-      style={{ '--accent': user?.accent } as CSSProperties}
+      style={{ '--accent': user?.accent, '--portal-c': user?.portalColor } as CSSProperties}
       onContextMenu={(e) => {
         e.preventDefault();
         if (!isMe) openMenu({ x: e.clientX, y: e.clientY, kind: 'user', id: v.userId, serverId: v.serverId });

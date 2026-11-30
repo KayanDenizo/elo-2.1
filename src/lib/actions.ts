@@ -57,7 +57,7 @@ export async function signOut(callServer = true) {
   signOutLocal();
 }
 
-export async function updateMe(patch: Partial<Pick<Me, 'displayName' | 'accent' | 'avatar' | 'bio' | 'statusText'>>) {
+export async function updateMe(patch: Partial<Pick<Me, 'displayName' | 'accent' | 'avatar' | 'bio' | 'statusText' | 'portalColor'>>) {
   const me = await api<Me>('PATCH', '/me', patch);
   setState((s) => ({ me, users: { ...s.users, [me.id]: { ...s.users[me.id], ...me } } }));
   return me;

@@ -483,15 +483,28 @@ function ServerSettings({ onClose, serverId, initialTab }: { onClose: () => void
   );
 }
 
-export function Swatches({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+export function Swatches({
+  value,
+  onChange,
+  colors = ACCENTS,
+  label = 'Cor',
+  names,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  colors?: readonly string[];
+  label?: string;
+  names?: Record<string, string>;
+}) {
   return (
-    <div className="swatches" role="radiogroup" aria-label="Cor">
-      {ACCENTS.map((c) => (
+    <div className="swatches" role="radiogroup" aria-label={label}>
+      {colors.map((c) => (
         <button
           key={c}
           role="radio"
           aria-checked={value === c}
-          aria-label={c}
+          aria-label={names?.[c] ?? c}
+          title={names?.[c]}
           className={`swatch${value === c ? ' is-on' : ''}`}
           style={{ '--c': c } as React.CSSProperties}
           onClick={() => onChange(c)}

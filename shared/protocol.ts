@@ -36,6 +36,22 @@ export const ACCENTS = [
   '#C9B68C', // areia
 ] as const;
 
+/**
+ * Cores do portal de cada pessoa — é dele que ela "sai" quando entra numa
+ * sala de voz. Verde portal é o padrão.
+ */
+export const PORTAL_COLORS = [
+  '#8BE04E', // verde portal
+  '#45D4C8', // ciano
+  '#4C8DF6', // azul
+  '#8E7CF0', // roxo
+  '#D6409F', // magenta
+  '#E5484D', // vermelho
+  '#F2784B', // laranja
+  '#FFB020', // âmbar
+] as const;
+export const DEFAULT_PORTAL_COLOR = PORTAL_COLORS[0];
+
 export type PresenceStatus = 'online' | 'idle' | 'dnd' | 'offline';
 export type ChannelType = 'text' | 'voice';
 export type Role = 'owner' | 'admin' | 'member';
@@ -49,6 +65,8 @@ export interface PublicUser {
   bio: string;
   /** Recado curto ao lado do nome ("jogando CS", "de volta às 22h"). Vazio = nenhum. */
   statusText: string;
+  /** Cor do portal de onde a pessoa sai ao entrar numa sala de voz (PORTAL_COLORS). */
+  portalColor: string;
   createdAt: number;
 }
 

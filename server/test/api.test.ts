@@ -89,6 +89,7 @@ describe('contas', () => {
     assert.equal(me.json.username, 'kayan');
     assert.equal(me.json.password_hash, undefined, 'hash nunca sai do servidor');
     assert.equal(me.json.statusText, '');
+    assert.equal(me.json.portalColor, '#8BE04E', 'portal verde por padrão');
     assert.ok(me.json.createdAt > 0);
 
     const patched = await call('PATCH', '/me', { statusText: '  jogando CS  ', bio: 'oi' }, login.json.token);
@@ -98,6 +99,13 @@ describe('contas', () => {
     const long = await call('PATCH', '/me', { statusText: 'x'.repeat(61) }, login.json.token);
     assert.equal(long.status, 400);
     assert.equal(long.json.field, 'statusText');
+
+    const purple = await call('PATCH', '/me', { portalColor: '#8E7CF0' }, login.json.token);
+    assert.equal(purple.status, 200);
+    assert.equal(purple.json.portalColor, '#8E7CF0');
+    const weird = await call('PATCH', '/me', { portalColor: '#123456' }, login.json.token);
+    assert.equal(weird.status, 400, 'só as cores da lista');
+    assert.equal(weird.json.field, 'portalColor');
 
     const out = await call('POST', '/auth/logout', {}, login.json.token);
     assert.equal(out.status, 200);

@@ -17,6 +17,7 @@ import type {
   Role,
   Server,
 } from '../../shared/protocol.ts';
+import { DEFAULT_PORTAL_COLOR } from '../../shared/protocol.ts';
 import { newId, newInviteCode } from './ids.ts';
 
 type Row = Record<string, any>;
@@ -89,6 +90,8 @@ const MIGRATIONS: string[] = [
   `,
   // v2 — recado de status no perfil ("jogando CS", "volto às 22h").
   `ALTER TABLE users ADD COLUMN status_text TEXT NOT NULL DEFAULT '';`,
+  // v3 — cor do portal (de onde a pessoa sai ao entrar numa sala de voz).
+  `ALTER TABLE users ADD COLUMN portal_color TEXT NOT NULL DEFAULT '#8BE04E';`,
 ];
 
 export interface UserRow {
@@ -100,6 +103,7 @@ export interface UserRow {
   avatar: string | null;
   bio: string;
   status_text: string;
+  portal_color: string;
   created_at: number;
 }
 
@@ -111,6 +115,7 @@ const toPublicUser = (r: Row): PublicUser => ({
   avatar: r.avatar ?? null,
   bio: r.bio ?? '',
   statusText: r.status_text ?? '',
+  portalColor: r.portal_color ?? DEFAULT_PORTAL_COLOR,
   createdAt: r.created_at,
 });
 
@@ -242,7 +247,7 @@ export class Store {
 
   updateUser(
     id: string,
-    patch: { displayName?: string; accent?: string; avatar?: string | null; bio?: string; statusText?: string },
+    patch: { displayName?: string; accent?: string; avatar?: string | null; bio?: string; statusText?: string; portalColor?: string },
   ) {
     const sets: string[] = [];
     const vals: any[] = [];
@@ -251,6 +256,7 @@ export class Store {
     if (patch.avatar !== undefined) (sets.push('avatar = ?'), vals.push(patch.avatar));
     if (patch.bio !== undefined) (sets.push('bio = ?'), vals.push(patch.bio));
     if (patch.statusText !== undefined) (sets.push('status_text = ?'), vals.push(patch.statusText));
+    if (patch.portalColor !== undefined) (sets.push('portal_color = ?'), vals.push(patch.portalColor));
     if (sets.length) this.run(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`, ...vals, id);
     return this.userById(id)!;
   }

@@ -6,7 +6,7 @@
 import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import { z } from 'zod';
-import { ACCENTS, LIMITS, type ApiError, type Role } from '../../shared/protocol.ts';
+import { ACCENTS, LIMITS, PORTAL_COLORS, type ApiError, type Role } from '../../shared/protocol.ts';
 import { allow, burnPasswordTime, hashPassword, hashToken, newToken, verifyPassword } from './auth.ts';
 import { config } from './config.ts';
 import { toMe, type ServerTemplate, type Store, type UserRow } from './db.ts';
@@ -77,6 +77,7 @@ const schemas = {
       .trim()
       .max(LIMITS.statusTextMax, `No máximo ${LIMITS.statusTextMax} caracteres.`)
       .optional(),
+    portalColor: z.enum(PORTAL_COLORS as unknown as [string, ...string[]], 'Escolha uma das cores de portal.').optional(),
   }),
   password: z.object({ current: z.string().min(1), next: password }),
   createServer: z.object({

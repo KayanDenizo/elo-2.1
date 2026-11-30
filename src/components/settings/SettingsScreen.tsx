@@ -15,7 +15,7 @@ import {
 } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { LIMITS, type Me } from '../../../shared/protocol.ts';
+import { LIMITS, PORTAL_COLORS, type Me } from '../../../shared/protocol.ts';
 import { changePassword, signOut, updateMe } from '../../lib/actions.ts';
 import { fmtDate } from '../../lib/format.ts';
 import { useCapabilities, useDevices } from '../../lib/hooks.ts';
@@ -29,6 +29,7 @@ import { useVoice } from '../../lib/voice/engine.ts';
 import { connectSpotify, disconnectSpotify, useSpotify } from '../../lib/spotify.ts';
 import { checkForUpdate, downloadUpdate, installUpdate, useUpdate } from '../../lib/updates.ts';
 import { renderMarkdown } from '../chat/markdown.tsx';
+import { Portal } from '../fx/Portal.tsx';
 import { Swatches } from '../modals/Modals.tsx';
 import { ProfileCard, ProfileSection } from '../profile/ProfileCard.tsx';
 import { Avatar, Button, Field, Kbd, Segmented, Slider, Switch, VuMeter } from '../ui/index.tsx';
@@ -137,15 +138,50 @@ function Block({ title, children, aside }: { title: string; children: React.Reac
 }
 
 // ------------------------------------------------------------ conta ------
-type ProfileDraft = Pick<Me, 'displayName' | 'bio' | 'statusText' | 'accent' | 'avatar'>;
+type ProfileDraft = Pick<Me, 'displayName' | 'bio' | 'statusText' | 'accent' | 'avatar' | 'portalColor'>;
 const draftOf = (me: Me): ProfileDraft => ({
   displayName: me.displayName,
   bio: me.bio,
   statusText: me.statusText ?? '',
   accent: me.accent,
   avatar: me.avatar,
+  portalColor: me.portalColor ?? PORTAL_COLORS[0],
 });
-const DRAFT_KEYS = ['displayName', 'bio', 'statusText', 'accent', 'avatar'] as const;
+const DRAFT_KEYS = ['displayName', 'bio', 'statusText', 'accent', 'avatar', 'portalColor'] as const;
+
+const PORTAL_NAMES: Record<string, string> = {
+  '#8BE04E': 'Verde portal',
+  '#45D4C8': 'Ciano',
+  '#4C8DF6': 'Azul',
+  '#8E7CF0': 'Roxo',
+  '#D6409F': 'Magenta',
+  '#E5484D': 'Vermelho',
+  '#F2784B': 'Laranja',
+  '#FFB020': 'Âmbar',
+};
+
+/** Prévia de como você chega numa sala: o mini portal abre e você sai dele. */
+function PortalArrival({ user, color }: { user: Pick<Me, 'displayName' | 'accent' | 'avatar'>; color: string }) {
+  const [take, setTake] = useState(0);
+  return (
+    <div className="portal-preview">
+      <ul className="voice-users" key={`${color}-${take}`}>
+        <li className="is-arriving" style={{ '--portal-c': color } as React.CSSProperties}>
+          <div className="voice-user">
+            <span className="voice-user-avatar">
+              <Portal size={34} mini className="arrive-portal" />
+              <Avatar user={user} size={22} />
+            </span>
+            <span className="voice-user-name">{user.displayName}</span>
+          </div>
+        </li>
+      </ul>
+      <button className="link-btn" onClick={() => setTake((n) => n + 1)}>
+        ver de novo
+      </button>
+    </div>
+  );
+}
 
 function AccountPage() {
   const me = useStore((s) => s.me)!;
@@ -303,6 +339,19 @@ function AccountPage() {
                 <span className="label field-label">Sua cor</span>
                 <Swatches value={draft.accent} onChange={(accent) => edit({ accent })} />
                 <p className="field-hint">Pinta seu nome no chat, o fundo do perfil e o seu balãozinho de fala.</p>
+              </div>
+
+              <div className="field">
+                <span className="label field-label">Cor do portal</span>
+                <Swatches
+                  value={draft.portalColor}
+                  onChange={(portalColor) => edit({ portalColor })}
+                  colors={PORTAL_COLORS}
+                  label="Cor do portal"
+                  names={PORTAL_NAMES}
+                />
+                <PortalArrival user={{ ...me, ...draft }} color={draft.portalColor} />
+                <p className="field-hint">É dele que você sai quando entra numa sala de voz. Todo mundo vê.</p>
               </div>
             </div>
           </Block>

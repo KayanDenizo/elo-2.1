@@ -6,10 +6,15 @@
 import { useState, type CSSProperties } from 'react';
 import { useFx } from '../../lib/fx.ts';
 
-/** Um portal girando. `size` em px (ou qualquer medida CSS). */
-export function Portal({ size = 160, className = '' }: { size?: number | string; className?: string }) {
+/**
+ * Um portal girando. `size` em px (ou qualquer medida CSS); `color` troca a
+ * cor (sem ela, herda --portal-c de quem está em volta, ou verde portal).
+ * `mini` usa a distorção fina, para portais pequenos.
+ */
+export function Portal({ size = 160, className = '', color, mini }: { size?: number | string; className?: string; color?: string; mini?: boolean }) {
+  const style = { '--size': typeof size === 'number' ? `${size}px` : size, ...(color ? { '--portal-c': color } : {}) } as CSSProperties;
   return (
-    <span className={`portal ${className}`} style={{ '--size': typeof size === 'number' ? `${size}px` : size } as CSSProperties} aria-hidden="true">
+    <span className={`portal${mini ? ' is-mini' : ''} ${className}`} style={style} aria-hidden="true">
       <i className="portal-swirl" />
       <i className="portal-swirl is-b" />
       <i className="portal-core" />
@@ -21,12 +26,12 @@ export function Portal({ size = 160, className = '' }: { size?: number | string;
  * Abre e fecha um portal uma vez (ex.: ao entrar na sala). Some sozinho
  * quando a animação acaba.
  */
-export function PortalFlash({ size = 280, className = '' }: { size?: number; className?: string }) {
+export function PortalFlash({ size = 280, className = '', color }: { size?: number; className?: string; color?: string }) {
   const [done, setDone] = useState(false);
   if (done) return null;
   return (
     <span className={`portal-flash ${className}`} onAnimationEnd={(e) => e.target === e.currentTarget && setDone(true)}>
-      <Portal size={size} />
+      <Portal size={size} color={color} />
     </span>
   );
 }
@@ -49,6 +54,10 @@ export function FxLayer() {
         <filter id="portal-warp" x="-20%" y="-20%" width="140%" height="140%">
           <feTurbulence type="turbulence" baseFrequency="0.013" numOctaves="2" seed="11" />
           <feDisplacementMap in="SourceGraphic" scale="44" xChannelSelector="R" yChannelSelector="G" />
+        </filter>
+        <filter id="portal-warp-sm" x="-20%" y="-20%" width="140%" height="140%">
+          <feTurbulence type="turbulence" baseFrequency="0.09" numOctaves="2" seed="11" />
+          <feDisplacementMap in="SourceGraphic" scale="5" xChannelSelector="R" yChannelSelector="G" />
         </filter>
       </svg>
       {current && (
