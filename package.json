@@ -1,6 +1,6 @@
 {
   "name": "sintonia",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "description": "Servidores, canais de texto e voz, rádio do Spotify e transmissão de jogo sem eco. Desktop (Electron) + servidor próprio.",
   "author": "Kayan",
   "license": "MIT",
@@ -24,7 +24,8 @@
     "dist:win": "npm run build:web && npm run build:native && electron-builder --win --publish never",
     "dist:mac": "npm run build:web && electron-builder --mac",
     "dist:linux": "npm run build:web && electron-builder --linux",
-    "release:win": "node scripts/release.mjs"
+    "release:win": "node scripts/release.mjs",
+    "release:fly": "node scripts/release-fly.mjs"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

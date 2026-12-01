@@ -121,7 +121,7 @@ class AppAudioCapture {
         settled = true;
         this.stop();
         reject(new Error('O capturador de áudio não respondeu.'));
-      }, timeoutMs);
+      }, timeoutMS);
 
       proc.stderr.setEncoding('utf8');
       proc.stderr.on('data', (text) => {

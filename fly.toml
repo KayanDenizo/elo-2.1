@@ -1,0 +1,47 @@
+# Sintonia na Fly.io: servidor + versão web + atualizações do app, com HTTPS em
+# https://sintonia-b8a44a.fly.dev. Passo a passo no DEPLOY.md ("Sem VPS: Fly.io").
+
+app = "sintonia-b8a44a"
+primary_region = "gru" # São Paulo
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "3000"
+  DATA_DIR = "/data"
+  UPDATES_DIR = "/data/updates"
+
+# Banco (elo.db) e instaladores do app: sobrevivem a deploys e reinícios.
+[mounts]
+  source = "sintonia_data"
+  destination = "/data"
+  initial_size = "1gb"
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+  # Voz, presença e rádio vivem na memória e nos WebSockets abertos:
+  # a máquina não pode dormir, e tem que ser UMA só.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [http_service.concurrency]
+    type = "connections"
+    soft_limit = 200
+    hard_limit = 250
+
+  [[http_service.checks]]
+    grace_period = "15s"
+    interval = "30s"
+    method = "GET"
+    path = "/api/health"
+    timeout = "5s"
+
+# A menor máquina (cabe nos US$ 5/mês grátis do plano Free).
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"
+
+swap_size_mb = 256

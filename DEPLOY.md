@@ -2,7 +2,8 @@
 
 Três partes, nesta ordem:
 
-1. **Servidor** numa VPS com HTTPS (é ele que todo mundo usa).
+1. **Servidor** com HTTPS (é ele que todo mundo usa): na Fly.io (mais rápido,
+   sem domínio próprio) ou numa VPS.
 2. **Spotify** (opcional): liga a rádio das salas de voz.
 3. **App desktop**: gerar o instalador uma vez e, daí em diante, publicar
    versões novas que **se instalam sozinhas** no PC dos seus amigos.
@@ -10,6 +11,54 @@ Três partes, nesta ordem:
 ---
 
 ## 1. Servidor
+
+### Sem VPS: Fly.io (o jeito mais rápido)
+
+A Fly.io roda o mesmo `Dockerfile`, guarda o banco num disco que sobrevive a
+deploys e já dá HTTPS em `https://sintonia-b8a44a.fly.dev` (o nome está no
+`fly.toml`; troque se quiser outro). Contas novas têm **US$ 5/mês de uso
+grátis** depois de cadastrar um cartão, e esta configuração (a menor máquina,
+em São Paulo, com 1 GB de disco) cabe nisso.
+
+> A Vercel não serve para o servidor: ela só roda funções curtas, sem WebSocket
+> aberto e sem disco, e a Sintonia precisa dos dois.
+
+1. Crie a conta em [fly.io](https://fly.io/app/sign-up) e cadastre um cartão
+   ([fly.io/trial](https://fly.io/trial)). Sem cartão a conta fica em teste e a
+   Fly **desliga a máquina 5 minutos depois de ligar** (no `fly logs`:
+   "Trial machine stopping"), o que derruba as chamadas.
+2. Instale o `flyctl` e faça login (abre o navegador):
+
+   ```powershell
+   iwr https://fly.io/install.ps1 -useb | iex
+   fly auth login
+   ```
+
+3. Na raiz do projeto, crie o app, o disco e suba:
+
+   ```powershell
+   fly apps create sintonia-b8a44a
+   fly volumes create sintonia_data --region gru --size 1 --yes
+   fly deploy --ha=false
+   ```
+
+   `--ha=false` é importante: a voz, a presença e a rádio vivem na memória do
+   servidor, então tem que ser **uma** máquina só.
+
+4. Variáveis do `.env` (Spotify, TURN, `REGISTRATION`…) viram *secrets*:
+
+   ```powershell
+   fly secrets set SPOTIFY_CLIENT_ID=... SPOTIFY_CLIENT_SECRET=...
+   ```
+
+   O servidor reinicia sozinho com os valores novos.
+
+Pronto: `https://sintonia-b8a44a.fly.dev/api/health` responde `{"ok":true,...}`
+e o próprio endereço já abre a **versão web** (dá para usar a voz pelo
+navegador). Para atualizar o servidor depois: `fly deploy --ha=false`. Logs:
+`fly logs`.
+
+### Numa VPS
 
 Qualquer VPS Linux pequena serve (1 vCPU, 1 GB de RAM). O servidor só
 apresenta as pessoas e guarda as mensagens. A voz e o vídeo vão direto de PC
@@ -108,6 +157,8 @@ Crie um `.env.production` na raiz do projeto:
 VITE_DEFAULT_SERVER=https://sintonia.seudominio.com
 ```
 
+(Na Fly.io: `https://sintonia-b8a44a.fly.dev`.)
+
 Assim o app já abre conectado ao seu servidor, e seus amigos não precisam
 digitar nada.
 
@@ -121,6 +172,19 @@ npm run release:win
 scp server/updates/* usuario@vps:/tmp/elo-updates/
 ssh usuario@vps 'cd elo/deploy && docker compose cp /tmp/elo-updates/. elo:/data/updates/'
 ```
+
+Na Fly.io é um comando só, que faz os passos 2 e 3:
+
+```powershell
+npm run release:fly
+```
+
+Ele confere se a versão é mais nova que a do servidor, gera o instalador, manda
+para o disco da Fly numa pasta à parte e só então troca (o `latest.yml` por
+último), apaga os instaladores antigos (~120 MB cada, o disco é de 1 GB) e
+confere se o servidor já está entregando a versão nova. Se o envio cair no
+meio, a versão que estava no ar continua valendo: rode de novo com
+`npm run release:fly -- --skip-build`.
 
 Quem estiver com a Sintonia aberta vê **"Atualizar para 3.1.1"** na barra de cima
 em segundos (o servidor avisa na hora). Quem estiver fechado vê ao abrir. A
