@@ -8,7 +8,8 @@
 //   3. seletor de tela/janela com miniaturas;
 //   4. captura de áudio SÓ do jogo (ou do PC menos o Elo) via helper nativo —
 //      é isso que impede a voz dos outros de voltar na transmissão;
-//   5. a mesma captura, só do Spotify, para quem é o DJ da rádio da sala.
+//   5. a mesma captura, só do Spotify, para quem é o DJ da rádio da sala;
+//   6. a sobreposição no jogo (quem está na call, por cima do jogo).
 // ============================================================================
 
 const {
@@ -27,6 +28,7 @@ const { pathToFileURL } = require('node:url');
 const { AppAudioCapture, isSupported } = require('./app-audio.cjs');
 const { setupUpdater } = require('./updater.cjs');
 const { setupSpotifyAuth } = require('./spotify-auth.cjs');
+const { GameOverlay } = require('./overlay.cjs');
 
 const DEV_URL = process.env.ELO_DEV_URL || '';
 const WEB_ROOT = path.join(__dirname, '..', 'web-dist');
@@ -50,6 +52,13 @@ const appAudio = new AppAudioCapture(app);
 /** Segunda captura, independente da transmissão: o Spotify de quem é o DJ. */
 const radioAudio = new AppAudioCapture(app);
 
+const PRELOAD = path.join(__dirname, 'preload.cjs');
+const overlay = new GameOverlay({
+  url: DEV_URL ? `${DEV_URL}/overlay.html` : 'elo://app/overlay.html',
+  preload: PRELOAD,
+  mainWindow: () => mainWindow,
+});
+
 /** Fonte escolhida no seletor do app, esperando o getDisplayMedia() da página. */
 let pendingSource = null; // { id, systemLoopback }
 
@@ -72,7 +81,7 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      preload: path.join(__dirname, 'preload.cjs'),
+      preload: PRELOAD,
       backgroundThrottling: false, // a chamada continua fluida com a janela minimizada
     },
   });
@@ -89,7 +98,14 @@ function createWindow() {
     if (!allowed) event.preventDefault();
   });
 
-  win.on('focus', () => win.flashFrame(false));
+  win.on('focus', () => {
+    win.flashFrame(false);
+    overlay.onMainFocus();
+  });
+  win.on('blur', () => overlay.onMainFocus());
+  // A janela da sobreposição (escondida) contaria como "janela aberta" e
+  // seguraria o app vivo depois de fechar a principal.
+  win.on('closed', () => overlay.destroy());
 
   win.loadURL(DEV_URL || 'elo://app/index.html');
 
@@ -162,6 +178,7 @@ function setupIpc() {
   }));
 
   setupUpdater(() => mainWindow);
+  overlay.attach();
   setupSpotifyAuth();
 
   ipcMain.handle('elo:get-sources', async () => {
@@ -268,6 +285,7 @@ app.on('second-instance', () => {
 });
 
 app.on('before-quit', () => {
+  overlay.destroy();
   appAudio.stop();
   radioAudio.stop();
 });

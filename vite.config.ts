@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import pkg from './package.json' with { type: 'json' };
@@ -6,7 +7,8 @@ import pkg from './package.json' with { type: 'json' };
 // connect-src é aberto porque o servidor do Elo é configurável pela pessoa.
 const CSP = [
   "default-src 'self'",
-  "script-src 'self'",
+  // 'wasm-unsafe-eval' só libera compilar WebAssembly (a IA de ruído), não eval de JS.
+  "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
   // i.scdn.co: capas de álbum e fotos de perfil do Spotify (rádio da sala)
   "img-src 'self' data: blob: https://i.scdn.co",
@@ -41,6 +43,13 @@ export default defineConfig({
     // O worklet de áudio precisa ser um arquivo de verdade: o CSP (script-src
     // 'self') bloqueia módulo carregado de data: URL.
     assetsInlineLimit: (file) => (file.endsWith('.js') ? false : undefined),
+    // Duas páginas: o app e a sobreposição no jogo (janela à parte, bem mais leve).
+    rolldownOptions: {
+      input: {
+        main: fileURLToPath(new URL('./index.html', import.meta.url)),
+        overlay: fileURLToPath(new URL('./overlay.html', import.meta.url)),
+      },
+    },
   },
   server: {
     port: 5173,

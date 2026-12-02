@@ -18,6 +18,7 @@ import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { bootSession } from './lib/actions.ts';
 import { startFx } from './lib/fx.ts';
 import { startNotifications } from './lib/notify.ts';
+import { startOverlayBridge } from './lib/overlay.ts';
 import { startDj } from './lib/radioDj.ts';
 import { startSpotifySync } from './lib/spotify.ts';
 import { startUpdates } from './lib/updates.ts';
@@ -25,8 +26,14 @@ import { startUpdates } from './lib/updates.ts';
 if (!window.eloDesktop) document.documentElement.style.setProperty('--titlebar', '0px');
 document.documentElement.dataset.platform = window.eloDesktop?.platform || 'web';
 
+// Só no modo de desenvolvimento: ganchos para medir a IA de ruído pelo DevTools.
+if (import.meta.env.DEV) {
+  import('./lib/voice/denoise.ts').then((m) => ((window as any).__eloDev = { denoiseOffline: m.denoiseOffline }));
+}
+
 bootSession();
 startNotifications();
+startOverlayBridge();
 startUpdates();
 startSpotifySync();
 startDj();

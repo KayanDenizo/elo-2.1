@@ -1,6 +1,7 @@
 import {
   ArrowsIn,
   ArrowsOut,
+  ChatCircleDots,
   CornersOut,
   Headphones,
   Microphone,
@@ -19,11 +20,12 @@ import type { ID, VoiceState } from '../../../shared/protocol.ts';
 import { useSpeaking } from '../../lib/hooks.ts';
 import { useExiting, usePresence } from '../../lib/motion.ts';
 import { useSettings } from '../../lib/settings.ts';
-import { get as getStore, openMenu, openModal, setState, useStore, voiceIn } from '../../lib/store.ts';
+import { get as getStore, isUnread, openMenu, openModal, setRadioPanel, setVoiceChat, useStore, voiceIn } from '../../lib/store.ts';
 import { useVoice, voice } from '../../lib/voice/engine.ts';
 import { PortalFlash } from '../fx/Portal.tsx';
 import { Avatar, Button, Slider, SpeechBubble, VuMeter } from '../ui/index.tsx';
 import { Equalizer, RadioPanel } from './RadioPanel.tsx';
+import { VoiceChatPanel } from './VoiceChat.tsx';
 
 export const AUDIO_LABEL = {
   app: 'som só do app',
@@ -117,6 +119,7 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
       <JoinPortal key={channelId} channelId={channelId} />
       </div>
       <Radio channelId={channelId} />
+      <VoiceChat channelId={channelId} />
     </div>
   );
 }
@@ -139,7 +142,14 @@ function Radio({ channelId }: { channelId: ID }) {
   const open = useStore((s) => s.radioOpen);
   const { item, leaving } = usePresence(open ? true : null, 200);
   if (!item) return null;
-  return <RadioPanel channelId={channelId} leaving={leaving} onClose={() => setState({ radioOpen: false })} />;
+  return <RadioPanel channelId={channelId} leaving={leaving} onClose={() => setRadioPanel(false)} />;
+}
+
+function VoiceChat({ channelId }: { channelId: ID }) {
+  const open = useStore((s) => s.voiceChatOpen);
+  const { item, leaving } = usePresence(open ? true : null, 200);
+  if (!item) return null;
+  return <VoiceChatPanel channelId={channelId} leaving={leaving} onClose={() => setVoiceChat(false)} />;
 }
 
 /** "♪ Faixa — Artista" no cabeçalho da sala; clicar abre a rádio. */
@@ -151,7 +161,7 @@ function NowPlayingChip({ channelId }: { channelId: ID }) {
   const playing = useStore((s) => Boolean(s.music[channelId]?.playing));
   if (!cur) return null;
   return (
-    <button className="np-chip" onClick={() => setState({ radioOpen: true })} title={`${cur.name} — ${cur.artists}`}>
+    <button className="np-chip" onClick={() => setRadioPanel(true)} title={`${cur.name} — ${cur.artists}`}>
       <Equalizer on={playing} small />
       <span>
         {cur.name} <small>· {cur.artists}</small>
@@ -291,7 +301,12 @@ function Dock() {
     useShallow((s) => ({ muted: s.muted, deafened: s.deafened, camera: s.camera, streaming: s.streaming, micError: s.micError })),
   );
   const radioOpen = useStore((s) => s.radioOpen);
+  const chatOpen = useStore((s) => s.voiceChatOpen);
   const myChannel = useVoice((s) => s.channelId);
+  const chatUnread = useStore((s) => {
+    const ch = myChannel ? s.channels[myChannel] : null;
+    return Boolean(ch && !s.voiceChatOpen && isUnread(s, ch));
+  });
   const radioPlaying = useStore((s) => Boolean(myChannel && s.music[myChannel]?.playing));
   return (
     <div className="dock" role="toolbar" aria-label="Controles da voz">
@@ -311,7 +326,10 @@ function Dock() {
       >
         <MonitorArrowUp size={22} weight={streaming ? 'fill' : 'bold'} />
       </DockBtn>
-      <DockBtn label={radioOpen ? 'Esconder a rádio' : 'Rádio da sala'} on={radioOpen} onClick={() => setState({ radioOpen: !radioOpen })}>
+      <DockBtn label={chatOpen ? 'Esconder o chat' : chatUnread ? 'Chat da sala · mensagem nova' : 'Chat da sala'} on={chatOpen} dot={chatUnread} onClick={() => setVoiceChat(!chatOpen)}>
+        <ChatCircleDots size={22} weight={chatOpen ? 'fill' : 'bold'} />
+      </DockBtn>
+      <DockBtn label={radioOpen ? 'Esconder a rádio' : 'Rádio da sala'} on={radioOpen} onClick={() => setRadioPanel(!radioOpen)}>
         {radioPlaying && !radioOpen ? <Equalizer on small /> : <MusicNotes size={22} weight={radioOpen ? 'fill' : 'bold'} />}
       </DockBtn>
       <i className="dock-sep" />
@@ -328,6 +346,7 @@ function DockBtn({
   off,
   on,
   live,
+  dot,
   onClick,
   children,
 }: {
@@ -336,6 +355,8 @@ function DockBtn({
   off?: boolean;
   on?: boolean;
   live?: boolean;
+  /** pontinho de "tem coisa nova" no canto do botão */
+  dot?: boolean;
   onClick: () => void;
   children: React.ReactNode;
 }) {
@@ -348,6 +369,7 @@ function DockBtn({
       data-tip={hint ? `${label} · ${hint}` : label}
     >
       {children}
+      {dot && <i className="dock-dot" aria-hidden="true" />}
     </button>
   );
 }

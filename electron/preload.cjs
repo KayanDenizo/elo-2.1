@@ -33,6 +33,17 @@ contextBridge.exposeInMainWorld('eloDesktop', {
   installUpdate: () => ipcRenderer.invoke('elo:update-install'),
   onUpdateEvent: (callback) => subscribe('elo:update-event', callback),
 
+  // sobreposição no jogo: a página principal manda, a janela da sobreposição recebe
+  overlayConfig: (config) => ipcRenderer.send('elo:overlay-config', config),
+  overlayState: (state) => ipcRenderer.send('elo:overlay-state', state),
+  overlayLevels: (levels) => ipcRenderer.send('elo:overlay-levels', levels),
+  overlayMessage: (message) => ipcRenderer.send('elo:overlay-message', message),
+  overlayPreview: () => ipcRenderer.send('elo:overlay-preview'),
+  onOverlayConfig: (callback) => subscribe('elo:overlay-config', callback),
+  onOverlayState: (callback) => subscribe('elo:overlay-state', callback),
+  onOverlayLevels: (callback) => subscribe('elo:overlay-levels', callback),
+  onOverlayMessage: (callback) => subscribe('elo:overlay-message', callback),
+
   // login do Spotify pelo navegador do sistema (devolve o ?code=)
   spotifyAuth: (authorizeUrl, state) => ipcRenderer.invoke('elo:spotify-auth', { authorizeUrl, state }),
 });

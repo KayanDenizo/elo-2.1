@@ -22,6 +22,7 @@ import { play } from '../sounds.ts';
 import { send } from '../socket.ts';
 import { get as getStore, onServerEvent, openChannel, toast } from '../store.ts';
 import { startAppAudio, startSpotifyAudio, type AppAudioHandle } from './appAudio.ts';
+import { createDenoiser, DENOISE_SAMPLE_RATE, preloadDenoiser, type Denoiser } from './denoise.ts';
 import { meter, unmeter } from './levels.ts';
 import { audioMidsForStreams, enableStereo } from './sdp.ts';
 
@@ -60,6 +61,8 @@ interface VoiceUi {
   focus: ID | null;
   /** estou mandando o som do meu Spotify para a sala (sou o DJ) */
   radioSending: boolean;
+  /** Qual redução de ruído está de fato rodando no meu mic agora. */
+  noise: 'ai' | 'browser' | 'off' | null;
 }
 
 export const useVoice = create<VoiceUi>(() => ({
@@ -81,6 +84,7 @@ export const useVoice = create<VoiceUi>(() => ({
   streamVolumes: {},
   focus: null,
   radioSending: false,
+  noise: null,
 }));
 
 const ui = useVoice.setState;
@@ -136,6 +140,7 @@ class VoiceEngine {
   private rawMic: MediaStream | null = null;
   private micCtx: AudioContext | null = null;
   private micGain: GainNode | null = null;
+  private denoiser: Denoiser | null = null;
   private gateTimer: ReturnType<typeof setInterval> | null = null;
   private micTrack: MediaStreamTrack | null = null;
   private voiceStream: MediaStream | null = null;
@@ -153,6 +158,7 @@ class VoiceEngine {
 
   constructor() {
     onServerEvent((e) => this.onEvent(e));
+    if (settings().noiseMode === 'ai') preloadDenoiser();
     navigator.mediaDevices?.addEventListener?.('devicechange', () => {
       if (state().channelId && settings().inputDeviceId === 'default') this.restartMic();
     });
@@ -165,7 +171,7 @@ class VoiceEngine {
       const micChanged =
         s.inputDeviceId !== prev.inputDeviceId ||
         s.echoCancellation !== prev.echoCancellation ||
-        s.noiseSuppression !== prev.noiseSuppression ||
+        s.noiseMode !== prev.noiseMode ||
         s.autoGainControl !== prev.autoGainControl;
       if (micChanged && state().channelId) this.restartMic();
     });
@@ -226,15 +232,17 @@ class VoiceEngine {
       audio: {
         deviceId: s.inputDeviceId && s.inputDeviceId !== 'default' ? { exact: s.inputDeviceId } : undefined,
         echoCancellation: s.echoCancellation,
-        noiseSuppression: s.noiseSuppression,
+        // Com a IA ligada, o filtro do navegador fica desligado: os dois juntos
+        // "comem" a voz. No modo padrão, é ele que trabalha.
+        noiseSuppression: s.noiseMode === 'standard',
         autoGainControl: s.autoGainControl,
         channelCount: 1,
       },
     });
     this.rawMic = raw;
 
-    // mic → ganho → portão (sensibilidade) → trilha enviada
-    const ctx = new AudioContext({ latencyHint: 'interactive' });
+    // mic → [IA de ruído] → ganho → portão (sensibilidade) → trilha enviada
+    const ctx = new AudioContext({ sampleRate: DENOISE_SAMPLE_RATE, latencyHint: 'interactive' });
     const source = ctx.createMediaStreamSource(raw);
     const gain = ctx.createGain();
     gain.gain.value = s.inputGain;
@@ -243,11 +251,27 @@ class VoiceEngine {
     const gate = ctx.createGain();
     gate.gain.value = 0;
     const dest = ctx.createMediaStreamDestination();
-    source.connect(gain);
+    let denoiser: Denoiser | null = null;
+    let noise: 'ai' | 'browser' | 'off' = s.noiseMode === 'standard' ? 'browser' : s.noiseMode === 'off' ? 'off' : 'ai';
+    if (s.noiseMode === 'ai') {
+      try {
+        denoiser = await createDenoiser(ctx);
+        source.connect(denoiser.node).connect(gain);
+      } catch (err) {
+        console.warn('[voz] supressão por IA indisponível, usando a do navegador', err);
+        noise = 'browser';
+        source.connect(gain);
+        raw.getAudioTracks()[0]?.applyConstraints({ noiseSuppression: true }).catch(() => {});
+      }
+    } else {
+      source.connect(gain);
+    }
     gain.connect(analyser);
     gain.connect(gate).connect(dest);
     this.micCtx = ctx;
     this.micGain = gain;
+    const oldDenoiser = this.denoiser;
+    this.denoiser = denoiser;
 
     const track = dest.stream.getAudioTracks()[0];
     track.contentHint = 'speech';
@@ -258,7 +282,7 @@ class VoiceEngine {
     if (!this.voiceStream) this.voiceStream = new MediaStream();
     if (old) this.voiceStream.removeTrack(old);
     this.voiceStream.addTrack(track);
-    ui({ localVoice: this.voiceStream, micError: null });
+    ui({ localVoice: this.voiceStream, micError: null, noise });
 
     // Portão de ruído: abre acima do limiar, segura 300 ms depois da última fala.
     const buf = new Float32Array(new ArrayBuffer(analyser.fftSize * 4));
@@ -286,6 +310,7 @@ class VoiceEngine {
       else p.micSender = p.pc.addTrack(track, this.voiceStream);
     }
     old?.stop();
+    oldDenoiser?.destroy();
   }
 
   private async restartMic() {
@@ -305,13 +330,15 @@ class VoiceEngine {
     unmeter('self');
     this.rawMic?.getTracks().forEach((t) => t.stop());
     this.micTrack?.stop();
+    this.denoiser?.destroy();
+    this.denoiser = null;
     this.micCtx?.close().catch(() => {});
     this.rawMic = null;
     this.micTrack = null;
     this.micCtx = null;
     this.micGain = null;
     this.voiceStream = null;
-    ui({ localVoice: null });
+    ui({ localVoice: null, noise: null });
   }
 
   setMuted(muted: boolean) {

@@ -320,6 +320,8 @@ function VoiceChannelRow({ channel, canSort }: { channel: Channel; canSort: bool
   const viewing = useStore((s) => s.view.kind === 'server' && s.view.channelId === channel.id);
   const mine = useVoice((s) => s.channelId === channel.id);
   const live = occupants.some((o) => o.streaming);
+  // Mensagem nova no chat da sala (que não estou vendo agora).
+  const chatUnread = useStore((s) => !(viewing && s.voiceChatOpen) && isUnread(s, channel));
   const song = useStore((s) => {
     const m = s.music[channel.id];
     return m?.playing && m.queue[m.index] ? `${m.queue[m.index].name} · ${m.queue[m.index].artists}` : null;
@@ -348,6 +350,11 @@ function VoiceChannelRow({ channel, canSort }: { channel: Channel; canSort: bool
       >
         <SpeakerHigh size={17} weight={mine ? 'fill' : 'bold'} className="ch-icon" />
         <span className="ch-name">{channel.name}</span>
+        {chatUnread && (
+          <span className="ch-chat-unread" data-tip="Mensagem nova no chat da sala" aria-label="mensagem nova no chat da sala">
+            <ChatCircleDots size={14} weight="fill" />
+          </span>
+        )}
         {song && (
           <span className="ch-music" data-tip={`♪ ${song}`} aria-label={`Tocando ${song}`}>
             <Equalizer on small />

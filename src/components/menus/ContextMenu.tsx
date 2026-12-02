@@ -222,7 +222,7 @@ function ChannelMenu({ channelId, done }: { channelId: string; done: () => void 
   if (!ch) return null;
   return (
     <>
-      {ch.type === 'text' && <Item onClick={() => (markRead(ch.id), done())}>Marcar como lido</Item>}
+      <Item onClick={() => (markRead(ch.id), done())}>{ch.type === 'voice' ? 'Marcar chat como lido' : 'Marcar como lido'}</Item>
       {role !== 'member' && (
         <>
           <Item onClick={() => (done(), openModal({ kind: 'edit-channel', channelId }))}>Editar canal</Item>

@@ -4,6 +4,7 @@ import {
   Camera,
   Eye,
   EyeSlash,
+  GameController,
   Keyboard,
   Microphone,
   MusicNotes,
@@ -21,9 +22,11 @@ import { fmtDate } from '../../lib/format.ts';
 import { useCapabilities, useDevices } from '../../lib/hooks.ts';
 import { imageToAvatar, pickImage } from '../../lib/image.ts';
 import { usePresence } from '../../lib/motion.ts';
-import { QUALITY, useSettings, type StreamQuality } from '../../lib/settings.ts';
+import { QUALITY, useSettings, type NoiseMode, type StreamQuality } from '../../lib/settings.ts';
 import { play } from '../../lib/sounds.ts';
 import { setState, toast, useStore, type SettingsSection } from '../../lib/store.ts';
+import { previewOverlay } from '../../lib/overlay.ts';
+import { createDenoiser, DENOISE_SAMPLE_RATE, type Denoiser } from '../../lib/voice/denoise.ts';
 import { meter, unmeter } from '../../lib/voice/levels.ts';
 import { useVoice } from '../../lib/voice/engine.ts';
 import { connectSpotify, disconnectSpotify, useSpotify } from '../../lib/spotify.ts';
@@ -39,6 +42,7 @@ const SECTIONS: { id: SettingsSection; label: string; icon: React.ReactNode; gro
   { id: 'account', label: 'Minha conta', icon: <UserCircle size={18} weight="bold" />, group: 'Você' },
   { id: 'voice', label: 'Voz e vídeo', icon: <Microphone size={18} weight="bold" />, group: 'App' },
   { id: 'stream', label: 'Transmissão', icon: <Broadcast size={18} weight="bold" />, group: 'App' },
+  { id: 'overlay', label: 'Sobreposição no jogo', icon: <GameController size={18} weight="bold" />, group: 'App' },
   { id: 'notifications', label: 'Notificações', icon: <Bell size={18} weight="bold" />, group: 'App' },
   { id: 'appearance', label: 'Aparência', icon: <PaintBrush size={18} weight="bold" />, group: 'App' },
   { id: 'keys', label: 'Atalhos', icon: <Keyboard size={18} weight="bold" />, group: 'App' },
@@ -77,7 +81,7 @@ export function SettingsScreen() {
           {['Você', 'App'].map((group) => (
             <div key={group} className="settings-group">
               <p className="label">{group}</p>
-              {SECTIONS.filter((s) => s.group === group).map((s) => (
+              {SECTIONS.filter((s) => s.group === group && (s.id !== 'overlay' || window.eloDesktop)).map((s) => (
                 <button key={s.id} className={`settings-link${section === s.id ? ' is-active' : ''}`} onClick={() => go(s.id)}>
                   {s.icon}
                   {s.label}
@@ -101,6 +105,7 @@ export function SettingsScreen() {
           {section === 'account' && <AccountPage />}
           {section === 'voice' && <VoicePage />}
           {section === 'stream' && <StreamPage />}
+          {section === 'overlay' && <OverlayPage />}
           {section === 'notifications' && <NotificationsPage />}
           {section === 'appearance' && <AppearancePage />}
           {section === 'keys' && <KeysPage />}
@@ -606,9 +611,33 @@ function VoicePage() {
         )}
       </Block>
 
+      <Block title="Redução de ruído">
+        <div className="audio-options noise-options" role="radiogroup" aria-label="Redução de ruído">
+          {NOISE_OPTIONS.map((o) => (
+            <button
+              key={o.value}
+              role="radio"
+              aria-checked={s.noiseMode === o.value}
+              className={`audio-option${s.noiseMode === o.value ? ' is-on' : ''}`}
+              onClick={() => s.set({ noiseMode: o.value })}
+            >
+              <span className="audio-radio" />
+              <span className="grow">
+                <span className="audio-title">
+                  {o.title}
+                  {o.tag && <span className="audio-tag label">{o.tag}</span>}
+                </span>
+                <span className="audio-body">{o.body}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+        <NoiseStatus />
+        <p className="field-hint">Para ouvir a diferença, use <b>Ouvir meu mic</b> lá em cima e digite no teclado enquanto fala.</p>
+      </Block>
+
       <Block title="Processamento">
         <Switch label="Cancelamento de eco" description="Impede que o som do seu alto-falante volte pelo microfone. Desligue só se usar fone fechado." checked={s.echoCancellation} onChange={(v) => s.set({ echoCancellation: v })} />
-        <Switch label="Redução de ruído" description="Corta ventilador, teclado e barulho constante." checked={s.noiseSuppression} onChange={(v) => s.set({ noiseSuppression: v })} />
         <Switch label="Ganho automático" description="Nivela a voz quando você se afasta ou chega perto do mic." checked={s.autoGainControl} onChange={(v) => s.set({ autoGainControl: v })} />
       </Block>
 
@@ -618,12 +647,40 @@ function VoicePage() {
   );
 }
 
+/** O que está rodando de verdade no mic durante a call (a IA pode não carregar). */
+function NoiseStatus() {
+  const noise = useVoice((v) => v.noise);
+  const wanted = useSettings((s) => s.noiseMode);
+  if (!noise) return null;
+  const text =
+    noise === 'ai'
+      ? 'Na call agora: IA de ruído ligada.'
+      : noise === 'browser'
+        ? wanted === 'ai'
+          ? 'Na call agora: a IA não carregou neste PC, então está usando o filtro padrão.'
+          : 'Na call agora: filtro padrão.'
+        : 'Na call agora: sem redução de ruído.';
+  return <p className={`noise-status is-${noise}${noise === 'browser' && wanted === 'ai' ? ' is-fallback' : ''}`}>{text}</p>;
+}
+
+const NOISE_OPTIONS: { value: NoiseMode; title: string; body: string; tag?: string }[] = [
+  {
+    value: 'ai',
+    title: 'Forte (IA)',
+    body: 'Uma rede neural no seu PC separa a sua voz do resto: teclado, gente falando ao fundo, cachorro, ventilador. Nada sai do PC.',
+    tag: 'recomendado',
+  },
+  { value: 'standard', title: 'Padrão', body: 'O filtro do próprio navegador. Pega ruído constante (ventilador, chiado), mas deixa passar teclado e vozes.' },
+  { value: 'off', title: 'Desligada', body: 'O microfone vai cru. Bom para microfone de estúdio em sala silenciosa, ou para cantar.' },
+];
+
 /** Abre o mic com as configurações atuais só para o medidor (e, se pedir, te devolve o som). */
 function useMicTest(listen: boolean) {
   const s = useSettings();
   useEffect(() => {
     let stream: MediaStream | null = null;
     let ctx: AudioContext | null = null;
+    let denoiser: Denoiser | null = null;
     let cancelled = false;
     (async () => {
       try {
@@ -631,17 +688,24 @@ function useMicTest(listen: boolean) {
           audio: {
             deviceId: s.inputDeviceId !== 'default' ? { exact: s.inputDeviceId } : undefined,
             echoCancellation: s.echoCancellation,
-            noiseSuppression: s.noiseSuppression,
+            noiseSuppression: s.noiseMode === 'standard',
             autoGainControl: s.autoGainControl,
           },
         });
         if (cancelled) return stream.getTracks().forEach((t) => t.stop());
-        ctx = new AudioContext();
+        // Mesmo caminho da chamada: o que você ouve aqui é o que a galera ouve.
+        ctx = new AudioContext({ sampleRate: DENOISE_SAMPLE_RATE });
         const src = ctx.createMediaStreamSource(stream);
         const gain = ctx.createGain();
         gain.gain.value = s.inputGain;
         const dest = ctx.createMediaStreamDestination();
-        src.connect(gain).connect(dest);
+        if (s.noiseMode === 'ai') {
+          denoiser = await createDenoiser(ctx).catch(() => null);
+          if (cancelled) return;
+        }
+        if (denoiser) src.connect(denoiser.node).connect(gain);
+        else src.connect(gain);
+        gain.connect(dest);
         if (listen) {
           const sink = s.outputDeviceId === 'default' ? '' : s.outputDeviceId;
           await (ctx as any).setSinkId?.(sink).catch(() => {});
@@ -654,9 +718,10 @@ function useMicTest(listen: boolean) {
       cancelled = true;
       unmeter('input');
       stream?.getTracks().forEach((t) => t.stop());
+      denoiser?.destroy();
       ctx?.close().catch(() => {});
     };
-  }, [listen, s.inputDeviceId, s.outputDeviceId, s.echoCancellation, s.noiseSuppression, s.autoGainControl, s.inputGain]);
+  }, [listen, s.inputDeviceId, s.outputDeviceId, s.echoCancellation, s.noiseMode, s.autoGainControl, s.inputGain]);
 }
 
 function CameraBlock() {
@@ -789,6 +854,73 @@ function StreamPage() {
           <Slider label="Volume padrão das transmissões" value={s.watchVolume} onChange={(v) => s.set({ watchVolume: v })} />
         </Field>
       </Block>
+    </Page>
+  );
+}
+
+// ------------------------------------------------------- sobreposição ----
+const CORNERS: { value: 'tl' | 'tr' | 'bl' | 'br'; label: string }[] = [
+  { value: 'tl', label: 'Cima, esquerda' },
+  { value: 'tr', label: 'Cima, direita' },
+  { value: 'bl', label: 'Baixo, esquerda' },
+  { value: 'br', label: 'Baixo, direita' },
+];
+
+function OverlayPage() {
+  const s = useSettings();
+  return (
+    <Page
+      title="Sobreposição no jogo"
+      lead="Quem está na call aparece num canto da tela por cima do jogo, com o balãozinho em quem estiver falando. Não pega clique, não rouba foco e não aparece na sua transmissão."
+    >
+      <Block title="Mostrar">
+        <Switch label="Sobreposição ligada" description="Só aparece quando você está numa sala de voz." checked={s.overlay} onChange={(v) => s.set({ overlay: v })} />
+        <div className={`form-stack${s.overlay ? '' : ' is-disabled'}`}>
+          <Field label="Quando">
+            <Segmented
+              label="Quando mostrar"
+              value={s.overlayWhen}
+              onChange={(overlayWhen) => s.set({ overlayWhen })}
+              options={[
+                { value: 'fullscreen', label: 'Com jogo em tela cheia' },
+                { value: 'unfocused', label: 'Sempre fora da Sintonia' },
+              ]}
+            />
+          </Field>
+          <Field label="Canto da tela">
+            <div className="corner-pick" role="radiogroup" aria-label="Canto da tela">
+              {CORNERS.map((c) => (
+                <button
+                  key={c.value}
+                  role="radio"
+                  aria-checked={s.overlayCorner === c.value}
+                  aria-label={c.label}
+                  data-tip={c.label}
+                  className={`corner-cell corner-${c.value}${s.overlayCorner === c.value ? ' is-on' : ''}`}
+                  onClick={() => s.set({ overlayCorner: c.value })}
+                >
+                  <i />
+                </button>
+              ))}
+            </div>
+          </Field>
+          <Switch label="Só quem está falando" description="Quem está calado some; aparece de volta quando abrir a boca." checked={s.overlayOnlySpeaking} onChange={(v) => s.set({ overlayOnlySpeaking: v })} />
+          <Switch label="Mensagens do chat da sala" description="Mensagem nova aparece por uns segundos embaixo da lista." checked={s.overlayChat} onChange={(v) => s.set({ overlayChat: v })} />
+          <div>
+            <Button variant="ghost" onClick={() => previewOverlay()} disabled={!s.overlay}>
+              Ver prévia por 8 segundos
+            </Button>
+          </div>
+        </div>
+      </Block>
+      <div className="why-echo">
+        <h3>Não apareceu no jogo?</h3>
+        <p>
+          Deixe o jogo em <b>tela cheia sem bordas</b> (às vezes chamado de "janela sem bordas" ou "borderless"). No modo{' '}
+          <b>tela cheia exclusiva</b>, o jogo desenha por cima de tudo e nenhuma janela consegue aparecer na frente. A
+          maioria dos jogos novos já usa sem bordas por padrão.
+        </p>
+      </div>
     </Page>
   );
 }

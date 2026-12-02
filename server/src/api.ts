@@ -401,8 +401,8 @@ export function createApi(store: Store, hub: Hub) {
   // ---------------------------------------------------------- messages ---
   app.get('/channels/:id/messages', (c) => {
     const me = c.get('user');
+    // Canal de voz também tem chat: o "chat da sala", para link, print e zoeira na call.
     const { ch } = requireChannel(c.req.param('id'), me.id);
-    if (ch.type !== 'text') fail(400, 'not_text', 'Canal de voz não tem mensagens.');
     const limit = Math.min(100, Math.max(1, Number(c.req.query('limit')) || 50));
     const before = c.req.query('before') || null;
     const messages = store.messages(ch.id, before, limit);
@@ -412,7 +412,6 @@ export function createApi(store: Store, hub: Hub) {
   app.post('/channels/:id/messages', async (c) => {
     const me = c.get('user');
     const { ch } = requireChannel(c.req.param('id'), me.id);
-    if (ch.type !== 'text') fail(400, 'not_text', 'Canal de voz não tem mensagens.');
     if (!allow(`msg:${me.id}`, 8, 2)) fail(429, 'slow_down', 'Calma! Você está mandando mensagens rápido demais.');
     const { content } = await body(c, schemas.message);
     const message = store.createMessage(ch.id, me.id, content);

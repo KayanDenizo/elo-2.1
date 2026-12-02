@@ -1,4 +1,4 @@
-import { ArrowDown, Hash, PaperPlaneRight, PencilSimple, Trash, UsersThree } from '@phosphor-icons/react';
+import { ArrowDown, ChatCircleDots, Hash, PaperPlaneRight, PencilSimple, Trash, UsersThree } from '@phosphor-icons/react';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { LIMITS, type ID } from '../../../shared/protocol.ts';
@@ -73,7 +73,7 @@ type Row =
   | { kind: 'new'; key: string }
   | { kind: 'msg'; m: ChatMessage; head: boolean; key: string };
 
-function MessageList({ channelId, marker }: { channelId: ID; marker: ID | null }) {
+export function MessageList({ channelId, marker }: { channelId: ID; marker: ID | null }) {
   const history = useStore((s) => s.history[channelId]);
   const channel = useStore((s) => s.channels[channelId]);
   const meId = useStore((s) => s.me?.id);
@@ -180,7 +180,7 @@ function MessageList({ channelId, marker }: { channelId: ID; marker: ID | null }
         onScroll={onScroll}
         style={{ '--msg-size': `${fontSize}px` } as React.CSSProperties}
       >
-        {history?.loaded && !history.hasMore && <ChannelStart name={channel?.name ?? ''} />}
+        {history?.loaded && !history.hasMore && <ChannelStart name={channel?.name ?? ''} voice={channel?.type === 'voice'} />}
         {loadingFirst ? (
           <Skeleton />
         ) : (
@@ -240,7 +240,18 @@ function Skeleton() {
   );
 }
 
-function ChannelStart({ name }: { name: string }) {
+function ChannelStart({ name, voice }: { name: string; voice?: boolean }) {
+  if (voice) {
+    return (
+      <div className="channel-start is-voice">
+        <span className="channel-start-icon">
+          <ChatCircleDots size={28} weight="bold" />
+        </span>
+        <h2>Chat da sala {name}</h2>
+        <p>Link, print, o nome daquele jogo. Fica salvo mesmo depois que a call acaba.</p>
+      </div>
+    );
+  }
   return (
     <div className="channel-start">
       <span className="channel-start-icon">
@@ -432,14 +443,15 @@ function TypingLine({ channelId }: { channelId: ID }) {
 }
 
 // -------------------------------------------------------- compositor -----
-function Composer({ channelId, channelName }: { channelId: ID; channelName: string }) {
+export function Composer({ channelId, channelName, compact }: { channelId: ID; channelName: string; compact?: boolean }) {
   const [text, setText] = useState(() => drafts.get(channelId) ?? '');
   const ref = useRef<HTMLTextAreaElement>(null);
   const lastTyping = useRef(0);
 
   useEffect(() => {
-    ref.current?.focus({ preventScroll: true });
-  }, [channelId]);
+    // No chat da sala o foco não é roubado: a pessoa pode estar usando os atalhos da call.
+    if (!compact) ref.current?.focus({ preventScroll: true });
+  }, [channelId, compact]);
 
   useEffect(() => {
     if (text) drafts.set(channelId, text);
@@ -488,7 +500,7 @@ function Composer({ channelId, channelName }: { channelId: ID; channelName: stri
         <textarea
           ref={ref}
           className="composer-input"
-          placeholder={`Mensagem em #${channelName}`}
+          placeholder={compact ? `Mensagem na sala ${channelName}` : `Mensagem em #${channelName}`}
           value={text}
           rows={1}
           maxLength={LIMITS.messageMax}
@@ -500,16 +512,18 @@ function Composer({ channelId, channelName }: { channelId: ID; channelName: stri
             }
           }}
           onKeyDown={onKeyDown}
-          aria-label={`Mensagem em #${channelName}`}
+          aria-label={compact ? `Mensagem no chat da sala ${channelName}` : `Mensagem em #${channelName}`}
         />
         {remaining < 200 && <span className={`composer-count mono${remaining < 0 ? ' is-over' : ''}`}>{remaining}</span>}
         <button className="composer-send" onClick={submit} disabled={!canSend} aria-label="Enviar" tabIndex={canSend ? 0 : -1}>
           <PaperPlaneRight size={18} weight="fill" />
         </button>
       </div>
+      {!compact && (
       <p className="composer-hint">
         <b>Enter</b> envia · <b>Shift+Enter</b> quebra linha · <b>↑</b> edita a última · <code>**negrito**</code> <code>`código`</code> <code>||spoiler||</code>
       </p>
+      )}
     </div>
   );
 }

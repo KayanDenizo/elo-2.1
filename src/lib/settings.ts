@@ -11,6 +11,14 @@ import { persist } from 'zustand/middleware';
 export type StreamAudioMode = 'app' | 'system' | 'loopback' | 'none';
 export type StreamQuality = '720p30' | '1080p30' | '1080p60' | 'source60';
 
+/**
+ * Redução de ruído do microfone:
+ *  ai       → rede neural no próprio PC (teclado, gente ao fundo, cachorro). Igual à do Discord.
+ *  standard → o filtro do navegador: só ruído constante (ventilador, chiado).
+ *  off      → nada.
+ */
+export type NoiseMode = 'ai' | 'standard' | 'off';
+
 export const QUALITY: Record<StreamQuality, { label: string; height: number | null; fps: number; bitrate: number }> = {
   '720p30': { label: '720p · 30', height: 720, fps: 30, bitrate: 2_500_000 },
   '1080p30': { label: '1080p · 30', height: 1080, fps: 30, bitrate: 4_500_000 },
@@ -26,7 +34,7 @@ export interface Settings {
   sensitivity: number; // 0..1 — abaixo disso, o microfone manda silêncio
   autoSensitivity: boolean;
   echoCancellation: boolean;
-  noiseSuppression: boolean;
+  noiseMode: NoiseMode;
   autoGainControl: boolean;
 
   streamAudioMode: StreamAudioMode;
@@ -54,6 +62,16 @@ export interface Settings {
   spotifyListen: boolean;
   /** 0..1 — volume da rádio quando ela vem pela chamada (alguém é o DJ). */
   radioVolume: number;
+
+  /** Sobreposição no jogo (só no app desktop). */
+  overlay: boolean;
+  /** "fullscreen": só com um jogo em tela cheia na frente; "unfocused": sempre que a Sintonia não estiver em foco. */
+  overlayWhen: 'fullscreen' | 'unfocused';
+  overlayCorner: 'tl' | 'tr' | 'bl' | 'br';
+  /** Mostra só quem está falando (o resto some). */
+  overlayOnlySpeaking: boolean;
+  /** Mensagens do chat da sala aparecem por uns segundos na sobreposição. */
+  overlayChat: boolean;
 }
 
 const DEFAULTS: Settings = {
@@ -64,7 +82,7 @@ const DEFAULTS: Settings = {
   sensitivity: 0.12,
   autoSensitivity: true,
   echoCancellation: true,
-  noiseSuppression: true,
+  noiseMode: 'ai',
   autoGainControl: true,
 
   streamAudioMode: 'app',
@@ -89,6 +107,12 @@ const DEFAULTS: Settings = {
 
   spotifyListen: true,
   radioVolume: 0.7,
+
+  overlay: true,
+  overlayWhen: 'fullscreen',
+  overlayCorner: 'tl',
+  overlayOnlySpeaking: false,
+  overlayChat: true,
 };
 
 interface SettingsStore extends Settings {
@@ -104,7 +128,20 @@ export const useSettings = create<SettingsStore>()(
       // Volumes por pessoa e status escolhido não são "aparência": ficam.
       reset: () => set((s) => ({ ...DEFAULTS, userVolumes: s.userVolumes, locallyMuted: s.locallyMuted, presence: s.presence })),
     }),
-    { name: 'elo:settings', version: 1 },
+    {
+      name: 'elo:settings',
+      version: 2,
+      // v1 → v2: "noiseSuppression" (liga/desliga) virou "noiseMode". Quem tinha
+      // desligado continua desligado; quem tinha ligado ganha a IA.
+      migrate: (persisted, version) => {
+        const old = (persisted ?? {}) as Partial<Settings> & { noiseSuppression?: boolean };
+        if (version < 2) {
+          old.noiseMode = old.noiseSuppression === false ? 'off' : 'ai';
+          delete old.noiseSuppression;
+        }
+        return old as SettingsStore;
+      },
+    },
   ),
 );
 

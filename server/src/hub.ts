@@ -254,7 +254,7 @@ export class Hub {
 
       case 'typing': {
         const ch = this.store.channel(op.channelId);
-        if (!ch || ch.type !== 'text' || !this.store.member(ch.serverId, s.userId)) return;
+        if (!ch || !this.store.member(ch.serverId, s.userId)) return;
         const last = s.lastTyping.get(ch.id) ?? 0;
         if (Date.now() - last < 2500) return;
         s.lastTyping.set(ch.id, Date.now());

@@ -43,7 +43,7 @@ export type Modal =
   | { kind: 'profile'; userId: ID }
   | { kind: 'confirm'; title: string; body: string; confirm: string; danger?: boolean; onConfirm: () => unknown };
 
-export type SettingsSection = 'account' | 'voice' | 'stream' | 'notifications' | 'appearance' | 'keys' | 'connection';
+export type SettingsSection = 'account' | 'voice' | 'stream' | 'overlay' | 'notifications' | 'appearance' | 'keys' | 'connection';
 
 export interface Toast {
   id: number;
@@ -92,6 +92,8 @@ interface State {
   /** versão do app publicada no servidor */
   latestApp: string | null;
   radioOpen: boolean;
+  /** Chat da sala de voz aberto ao lado do palco (divide o espaço com a rádio). */
+  voiceChatOpen: boolean;
 
   view: View;
   lastChannel: Record<ID, ID>;
@@ -130,11 +132,12 @@ const savedSession = loadJSON<{ serverUrl: string; token: string | null }>(LS_SE
   serverUrl: defaultServerUrl(),
   token: null,
 });
-const savedUi = loadJSON<{ lastChannel: Record<ID, ID>; memberList: boolean; lastServer: ID | null; radioOpen: boolean }>(LS_UI, {
+const savedUi = loadJSON<{ lastChannel: Record<ID, ID>; memberList: boolean; lastServer: ID | null; radioOpen: boolean; voiceChatOpen: boolean }>(LS_UI, {
   lastChannel: {},
   memberList: true,
   lastServer: null,
   radioOpen: true,
+  voiceChatOpen: false,
 });
 
 export const useStore = create<State>(() => ({
@@ -161,6 +164,7 @@ export const useStore = create<State>(() => ({
   spotifySearch: false,
   latestApp: null,
   radioOpen: savedUi.radioOpen,
+  voiceChatOpen: savedUi.voiceChatOpen,
 
   view: { kind: 'home' },
   lastChannel: savedUi.lastChannel,
@@ -181,11 +185,11 @@ useStore.subscribe((s, prev) => {
     localStorage.setItem(LS_SESSION, JSON.stringify({ serverUrl: s.serverUrl, token: s.token }));
   }
   if (s.lastRead !== prev.lastRead) localStorage.setItem(LS_READ, JSON.stringify(s.lastRead));
-  if (s.lastChannel !== prev.lastChannel || s.memberList !== prev.memberList || s.view !== prev.view || s.radioOpen !== prev.radioOpen) {
+  if (s.lastChannel !== prev.lastChannel || s.memberList !== prev.memberList || s.view !== prev.view || s.radioOpen !== prev.radioOpen || s.voiceChatOpen !== prev.voiceChatOpen) {
     const lastServer = s.view.kind === 'server' ? s.view.serverId : null;
     localStorage.setItem(
       LS_UI,
-      JSON.stringify({ lastChannel: s.lastChannel, memberList: s.memberList, lastServer, radioOpen: s.radioOpen }),
+      JSON.stringify({ lastChannel: s.lastChannel, memberList: s.memberList, lastServer, radioOpen: s.radioOpen, voiceChatOpen: s.voiceChatOpen }),
     );
   }
 });
@@ -206,7 +210,8 @@ export function voiceIn(state: State, channelId: ID): VoiceState[] {
 }
 
 export function isUnread(state: State, channel: Channel): boolean {
-  if (channel.type !== 'text' || !channel.lastMessageId) return false;
+  // Vale para canal de voz também: o chat da sala conta como mensagem nova.
+  if (!channel.lastMessageId) return false;
   const read = state.lastRead[channel.id];
   return !read || channel.lastMessageId > read;
 }
@@ -296,7 +301,18 @@ export function openChannel(channelId: ID) {
     view: { kind: 'server', serverId: ch.serverId, channelId },
     lastChannel: ch.type === 'text' ? { ...s.lastChannel, [ch.serverId]: channelId } : s.lastChannel,
   }));
-  markRead(channelId);
+  // Abrir a sala de voz não é "ler o chat dela": só conta se o painel estiver aberto.
+  if (ch.type === 'text' || get().voiceChatOpen) markRead(channelId);
+}
+
+/** Abre/fecha o chat da sala. A rádio e o chat dividem a mesma coluna: um fecha o outro. */
+export function setVoiceChat(open: boolean) {
+  set(open ? { voiceChatOpen: true, radioOpen: false } : { voiceChatOpen: false });
+}
+
+/** Mesma regra para a rádio. */
+export function setRadioPanel(open: boolean) {
+  set(open ? { radioOpen: true, voiceChatOpen: false } : { radioOpen: false });
 }
 
 export function signOutLocal() {

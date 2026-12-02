@@ -229,6 +229,38 @@ describe('tempo real', () => {
   });
 });
 
+describe('chat da sala de voz', () => {
+  test('canal de voz aceita mensagens, digitação e histórico; quem é de fora não vê', async () => {
+    const a = (await call('POST', '/auth/register', { username: 'vina', password: 'senha-da-vina' })).json;
+    const b = (await call('POST', '/auth/register', { username: 'tuca', password: 'senha-do-tuca' })).json;
+    const x = (await call('POST', '/auth/register', { username: 'xereta', password: 'senha-do-xereta' })).json;
+    const server = (await call('POST', '/servers', { name: 'Call' }, a.token)).json;
+    const invite = (await call('POST', `/servers/${server.id}/invites`, {}, a.token)).json;
+    await call('POST', `/invites/${invite.code}/join`, {}, b.token);
+    const voice = server.channels.find((ch: any) => ch.type === 'voice');
+
+    const wa = connect(a.token);
+    await wa.wait('ready');
+    const wb = connect(b.token);
+    await wb.wait('ready');
+
+    wb.send({ op: 'typing', channelId: voice.id });
+    await wa.wait('typing', (e) => e.channelId === voice.id && e.userId === b.user.id);
+
+    const sent = await call('POST', `/channels/${voice.id}/messages`, { content: 'olha esse clipe https://exemplo.com' }, b.token);
+    assert.equal(sent.status, 201);
+    const live = await wa.wait('message.create', (e) => e.message.channelId === voice.id);
+    assert.equal(live.message.content, 'olha esse clipe https://exemplo.com');
+
+    const history = await call('GET', `/channels/${voice.id}/messages`, undefined, a.token);
+    assert.deepEqual(history.json.messages.map((m: any) => m.content), ['olha esse clipe https://exemplo.com']);
+    assert.equal((await call('GET', `/channels/${voice.id}/messages`, undefined, x.token)).status, 404);
+
+    wa.ws.close();
+    wb.ws.close();
+  });
+});
+
 describe('ordem dos canais', () => {
   test('dono reordena, todo mundo recebe; membro não', async () => {
     const a = (await call('POST', '/auth/register', { username: 'dono.ord', password: 'senha-do-dono-2' })).json;

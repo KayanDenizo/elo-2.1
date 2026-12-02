@@ -128,11 +128,12 @@ export function LinkScene({ className = '', animate = true }: { className?: stri
     window.addEventListener('pointermove', onMove);
 
     const reduce = !animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const clock = new THREE.Clock();
+    const timer = new THREE.Timer();
     let raf = 0;
 
     const frame = () => {
-      const t = clock.getElapsedTime();
+      timer.update();
+      const t = timer.getElapsed();
       pointer.x += (pointer.tx - pointer.x) * 0.04;
       pointer.y += (pointer.ty - pointer.y) * 0.04;
       chain.rotation.y = -0.5 + Math.sin(t * 0.18) * 0.35 + pointer.x * 0.25;

@@ -66,6 +66,16 @@ export function unmeter(key: string) {
   }
 }
 
+/**
+ * Nível vindo de fora (a janela da sobreposição recebe os níveis prontos da
+ * página principal, sem áudio nenhum): grava e avisa quem assina.
+ */
+export function pushLevel(key: string, level: number) {
+  levels.set(key, level);
+  const set = subs.get(key);
+  if (set) for (const fn of set) fn(level);
+}
+
 export function levelOf(key: string) {
   return levels.get(key) ?? 0;
 }

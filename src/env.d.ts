@@ -54,6 +54,49 @@ interface EloDesktopBridge {
   onRadioAudioChunk(callback: (chunk: Uint8Array) => void): () => void;
   onRadioAudioEnded(callback: (info: { code: number | null; reason?: string }) => void): () => void;
   flashFrame(): void;
+  overlayConfig(config: EloOverlayConfig): void;
+  overlayState(state: EloOverlayState): void;
+  overlayLevels(levels: Record<string, number>): void;
+  overlayMessage(message: EloOverlayMessage): void;
+  overlayPreview(): void;
+  onOverlayConfig(callback: (config: EloOverlayConfig & { preview?: boolean }) => void): () => void;
+  onOverlayState(callback: (state: EloOverlayState) => void): () => void;
+  onOverlayLevels(callback: (levels: Record<string, number>) => void): () => void;
+  onOverlayMessage(callback: (message: EloOverlayMessage) => void): () => void;
+}
+
+/** O que a sobreposição no jogo precisa saber — mandado pela página principal. */
+interface EloOverlayConfig {
+  enabled: boolean;
+  when: 'fullscreen' | 'unfocused';
+  corner: 'tl' | 'tr' | 'bl' | 'br';
+  onlySpeaking: boolean;
+  chat: boolean;
+}
+
+interface EloOverlayPerson {
+  id: string; // sessão de voz
+  name: string;
+  accent: string;
+  avatar: string | null;
+  me: boolean;
+  muted: boolean;
+  deafened: boolean;
+  streaming: boolean;
+}
+
+interface EloOverlayState {
+  channel: string | null;
+  server: string | null;
+  participants: EloOverlayPerson[];
+}
+
+interface EloOverlayMessage {
+  id: string;
+  name: string;
+  accent: string;
+  avatar: string | null;
+  text: string;
 }
 
 interface Window {

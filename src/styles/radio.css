@@ -944,3 +944,76 @@ button.update-pill:active {
   gap: 8px;
   flex-wrap: wrap;
 }
+
+/* ===========================================================================
+   Chat da sala de voz — mesma coluna da rádio (um abre, o outro fecha).
+   =========================================================================== */
+.vchat .messages-wrap {
+  flex: 1;
+  min-height: 0;
+}
+.vchat .messages {
+  overflow-x: hidden;
+}
+.vchat .msg {
+  grid-template-columns: 42px minmax(0, 1fr);
+  padding: 2px 12px 2px 10px;
+  --msg-size: 14px;
+}
+.vchat .msg .avatar {
+  --size: 30px !important;
+}
+.vchat .msg-tools {
+  right: 8px;
+}
+.vchat .channel-start {
+  padding: 28px 16px 12px;
+}
+.vchat .channel-start h2 {
+  font-size: var(--t-xl);
+}
+.vchat .day-rule {
+  margin-left: 12px;
+  margin-right: 12px;
+}
+.vchat .composer {
+  padding: 0 10px 12px;
+}
+.vchat .typing {
+  padding: 0 12px;
+}
+.channel-start.is-voice .channel-start-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 15px;
+  color: var(--brand);
+}
+
+/* pontinho de "mensagem nova" no botão do dock */
+.dock-btn {
+  position: relative;
+}
+.dock-dot {
+  position: absolute;
+  top: 7px;
+  right: 9px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow: 0 0 0 2.5px var(--ink-3);
+  animation: dot-pop 420ms var(--ease-spring);
+}
+@keyframes dot-pop {
+  from {
+    transform: scale(0);
+  }
+}
+
+/* balãozinho na linha da sala de voz quando tem mensagem não lida */
+.ch-chat-unread {
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--paper-1);
+}
