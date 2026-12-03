@@ -1,6 +1,7 @@
 {
   "name": "sintonia",
-  "version": "3.3.1",
+  "version": "3.5.0",
+  "installGuid": "e5be0cf5-14e0-5dc8-a123-7ffff259a0b9",
   "description": "Servidores, canais de texto e voz, rádio do Spotify e transmissão de jogo sem eco. Desktop (Electron) + servidor próprio.",
   "author": "Kayan",
   "license": "MIT",
@@ -18,12 +19,14 @@
     "build:web": "vite build",
     "build:native": "node scripts/build-audio-helper.mjs",
     "icons": "electron scripts/make-icons.cjs",
+    "icons:store": "electron scripts/make-store-icons.cjs",
     "start": "npm run build:web && npm run build:native && electron .",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --disable-warning=ExperimentalWarning --test server/test/*.test.ts",
     "dist:win": "npm run build:web && npm run build:native && electron-builder --win --publish never",
     "dist:mac": "npm run build:web && electron-builder --mac",
     "dist:linux": "npm run build:web && electron-builder --linux",
+    "dist:store": "node scripts/build-store.mjs",
     "release:win": "node scripts/release.mjs",
     "release:fly": "node scripts/release-fly.mjs"
   },
@@ -79,7 +82,7 @@
         "from": "native",
         "to": "native",
         "filter": [
-          "EloAudioCapture.cs"
+          "*.cs"
         ]
       }
     ],
@@ -89,6 +92,9 @@
     },
     "nsis": {
       "oneClick": false,
+      "guid": "e5be0cf5-14e0-5dc8-a123-7ffff259a0b9",
+      "include": "installer/installer.nsh",
+      "packElevateHelper": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "artifactName": "Sintonia-Setup-${version}.${ext}",

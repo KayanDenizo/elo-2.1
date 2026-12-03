@@ -4,32 +4,18 @@
 // ============================================================================
 
 import { Hono, type Context } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { z } from 'zod';
-import { ACCENTS, LIMITS, PORTAL_COLORS, type ApiError, type Role } from '../../shared/protocol.ts';
-import { allow, burnPasswordTime, hashPassword, hashToken, newToken, verifyPassword } from './auth.ts';
+import { ACCENTS, LIMITS, PORTAL_COLORS, TERMS_VERSION, VOICE_EFFECTS, type ApiError, type Message, type Role } from '../../shared/protocol.ts';
+import { allow, burnPasswordTime, hashPassword, hashRecovery, hashToken, newRecoveryCode, newToken, sameHash, verifyPassword } from './auth.ts';
 import { config } from './config.ts';
 import { toMe, type ServerTemplate, type Store, type UserRow } from './db.ts';
+import { body, clientKey, fail, HttpError, type Env } from './http.ts';
 import type { Hub } from './hub.ts';
+import { expel, mountSafety, removeMessage } from './safety.ts';
+import { detectImage, type Uploads } from './uploads.ts';
 import { CatalogError, catalogAvailable, catalogTrack, searchCatalog } from './spotify.ts';
-
-type Env = { Variables: { user: UserRow; tokenHash: string } };
-
-class HttpError extends Error {
-  readonly status: 400 | 401 | 403 | 404 | 409 | 413 | 429 | 502 | 503;
-  readonly code: string;
-  readonly field?: string;
-  constructor(status: HttpError['status'], code: string, message: string, field?: string) {
-    super(message);
-    this.status = status;
-    this.code = code;
-    this.field = field;
-  }
-}
-
-const fail = (status: HttpError['status'], code: string, message: string, field?: string): never => {
-  throw new HttpError(status, code, message, field);
-};
 
 // ----------------------------------------------------------- validação ----
 const imageData = z
@@ -65,7 +51,16 @@ const channelName = z
   .max(LIMITS.channelNameMax, `No máximo ${LIMITS.channelNameMax} caracteres.`);
 
 const schemas = {
-  register: z.object({ username, password, displayName: displayName.optional() }),
+  register: z.object({
+    username,
+    password,
+    displayName: displayName.optional(),
+    /** aceitou as regras de uso (o app antigo não manda: aceita depois, ao atualizar) */
+    terms: z.number().int().optional(),
+    /** o app sabe mostrar o código de recuperação */
+    recovery: z.boolean().optional(),
+  }),
+  recover: z.object({ username: z.string().trim().toLowerCase().min(1), code: z.string().min(1).max(64), password }),
   login: z.object({ username: z.string().trim().toLowerCase().min(1), password: z.string().min(1) }),
   updateMe: z.object({
     displayName: displayName.optional(),
@@ -78,6 +73,7 @@ const schemas = {
       .max(LIMITS.statusTextMax, `No máximo ${LIMITS.statusTextMax} caracteres.`)
       .optional(),
     portalColor: z.enum(PORTAL_COLORS as unknown as [string, ...string[]], 'Escolha uma das cores de portal.').optional(),
+    voiceEffect: z.enum(VOICE_EFFECTS, 'Escolha um dos efeitos.').optional(),
   }),
   password: z.object({ current: z.string().min(1), next: password }),
   createServer: z.object({
@@ -100,13 +96,19 @@ const schemas = {
     name: channelName.optional(),
     topic: z.string().trim().max(LIMITS.topicMax).optional(),
   }),
-  message: z.object({
-    content: z
-      .string()
-      .trim()
-      .min(1, 'Mensagem vazia.')
-      .max(LIMITS.messageMax, `No máximo ${LIMITS.messageMax} caracteres.`),
+  message: z
+    .object({
+      content: z.string().trim().max(LIMITS.messageMax, `No máximo ${LIMITS.messageMax} caracteres.`).default(''),
+      attachments: z
+        .array(z.string().min(1).max(64))
+        .max(LIMITS.attachmentsPerMessage, `No máximo ${LIMITS.attachmentsPerMessage} imagens por mensagem.`)
+        .default([]),
+    })
+    .refine((m) => m.content.length > 0 || m.attachments.length > 0, { message: 'Mensagem vazia.', path: ['content'] }),
+  edit: z.object({
+    content: z.string().trim().max(LIMITS.messageMax, `No máximo ${LIMITS.messageMax} caracteres.`),
   }),
+  openDm: z.object({ userId: z.string().min(1).max(64) }),
   invite: z.object({
     maxUses: z.number().int().min(1).max(1000).nullable().default(null),
     expiresInHours: z.number().min(1).max(24 * 30).nullable().default(168),
@@ -117,25 +119,6 @@ const schemas = {
     ids: z.array(z.string().min(1).max(64)).min(1).max(LIMITS.channelsPerServer),
   }),
 };
-
-async function body<T extends z.ZodType>(c: Context, schema: T): Promise<z.infer<T>> {
-  let raw: unknown;
-  try {
-    raw = await c.req.json();
-  } catch {
-    fail(400, 'bad_json', 'Corpo da requisição inválido.');
-  }
-  const parsed = schema.safeParse(raw);
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    fail(400, 'invalid', issue?.message || 'Dados inválidos.', issue?.path.join('.') || undefined);
-  }
-  return parsed.data as z.infer<T>;
-}
-
-function clientKey(c: Context) {
-  return c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || c.env?.incoming?.socket?.remoteAddress || 'local';
-}
 
 /** Canonicaliza o nome de canal de texto: "Memes Bons" → "memes-bons". */
 function slugChannel(name: string) {
@@ -152,7 +135,7 @@ function slugChannel(name: string) {
 }
 
 // ---------------------------------------------------------------- app ----
-export function createApi(store: Store, hub: Hub) {
+export function createApi(store: Store, hub: Hub, uploads: Uploads) {
   const app = new Hono<Env>();
 
   app.use('*', cors({ origin: '*', allowHeaders: ['Authorization', 'Content-Type'], maxAge: 600 }));
@@ -188,17 +171,30 @@ export function createApi(store: Store, hub: Hub) {
 
   app.post('/auth/register', async (c) => {
     if (!config.registrationOpen) fail(403, 'closed', 'Este servidor não está aceitando contas novas.');
-    if (!allow(`register:${clientKey(c)}`, 5, 1 / 60)) fail(429, 'slow_down', 'Muitas contas criadas daqui. Espere um pouco.');
+    if (!allow(`register:${clientKey(c)}`, 5, 1 / 300)) fail(429, 'slow_down', 'Muitas contas criadas daqui. Espere um pouco.');
     const input = await body(c, schemas.register);
-    if (store.userByUsername(input.username)) fail(409, 'taken', 'Esse nome de usuário já tem dono.', 'username');
+    // Nome de quem cuida das denúncias não pode ser pego por outra pessoa.
+    if (store.userByUsername(input.username) || config.adminUsers.includes(input.username)) {
+      fail(409, 'taken', 'Esse nome de usuário já tem dono.', 'username');
+    }
+    const recoveryCode = input.recovery ? newRecoveryCode() : undefined;
     const user = store.createUser({
       username: input.username,
       displayName: input.displayName || input.username,
       passwordHash: await hashPassword(input.password),
       accent: ACCENTS[Math.floor(Math.random() * ACCENTS.length)],
+      termsVersion: input.terms === TERMS_VERSION ? TERMS_VERSION : 0,
+      recoveryHash: recoveryCode ? hashRecovery(recoveryCode) : null,
     });
-    return c.json(await issueSession(c, user), 201);
+    return c.json({ ...(await issueSession(c, user)), recoveryCode }, 201);
   });
+
+  function refuseSuspended(user: UserRow) {
+    if (!user.suspended_at) return;
+    const why = user.suspended_reason ? ` Motivo: ${user.suspended_reason}` : '';
+    const contact = config.contactEmail ? ` Para contestar: ${config.contactEmail}` : '';
+    fail(403, 'suspended', `Esta conta foi suspensa por descumprir as regras de uso.${why}${contact}`);
+  }
 
   app.post('/auth/login', async (c) => {
     const input = await body(c, schemas.login);
@@ -213,7 +209,27 @@ export function createApi(store: Store, hub: Hub) {
     if (!(await verifyPassword(input.password, user!.password_hash))) {
       fail(401, 'bad_credentials', 'Usuário ou senha não conferem.');
     }
+    refuseSuspended(user!);
     return c.json(await issueSession(c, user!));
+  });
+
+  // Esqueceu a senha: o código de recuperação vale uma vez e vira outro.
+  app.post('/auth/recover', async (c) => {
+    const input = await body(c, schemas.recover);
+    if (!allow(`recover:${clientKey(c)}`, 8, 1 / 60) || !allow(`recover-user:${input.username}`, 10, 1 / 120)) {
+      fail(429, 'slow_down', 'Muitas tentativas. Espere um pouco e tente de novo.');
+    }
+    const user = store.userByUsername(input.username);
+    if (!user?.recovery_hash || !sameHash(user.recovery_hash, hashRecovery(input.code))) {
+      fail(401, 'bad_code', 'O usuário e o código não conferem.', 'code');
+    }
+    refuseSuspended(user!);
+    const recoveryCode = newRecoveryCode();
+    store.setPassword(user!.id, await hashPassword(input.password));
+    store.setRecovery(user!.id, hashRecovery(recoveryCode));
+    store.deleteAllSessions(user!.id);
+    hub.closeAllFor(user!.id);
+    return c.json({ ...(await issueSession(c, store.userById(user!.id)!)), recoveryCode });
   });
 
   // ------------------------------------------------- daqui pra baixo: logado
@@ -318,10 +334,8 @@ export function createApi(store: Store, hub: Hub) {
     const me = c.get('user');
     const id = c.req.param('id');
     const m = requireMember(id, me.id);
-    if (m.role === 'owner') fail(400, 'owner', 'Quem criou o servidor não pode sair — apague o servidor ou passe a posse.');
-    hub.kickFromServerVoice(id, me.id);
-    hub.toServer(id, { t: 'member.remove', serverId: id, userId: me.id });
-    store.removeMember(id, me.id);
+    if (m.role === 'owner') fail(400, 'owner', 'Quem criou o servidor não pode sair. Apague o servidor.');
+    expel(store, hub, id, me.id);
     return c.json({ ok: true });
   });
 
@@ -344,9 +358,7 @@ export function createApi(store: Store, hub: Hub) {
     const target = requireMember(id, c.req.param('userId'));
     if (target.role === 'owner') fail(403, 'forbidden', 'Não dá para remover o dono do servidor.');
     if (target.role === 'admin' && actor.role !== 'owner') fail(403, 'forbidden', 'Só o dono remove administradores.');
-    hub.kickFromServerVoice(id, target.userId);
-    hub.toServer(id, { t: 'member.remove', serverId: id, userId: target.userId });
-    store.removeMember(id, target.userId);
+    expel(store, hub, id, target.userId);
     return c.json({ ok: true });
   });
 
@@ -413,32 +425,176 @@ export function createApi(store: Store, hub: Hub) {
     const me = c.get('user');
     const { ch } = requireChannel(c.req.param('id'), me.id);
     if (!allow(`msg:${me.id}`, 8, 2)) fail(429, 'slow_down', 'Calma! Você está mandando mensagens rápido demais.');
-    const { content } = await body(c, schemas.message);
-    const message = store.createMessage(ch.id, me.id, content);
+    const input = await body(c, schemas.message);
+    requireOwnUploads(input.attachments, me.id);
+    const created = store.createMessage(ch.id, me.id, input.content);
+    store.claimAttachments(input.attachments, me.id, created.id);
+    const message = store.message(created.id)!;
     hub.toServer(ch.serverId, { t: 'message.create', message, author: store.publicUser(me.id)! });
     return c.json(message, 201);
   });
 
+  /** As imagens anexadas têm que ser da pessoa e ainda não usadas. */
+  function requireOwnUploads(ids: string[], userId: string) {
+    const unique = [...new Set(ids)];
+    if (unique.length !== ids.length || store.unclaimedOwned(unique, userId) !== unique.length) {
+      fail(400, 'bad_attachment', 'Alguma imagem não está mais disponível. Anexe de novo.');
+    }
+  }
+
+  // ------------------------------------------------------------ imagens ---
+  app.post(
+    '/uploads',
+    bodyLimit({
+      maxSize: LIMITS.attachmentBytesMax,
+      onError: (c) => c.json({ error: 'too_big', message: 'Imagem grande demais (máx. 8 MB).' } satisfies ApiError, 413),
+    }),
+    async (c) => {
+      const me = c.get('user');
+      if (!allow(`upload:${me.id}`, 15, 0.3)) fail(429, 'slow_down', 'Muitas imagens de uma vez. Espere um pouco.');
+      const bytes = new Uint8Array(await c.req.arrayBuffer());
+      if (!bytes.length) fail(400, 'empty', 'Arquivo vazio.');
+      const kind = detectImage(bytes);
+      if (!kind) fail(400, 'not_image', 'Só dá para mandar imagem: PNG, JPEG, GIF ou WebP.');
+      if (!uploads.fitsUser(me, bytes.length)) {
+        const mb = Math.round(uploads.userLimit(me.created_at) / 1024 / 1024);
+        fail(413, 'user_full', `Suas imagens já ocupam os ${mb} MB que cabem por pessoa. Apague mensagens antigas com imagem.`);
+      }
+      if (!uploads.fits(bytes.length)) fail(413, 'full', 'O servidor está sem espaço para imagens agora.');
+      const dim = (v: string | undefined) => Math.max(1, Math.min(20000, Math.round(Number(v) || 1)));
+      const attachment = uploads.save(me.id, bytes, kind!, {
+        width: dim(c.req.query('w')),
+        height: dim(c.req.query('h')),
+        name: (c.req.query('name') || '').replace(/[\u0000-\u001f]/g, '').slice(0, 120),
+      });
+      return c.json(attachment, 201);
+    },
+  );
+
+  // ---------------------------------------------- conversas privadas (DM) ---
+  function requireDm(id: string, userId: string) {
+    const t = store.dmThreadFor(id, userId);
+    if (!t) fail(404, 'not_found', 'Conversa não encontrada.');
+    return t!;
+  }
+
+  /** Quem foi bloqueado recebe a mesma resposta de "não dá", sem saber por quê. */
+  function refuseBlocked(me: string, other: string) {
+    if (store.isBlocking(me, other)) fail(403, 'blocked_by_me', 'Você bloqueou esta pessoa. Desbloqueie para conversar.');
+    if (store.isBlocking(other, me)) fail(403, 'unavailable', 'Esta pessoa não está recebendo mensagens suas.');
+  }
+
+  app.post('/dms', async (c) => {
+    const me = c.get('user');
+    const { userId } = await body(c, schemas.openDm);
+    if (userId === me.id) fail(400, 'self', 'Não dá para mandar mensagem para você mesmo.');
+    const other = store.publicUser(userId);
+    if (!other) fail(404, 'not_found', 'Essa pessoa não existe.');
+    if (!store.findDm(me.id, userId)) refuseBlocked(me.id, userId);
+    // Conversa nova só com quem divide servidor (nada de spam de estranho).
+    if (!store.findDm(me.id, userId) && !store.sharesServer(me.id, userId)) {
+      fail(403, 'no_shared_server', 'Vocês precisam estar num mesmo servidor para conversar no privado.');
+    }
+    const { thread, created } = store.openDm(me.id, userId);
+    if (created) {
+      hub.toUser(me.id, { t: 'dm.create', thread, user: other! });
+      hub.toUser(userId, { t: 'dm.create', thread: store.dmThreadFor(thread.id, userId)!, user: store.publicUser(me.id)! });
+      hub.toUser(me.id, { t: 'presence', userId, status: hub.presenceOf(userId) });
+      hub.toUser(userId, { t: 'presence', userId: me.id, status: hub.presenceOf(me.id) });
+    }
+    return c.json(thread, created ? 201 : 200);
+  });
+
+  app.get('/dms/:id/messages', (c) => {
+    const me = c.get('user');
+    const t = requireDm(c.req.param('id'), me.id);
+    const limit = Math.min(100, Math.max(1, Number(c.req.query('limit')) || 50));
+    const messages = store.dmMessages(t.id, c.req.query('before') || null, limit);
+    return c.json({ messages, hasMore: messages.length === limit });
+  });
+
+  app.post('/dms/:id/messages', async (c) => {
+    const me = c.get('user');
+    const t = requireDm(c.req.param('id'), me.id);
+    refuseBlocked(me.id, t.userId);
+    if (!allow(`msg:${me.id}`, 8, 2)) fail(429, 'slow_down', 'Calma! Você está mandando mensagens rápido demais.');
+    const input = await body(c, schemas.message);
+    requireOwnUploads(input.attachments, me.id);
+    const created = store.createDmMessage(t.id, me.id, input.content);
+    store.claimAttachments(input.attachments, me.id, created.id);
+    const message = store.dmMessage(created.id)!;
+    hub.toUsers([me.id, t.userId], { t: 'message.create', message, author: store.publicUser(me.id)! });
+    return c.json(message, 201);
+  });
+
+  // ------------------------------------------------------------ fixados ---
+  app.put('/pins/:channelId', (c) => {
+    const me = c.get('user');
+    const { ch } = requireChannel(c.req.param('channelId'), me.id);
+    if (!store.pinsOf(me.id).includes(ch.id) && store.pinCount(me.id) >= LIMITS.pinsPerUser) {
+      fail(403, 'limit', `No máximo ${LIMITS.pinsPerUser} canais fixados.`);
+    }
+    store.pin(me.id, ch.id);
+    const pins = store.pinsOf(me.id);
+    hub.toUser(me.id, { t: 'pins.update', pins });
+    return c.json({ pins });
+  });
+
+  app.delete('/pins/:channelId', (c) => {
+    const me = c.get('user');
+    store.unpin(me.id, c.req.param('channelId'));
+    const pins = store.pinsOf(me.id);
+    hub.toUser(me.id, { t: 'pins.update', pins });
+    return c.json({ pins });
+  });
+
+  /** Texto vazio só vale se a mensagem tiver imagem. */
+  function checkEdit(msg: Message, content: string) {
+    if (!content && !msg.attachments.length) fail(400, 'invalid', 'Mensagem vazia.', 'content');
+  }
+
   app.patch('/messages/:id', async (c) => {
     const me = c.get('user');
-    const msg = store.message(c.req.param('id'));
-    if (!msg) fail(404, 'not_found', 'Mensagem não encontrada.');
-    const { ch } = requireChannel(msg!.channelId, me.id);
-    if (msg!.authorId !== me.id) fail(403, 'forbidden', 'Só quem escreveu pode editar.');
-    const { content } = await body(c, schemas.message);
-    const message = store.editMessage(msg!.id, content);
-    hub.toServer(ch.serverId, { t: 'message.update', message });
+    const id = c.req.param('id');
+    const msg = store.message(id);
+    if (msg) {
+      const { ch } = requireChannel(msg.channelId, me.id);
+      if (msg.authorId !== me.id) fail(403, 'forbidden', 'Só quem escreveu pode editar.');
+      const { content } = await body(c, schemas.edit);
+      checkEdit(msg, content);
+      const message = store.editMessage(msg.id, content);
+      hub.toServer(ch.serverId, { t: 'message.update', message });
+      return c.json(message);
+    }
+    const dm = store.dmMessage(id);
+    if (!dm) fail(404, 'not_found', 'Mensagem não encontrada.');
+    const t = requireDm(dm!.channelId, me.id);
+    if (dm!.authorId !== me.id) fail(403, 'forbidden', 'Só quem escreveu pode editar.');
+    refuseBlocked(me.id, t.userId);
+    const { content } = await body(c, schemas.edit);
+    checkEdit(dm!, content);
+    const message = store.editDmMessage(dm!.id, content);
+    hub.toUsers([me.id, t.userId], { t: 'message.update', message });
     return c.json(message);
   });
 
   app.delete('/messages/:id', (c) => {
     const me = c.get('user');
-    const msg = store.message(c.req.param('id'));
-    if (!msg) fail(404, 'not_found', 'Mensagem não encontrada.');
-    const { ch, member } = requireChannel(msg!.channelId, me.id);
-    if (msg!.authorId !== me.id && member.role === 'member') fail(403, 'forbidden', 'Você não pode apagar isso.');
-    store.deleteMessage(msg!.id);
-    hub.toServer(ch.serverId, { t: 'message.delete', channelId: ch.id, id: msg!.id });
+    const id = c.req.param('id');
+    const msg = store.message(id);
+    if (msg) {
+      const { member } = requireChannel(msg.channelId, me.id);
+      if (msg.authorId !== me.id && member.role === 'member') fail(403, 'forbidden', 'Você não pode apagar isso.');
+      removeMessage(store, hub, msg);
+    } else {
+      const dm = store.dmMessage(id);
+      if (!dm) fail(404, 'not_found', 'Mensagem não encontrada.');
+      requireDm(dm!.channelId, me.id);
+      if (dm!.authorId !== me.id) fail(403, 'forbidden', 'Só quem escreveu pode apagar.');
+      removeMessage(store, hub, dm!);
+    }
+    // As imagens da mensagem saem do disco na hora (não esperam a faxina).
+    setImmediate(() => uploads.gc());
     return c.json({ ok: true });
   });
 
@@ -477,6 +633,7 @@ export function createApi(store: Store, hub: Hub) {
     if (!allow(`invite-join:${me.id}`, 10, 0.2)) fail(429, 'slow_down', 'Calma aí.');
     const inv = validInvite(c.req.param('code'));
     const serverId = inv.serverId;
+    if (store.isBanned(serverId, me.id)) fail(403, 'banned', 'Você foi banido deste servidor.');
     if (!store.member(serverId, me.id)) {
       if (store.serverCountOf(me.id) >= LIMITS.serversPerUser) fail(403, 'limit', 'Você já está no máximo de servidores.');
       const member = store.addMember(serverId, me.id);
@@ -521,6 +678,8 @@ export function createApi(store: Store, hub: Hub) {
     if (!track) fail(404, 'not_found', 'Essa música não existe no Spotify (ou não toca por aqui).');
     return c.json({ track });
   });
+
+  mountSafety(app, { store, hub, uploads, requireMember });
 
   return app;
 }

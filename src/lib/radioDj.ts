@@ -30,7 +30,7 @@ function forget() {
 /** Confere tudo o que dá para conferir antes de pedir para ser o DJ. */
 export async function becomeDj(channelId: ID) {
   const bridge = window.eloDesktop;
-  if (!bridge?.startRadioAudio) return toast('Ser o DJ funciona no app desktop da Sintonia (Windows).', 'error');
+  if (!bridge?.startRadioAudio || bridge.store) return toast('Ser o DJ funciona no app desktop da Sintonia (Windows).', 'error');
   const caps = await bridge.capabilities();
   if (!caps.appAudio) return toast('Ser o DJ precisa do Windows 10 (versão 2004) ou mais novo.', 'error');
   const sp = useSpotify.getState();

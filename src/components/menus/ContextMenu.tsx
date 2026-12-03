@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { deleteMessage, kickMember, leaveServer, setMemberRole } from '../../lib/actions.ts';
+import { deleteMessage, kickMember, leaveServer, setMemberRole, startDm, togglePin } from '../../lib/actions.ts';
+import { askBlock, setBlocked } from '../../lib/safety.ts';
 import { settings, useSettings } from '../../lib/settings.ts';
 import { usePresence } from '../../lib/motion.ts';
 import { get, markRead, openMenu, openModal, setState, toast, useStore, channelsOf } from '../../lib/store.ts';
@@ -101,8 +102,10 @@ function UserMenu({ userId, serverId, done }: { userId: string; serverId?: strin
   const volume = useSettings((s) => s.userVolumes[userId] ?? 1);
   const muted = useSettings((s) => Boolean(s.locallyMuted[userId]));
   const inMyVoice = useVoice((s) => Object.values(s.remote).some((r) => r.userId === userId));
+  const blocked = useStore((s) => s.blocked.includes(userId));
   const isMe = me?.id === userId;
   if (!user) return null;
+  const canRemove = serverId && target && !isMe && target.role !== 'owner' && (myRole === 'owner' || (myRole === 'admin' && target.role === 'member'));
 
   const setVolume = (v: number) => settings().set({ userVolumes: { ...settings().userVolumes, [userId]: v } });
   const toggleMute = () => settings().set({ locallyMuted: { ...settings().locallyMuted, [userId]: !muted } });
@@ -110,6 +113,7 @@ function UserMenu({ userId, serverId, done }: { userId: string; serverId?: strin
   return (
     <>
       <Item onClick={() => (done(), openModal({ kind: 'profile', userId }))}>Ver perfil</Item>
+      {!isMe && !blocked && <Item onClick={() => (done(), startDm(userId))}>Mandar mensagem</Item>}
       {!isMe && inMyVoice && (
         <>
           <div className="menu-sep" />
@@ -140,7 +144,17 @@ function UserMenu({ userId, serverId, done }: { userId: string; serverId?: strin
           {target.role === 'admin' ? 'Tirar admin' : 'Tornar admin'}
         </Item>
       )}
-      {serverId && target && !isMe && target.role !== 'owner' && (myRole === 'owner' || (myRole === 'admin' && target.role === 'member')) && (
+      {!isMe && (
+        <>
+          <div className="menu-sep" />
+          <Item onClick={() => (done(), blocked ? setBlocked(userId, false) : askBlock(userId))}>{blocked ? 'Desbloquear' : 'Bloquear'}</Item>
+          <Item danger onClick={() => (done(), openModal({ kind: 'report', what: 'user', id: userId }))}>
+            Denunciar
+          </Item>
+        </>
+      )}
+      {canRemove && <div className="menu-sep" />}
+      {canRemove && (
         <Item
           danger
           onClick={() => {
@@ -156,6 +170,11 @@ function UserMenu({ userId, serverId, done }: { userId: string; serverId?: strin
           }}
         >
           Remover do servidor
+        </Item>
+      )}
+      {canRemove && (
+        <Item danger onClick={() => (done(), openModal({ kind: 'ban', serverId, userId }))}>
+          Banir do servidor
         </Item>
       )}
     </>
@@ -200,7 +219,12 @@ function MessageMenu({ messageId, done }: { messageId: string; done: () => void 
       >
         Ver perfil do autor
       </Item>
-      {canDelete && <div className="menu-sep" />}
+      {(canDelete || !mine) && <div className="menu-sep" />}
+      {!mine && (
+        <Item danger onClick={() => (done(), openModal({ kind: 'report', what: 'message', id: msg.id }))}>
+          Denunciar mensagem
+        </Item>
+      )}
       {canDelete && (
         <Item
           danger
@@ -219,9 +243,11 @@ function MessageMenu({ messageId, done }: { messageId: string; done: () => void 
 function ChannelMenu({ channelId, done }: { channelId: string; done: () => void }) {
   const ch = useStore((s) => s.channels[channelId]);
   const role = useStore((s) => (ch ? s.servers[ch.serverId]?.role : undefined));
+  const pinned = useStore((s) => s.pins.includes(channelId));
   if (!ch) return null;
   return (
     <>
+      <Item onClick={() => (done(), togglePin(ch.id))}>{pinned ? 'Desafixar' : 'Fixar no topo'}</Item>
       <Item onClick={() => (markRead(ch.id), done())}>{ch.type === 'voice' ? 'Marcar chat como lido' : 'Marcar como lido'}</Item>
       {role !== 'member' && (
         <>
@@ -259,6 +285,9 @@ function ServerMenu({ serverId, done }: { serverId: string; done: () => void }) 
       {server.role !== 'owner' && (
         <>
           <div className="menu-sep" />
+          <Item danger onClick={() => (done(), openModal({ kind: 'report', what: 'server', id: serverId }))}>
+            Denunciar servidor
+          </Item>
           <Item
             danger
             onClick={() => {

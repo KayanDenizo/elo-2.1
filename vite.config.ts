@@ -11,7 +11,9 @@ const CSP = [
   "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
   // i.scdn.co: capas de álbum e fotos de perfil do Spotify (rádio da sala)
-  "img-src 'self' data: blob: https://i.scdn.co",
+  // imagens do chat vêm do servidor da Sintonia (outra origem no app instalado,
+  // e o endereço do servidor é configurável) + capas do Spotify
+  "img-src 'self' data: blob: http: https:",
   "media-src 'self' blob: mediastream:",
   "font-src 'self' data:",
   "connect-src 'self' http: https: ws: wss:",

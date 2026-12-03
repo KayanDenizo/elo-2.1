@@ -5,6 +5,11 @@
 
 export type ID = string;
 
+/** Muda quando as regras de uso mudam de verdade: quem já tem conta aceita de novo. */
+export const TERMS_VERSION = 1;
+/** Idade mínima das regras de uso. */
+export const MIN_AGE = 18;
+
 export const LIMITS = {
   usernameMin: 3,
   usernameMax: 24,
@@ -20,7 +25,29 @@ export const LIMITS = {
   serversPerUser: 50,
   channelsPerServer: 60,
   voicePerChannel: 8,
+  /** imagem enviada no chat (depois de o app comprimir) */
+  attachmentBytesMax: 8 * 1024 * 1024,
+  attachmentsPerMessage: 10,
+  pinsPerUser: 30,
+  reportDetailsMax: 500,
+  blocksPerUser: 500,
 } as const;
+
+/** Motivos de denúncia, na ordem em que aparecem. */
+export const REPORT_CATEGORIES = ['harassment', 'hate', 'violence', 'sexual', 'minors', 'illegal', 'impersonation', 'spam', 'other'] as const;
+export type ReportCategory = (typeof REPORT_CATEGORIES)[number];
+export type ReportKind = 'message' | 'user' | 'server';
+
+/**
+ * Efeito de entrada/saída da sala de voz — cada pessoa escolhe o seu, e todo
+ * mundo vê.
+ *   portal      → o portal verde (com a cor escolhida)
+ *   sandevistan → tempo desacelera, rastro de imagens coloridas
+ *   roadrunner  → túnel pintado na parede; alguém passa reto por ele (bip-bip!)
+ *   vergil      → cortes no espaço; a pessoa sai (e volta) por um rasgo
+ */
+export const VOICE_EFFECTS = ['portal', 'sandevistan', 'roadrunner', 'vergil'] as const;
+export type VoiceEffect = (typeof VOICE_EFFECTS)[number];
 
 /** Cores de destaque que a pessoa pode escolher. Quentes e frias, nada neon. */
 export const ACCENTS = [
@@ -67,10 +94,19 @@ export interface PublicUser {
   statusText: string;
   /** Cor do portal de onde a pessoa sai ao entrar numa sala de voz (PORTAL_COLORS). */
   portalColor: string;
+  /** Efeito de entrada/saída da sala de voz. */
+  voiceEffect: VoiceEffect;
   createdAt: number;
 }
 
-export type Me = PublicUser;
+export interface Me extends PublicUser {
+  /** cuida das denúncias deste servidor (ADMIN_USERS) */
+  isAdmin: boolean;
+  /** tem código de recuperação guardado */
+  hasRecovery: boolean;
+  /** última versão das regras de uso que aceitou (0 = nenhuma) */
+  termsVersion: number;
+}
 
 export interface Channel {
   id: ID;
@@ -100,13 +136,34 @@ export interface Member {
   joinedAt: number;
 }
 
+/** Imagem enviada no chat. `url` é relativa ao servidor (/uploads/…). */
+export interface Attachment {
+  id: ID;
+  url: string;
+  mime: string;
+  size: number;
+  width: number;
+  height: number;
+  name: string;
+}
+
 export interface Message {
   id: ID;
+  /** canal do servidor ou conversa privada (DmThread.id) */
   channelId: ID;
   authorId: ID;
   content: string;
   createdAt: number;
   editedAt: number | null;
+  attachments: Attachment[];
+}
+
+/** Conversa privada entre duas pessoas. `userId` é sempre a OUTRA pessoa. */
+export interface DmThread {
+  id: ID;
+  userId: ID;
+  createdAt: number;
+  lastMessageId: ID | null;
 }
 
 export interface Invite {
@@ -121,6 +178,57 @@ export interface InvitePreview {
   code: string;
   server: { id: ID; name: string; accent: string; icon: string | null; memberCount: number };
   alreadyMember: boolean;
+}
+
+/** Pessoa banida de um servidor. */
+export interface ServerBan {
+  user: PublicUser;
+  reason: string;
+  createdAt: number;
+}
+
+/** Denúncia como o admin vê. `snapshot` é o conteúdo na hora em que denunciaram. */
+export interface Report {
+  id: ID;
+  kind: ReportKind;
+  category: ReportCategory;
+  details: string;
+  createdAt: number;
+  status: 'open' | 'removed' | 'suspended' | 'removed_suspended' | 'dismissed';
+  resolvedAt: number | null;
+  reporter: { id: ID; username: string; displayName: string } | null;
+  target: { id: ID; username: string; displayName: string; suspended: boolean; isAdmin: boolean } | null;
+  /** quantas denúncias abertas são sobre a mesma coisa */
+  count: number;
+  snapshot: {
+    content?: string;
+    attachments?: Attachment[];
+    where?: string;
+    createdAt?: number;
+    displayName?: string;
+    username?: string;
+    bio?: string;
+    statusText?: string;
+    avatar?: string | null;
+    serverName?: string;
+    serverIcon?: string | null;
+    memberCount?: number;
+  };
+  /** o conteúdo denunciado ainda existe */
+  live: boolean;
+}
+
+export interface SuspendedUser {
+  user: PublicUser;
+  reason: string;
+  suspendedAt: number;
+}
+
+/** O que acontece com cada servidor meu se eu apagar a conta. `heir` null = o servidor some. */
+export interface DeletionPlan {
+  servers: { id: ID; name: string; heir: string | null }[];
+  messages: number;
+  conversations: number;
 }
 
 export interface VoiceState {
@@ -199,6 +307,8 @@ export interface IceConfig {
 export interface AuthResponse {
   token: string;
   user: Me;
+  /** código de recuperação novo: só aparece esta vez */
+  recoveryCode?: string;
 }
 
 export interface ApiError {
@@ -253,6 +363,14 @@ export type ServerEvent =
       spotify: { clientId: string; search: boolean } | null;
       /** versão do app publicada em /updates (null = nenhuma) */
       latestApp: string | null;
+      /** conversas privadas da pessoa */
+      dms: DmThread[];
+      /** canais fixados no topo da lista (por pessoa) */
+      pins: ID[];
+      /** quem eu bloqueei */
+      blocked: ID[];
+      /** denúncias esperando (só para quem é admin do servidor) */
+      openReports: number;
     }
   | { t: 'pong' }
   | { t: 'error'; message: string }
@@ -279,4 +397,10 @@ export type ServerEvent =
   | { t: 'rtc.signal'; from: ID; fromUser: ID; data: RtcSignal }
   | { t: 'music.state'; state: MusicState; now: number; by?: ID; did?: string }
   | { t: 'music.clear'; channelId: ID }
-  | { t: 'app.update'; version: string };
+  | { t: 'app.update'; version: string }
+  | { t: 'dm.create'; thread: DmThread; user: PublicUser }
+  | { t: 'pins.update'; pins: ID[] }
+  | { t: 'blocks.update'; blocked: ID[] }
+  /** Conta apagada: some com a pessoa, as mensagens e as conversas dela. */
+  | { t: 'user.delete'; userId: ID }
+  | { t: 'reports.update'; open: number };

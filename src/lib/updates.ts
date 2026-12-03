@@ -16,6 +16,12 @@ interface UpdateUi {
   latest: string | null;
   percent: number;
   error: string | null;
+  /** a atualização para esta versão não instalou */
+  failed: string | null;
+  /** sobrou uma instalação antiga "para todos os usuários" (até a 3.4.0 dava para escolher) */
+  oldCopy: { version: string | null } | null;
+  /** o Windows deste PC barra instalador sem assinatura */
+  smartAppControl: boolean;
   /** clicou em "Atualizar": instala sozinho quando terminar de baixar (se não estiver em call) */
   autoInstall: boolean;
 }
@@ -26,6 +32,9 @@ export const useUpdate = create<UpdateUi>(() => ({
   latest: null,
   percent: 0,
   error: null,
+  failed: null,
+  oldCopy: null,
+  smartAppControl: false,
   autoInstall: false,
 }));
 const set = useUpdate.setState;
@@ -89,28 +98,79 @@ export async function downloadUpdate() {
   if (!ok && useUpdate.getState().status === 'downloading') set({ status: 'error', error: 'O download falhou. Tente de novo.' });
 }
 
+let installing = false;
+/** Instala em silêncio. Avisa antes: nesse meio-tempo não há nada na tela. */
 export function installUpdate() {
-  window.eloDesktop?.installUpdate?.();
+  if (installing) return;
+  installing = true;
+  toast('A Sintonia vai fechar, instalar e reabrir sozinha. Pode levar um minuto: não abra ela antes.', 'ok');
+  setTimeout(async () => {
+    await window.eloDesktop?.installUpdate?.();
+    installing = false;
+  }, 3500);
+}
+
+/** Plano B: baixa o instalador pelo navegador. */
+export async function downloadInstaller() {
+  const { failed, latest } = useUpdate.getState();
+  const version = newer(latest, failed) ? latest : failed;
+  if (!version) return;
+  const ok = await window.eloDesktop?.downloadInstaller?.(getStore().serverUrl, version);
+  if (ok) toast('O navegador está baixando o instalador. Feche a Sintonia antes de abrir ele.', 'info');
+  else toast('Não consegui abrir o navegador.', 'error');
+}
+
+/** Link da Sintonia na Microsoft Store, quando ela estiver publicada. */
+export const STORE_URL = (import.meta.env.VITE_STORE_URL as string | undefined) || '';
+
+/** Com Smart App Control nenhum instalador nosso abre: só a Store ou o navegador. */
+export function openSafeVersion() {
+  window.open(STORE_URL || getStore().serverUrl, '_blank');
+}
+
+export function dismissFailed() {
+  set({ failed: null });
+  window.eloDesktop?.dismissFailedUpdate?.();
+}
+
+const OLD_COPY_KEY = 'sintonia.oldCopyLater';
+/** O aviso da cópia antiga aparece uma vez; depois fica só nas configurações. */
+export const oldCopyPostponed = () => localStorage.getItem(OLD_COPY_KEY) === '1';
+export const postponeOldCopy = () => localStorage.setItem(OLD_COPY_KEY, '1');
+
+export async function removeOldCopy() {
+  if (!(await window.eloDesktop?.removeOldCopy?.())) toast('Não consegui abrir o desinstalador da cópia antiga.', 'error');
+}
+
+async function loadStatus() {
+  const s = await window.eloDesktop?.updateStatus?.();
+  if (s) set({ failed: s.failed?.version ?? null, oldCopy: s.oldCopy, smartAppControl: Boolean(s.smartAppControl) });
 }
 
 export function startUpdates() {
   const bridge = window.eloDesktop;
-  if (!bridge?.onUpdateEvent) {
+  if (!bridge?.onUpdateEvent || bridge.store) {
     set({ status: 'unsupported' });
     return;
   }
   bridge.onUpdateEvent((e) => {
     if (e.kind === 'progress') set({ percent: e.percent });
     else if (e.kind === 'error') set({ status: 'error', error: e.message });
+    else if (e.kind === 'install-failed') set({ status: 'error', error: `O Windows não deixou instalar a ${e.version}.`, failed: e.version });
     else if (e.kind === 'downloaded') {
       set({ status: 'ready', latest: e.version, percent: 100 });
       // Pediu para atualizar e não está numa call: reinicia já. Numa call,
       // espera a pessoa decidir (reiniciar derruba a voz).
       if (useUpdate.getState().autoInstall && !useVoice.getState().channelId) {
-        toast('Atualização baixada. Reiniciando…', 'ok');
-        setTimeout(installUpdate, 900);
+        installUpdate();
       }
     }
+  });
+
+  loadStatus();
+  // Voltou para a janela depois de passar pelo desinstalador? A cópia já pode ter sumido.
+  window.addEventListener('focus', () => {
+    if (useUpdate.getState().oldCopy) loadStatus();
   });
 
   // Confere quando conecta e sempre que o servidor anunciar uma versão nova.

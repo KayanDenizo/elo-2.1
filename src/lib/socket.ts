@@ -51,7 +51,9 @@ export function connectSocket() {
     ws = null;
     if (pingTimer) clearInterval(pingTimer);
     if (ev.code === 4003) {
-      toast('Sua sessão expirou. Entre de novo.', 'error');
+      if (ev.reason === 'deleted') toast('Sua conta foi apagada.', 'ok');
+      else if (ev.reason === 'suspended') toast('Esta conta foi suspensa por descumprir as regras de uso.', 'error');
+      else toast('Sua sessão expirou. Entre de novo.', 'error');
       signOutLocal();
       wanted = false;
       return;

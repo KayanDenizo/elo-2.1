@@ -1,6 +1,7 @@
 import {
   CaretDown,
   ChatCircleDots,
+  PushPin,
   Check,
   Copy,
   GearSix,
@@ -32,9 +33,12 @@ import { useSettings } from '../../lib/settings.ts';
 import { send, setPresence } from '../../lib/socket.ts';
 import {
   channelsOf,
+  dmList,
   get,
+  isDmUnread,
   isUnread,
   openChannel,
+  openDm,
   openMenu,
   openModal,
   setState,
@@ -44,6 +48,7 @@ import {
 } from '../../lib/store.ts';
 import { useVoice, voice } from '../../lib/voice/engine.ts';
 import { Portal } from '../fx/Portal.tsx';
+import { RowFx } from '../fx/VoiceFx.tsx';
 import { Avatar, IconButton, ServerIcon, useDismiss } from '../ui/index.tsx';
 import { Equalizer } from '../voice/RadioPanel.tsx';
 
@@ -51,11 +56,15 @@ import { Equalizer } from '../voice/RadioPanel.tsx';
 export function ServerSidebar({ serverId }: { serverId: ID }) {
   const server = useStore((s) => s.servers[serverId]);
   const channels = useStore(useShallow((s) => channelsOf(s, serverId)));
+  const pins = useStore((s) => s.pins);
   const menuOpen = useStore((s) => s.menu?.kind === 'server' && s.menu.id === serverId && Boolean(s.menu.anchored));
   if (!server) return <aside className="sidebar" />;
   const admin = server.role !== 'member';
-  const text = channels.filter((c) => c.type === 'text');
-  const voiceChannels = channels.filter((c) => c.type === 'voice');
+  // Fixados sobem para o topo (na ordem em que foram fixados) e saem da seção de origem.
+  const pinned = pins.map((id) => channels.find((c) => c.id === id)).filter((c): c is Channel => Boolean(c));
+  const isPinned = (c: Channel) => pins.includes(c.id);
+  const text = channels.filter((c) => c.type === 'text' && !isPinned(c));
+  const voiceChannels = channels.filter((c) => c.type === 'voice' && !isPinned(c));
 
   return (
     <aside className="sidebar">
@@ -80,6 +89,14 @@ export function ServerSidebar({ serverId }: { serverId: ID }) {
           <UserPlus size={16} weight="bold" />
           Chamar a galera
         </button>
+
+        {pinned.length > 0 && (
+          <ChannelSection label="Fixados" icon={<PushPin size={11} weight="fill" />}>
+            {pinned.map((c) =>
+              c.type === 'text' ? <TextChannelRow key={c.id} channel={c} canSort={false} /> : <VoiceChannelRow key={c.id} channel={c} canSort={false} />,
+            )}
+          </ChannelSection>
+        )}
 
         <ChannelSection label="Texto" serverId={serverId} type="text" onAdd={admin ? () => openModal({ kind: 'create-channel', serverId, type: 'text' }) : undefined}>
           {text.map((c) => (
@@ -187,12 +204,17 @@ function useChannelSort(channel: Channel, canSort: boolean) {
 function ChannelSection({
   label,
   onAdd,
+  addLabel,
+  icon,
   children,
   serverId,
   type,
 }: {
   label: string;
   onAdd?: () => void;
+  /** texto do botão "+" (padrão: criar canal) */
+  addLabel?: string;
+  icon?: React.ReactNode;
   children: React.ReactNode;
   /** com servidor e tipo, a seção acompanha quando um canal dela está sendo arrastado */
   serverId?: ID;
@@ -202,10 +224,13 @@ function ChannelSection({
   return (
     <section className="ch-section">
       <header className="ch-section-head">
-        <span className="label">{label}</span>
+        <span className="label">
+          {icon && <span className="ch-section-icon">{icon}</span>}
+          {label}
+        </span>
         <i className="ch-section-rule" />
         {onAdd && (
-          <button className="ch-add" onClick={onAdd} aria-label={`Criar canal de ${label.toLowerCase()}`} data-tip="Criar canal">
+          <button className="ch-add" onClick={onAdd} aria-label={addLabel ?? `Criar canal de ${label.toLowerCase()}`} data-tip={addLabel ?? 'Criar canal'}>
             <Plus size={13} weight="bold" />
           </button>
         )}
@@ -382,7 +407,8 @@ export function VoiceUserRow({ state: v, leaving = false }: { state: VoiceState;
   // Arrastar: eu mesmo sempre; os outros, se eu for dono/admin do servidor.
   const canDrag = useStore((s) => !leaving && (v.userId === s.me?.id || ['owner', 'admin'].includes(s.servers[v.serverId]?.role ?? '')));
   const dragging = useVoiceDrag((s) => s.drag?.sessionId === v.sessionId);
-  const cls = [leaving ? 'is-leaving' : arriving ? 'is-arriving' : '', dragging ? 'is-drag-source' : ''].filter(Boolean).join(' ');
+  const effect = user?.voiceEffect ?? 'portal';
+  const cls = [`fx-${effect}`, leaving ? 'is-leaving' : arriving ? 'is-arriving' : '', dragging ? 'is-drag-source' : ''].filter(Boolean).join(' ');
   return (
     <li className={cls || undefined} style={{ '--portal-c': user?.portalColor } as CSSProperties} aria-hidden={leaving || undefined}>
       <button
@@ -406,7 +432,7 @@ export function VoiceUserRow({ state: v, leaving = false }: { state: VoiceState;
         }}
       >
         <span className="voice-user-avatar">
-          {leaving ? <Portal size={34} mini className="leave-portal" /> : arriving && <Portal size={34} mini className="arrive-portal" />}
+          <RowFx effect={effect} phase={leaving ? 'out' : arriving ? 'in' : null} />
           <Avatar user={user} size={22} speaking={speaking && !v.muted} levelKey={connected ? (isMe ? 'self' : `voice:${v.sessionId}`) : null} />
         </span>
         <span className={`voice-user-name${speaking && !v.muted ? ' is-speaking' : ''}`}>{user?.displayName}</span>
@@ -436,6 +462,7 @@ export function HomeSidebar() {
         <span className="sidebar-title">Início</span>
       </div>
       <div className="sidebar-scroll">
+        <DmSection />
         <ChannelSection label="Em voz agora">
           {active.length === 0 && <li className="ch-empty">Ninguém em voz. Silêncio de rádio.</li>}
           {active.map((c) => (
@@ -446,6 +473,54 @@ export function HomeSidebar() {
       <VoicePanel />
       <UserPanel />
     </aside>
+  );
+}
+
+function DmSection() {
+  const threads = useStore(useShallow((s) => dmList(s)));
+  return (
+    <ChannelSection label="Mensagens diretas" onAdd={() => openModal({ kind: 'new-dm' })} addLabel="Nova conversa">
+      {threads.length === 0 && (
+        <li className="ch-empty">
+          Ninguém no privado ainda. Clique no <b>+</b> ou no perfil de alguém e mande um oi.
+        </li>
+      )}
+      {threads.map((t) => (
+        <DmRow key={t.id} threadId={t.id} />
+      ))}
+    </ChannelSection>
+  );
+}
+
+function DmRow({ threadId }: { threadId: ID }) {
+  const thread = useStore((s) => s.dms[threadId]);
+  const user = useStore((s) => (thread ? s.users[thread.userId] : undefined));
+  const status = useStore((s) => (thread ? (s.presence[thread.userId] ?? 'offline') : 'offline'));
+  const active = useStore((s) => s.view.kind === 'dm' && s.view.threadId === threadId);
+  const unread = useStore((s) => !active && Boolean(thread) && isDmUnread(s, thread!));
+  const typing = useStore((s) => {
+    const t = thread ? s.typing[threadId]?.[thread.userId] : 0;
+    return Boolean(t && t > Date.now());
+  });
+  if (!thread) return null;
+  return (
+    <li>
+      <button
+        className={`dm-row${active ? ' is-active' : ''}${unread ? ' is-unread' : ''}`}
+        onClick={() => openDm(threadId)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          openMenu({ x: e.clientX, y: e.clientY, kind: 'user', id: thread.userId });
+        }}
+      >
+        <Avatar user={user} size={30} status={status} ring={active ? 'var(--ink-4)' : 'var(--ink-1)'} />
+        <span className="dm-row-text">
+          <span className="dm-row-name">{user?.displayName ?? 'alguém'}</span>
+          <span className="dm-row-sub">{typing ? 'digitando…' : user?.statusText || `@${user?.username ?? ''}`}</span>
+        </span>
+        {unread && <i className="dm-row-dot" aria-label="mensagem nova" />}
+      </button>
+    </li>
   );
 }
 

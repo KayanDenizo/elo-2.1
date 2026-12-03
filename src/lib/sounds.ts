@@ -2,6 +2,7 @@
 // Bipes curtos e secos, tipo rádio de estúdio, em vez do "plim" genérico.
 // Entrar e sair da sala é um portal: um "vuuum" de ruído filtrado subindo
 // (ou descendo) com um tom que treme por baixo.
+import type { VoiceEffect } from '../../shared/protocol.ts';
 import { settings } from './settings.ts';
 
 let ctx: AudioContext | null = null;
@@ -74,12 +75,146 @@ function whoosh(c: AudioContext, at: number, dur: number, from: number, to: numb
 
 export type Sound = 'join' | 'leave' | 'selfJoin' | 'selfLeave' | 'mute' | 'unmute' | 'message' | 'live' | 'liveEnd' | 'portal';
 
-export function play(sound: Sound) {
+/** Ruído branco (para whoosh, lâmina, poeira). */
+function noise(c: AudioContext, dur: number) {
+  const len = Math.max(1, Math.floor(c.sampleRate * dur));
+  const buf = c.createBuffer(1, len, c.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  const src = c.createBufferSource();
+  src.buffer = buf;
+  return src;
+}
+
+function env(c: AudioContext, at: number, attack: number, dur: number, peak: number) {
+  const g = c.createGain();
+  g.gain.setValueAtTime(0, at);
+  g.gain.linearRampToValueAtTime(peak, at + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+  return g;
+}
+
+/** Sandevistan: o tempo "freia" (tom despencando), brilho metálico e uma batida. */
+function sandevistan(c: AudioContext, t: number, out: boolean, big: boolean) {
+  const k = big ? 1 : 0.6;
+  const saw = c.createOscillator();
+  saw.type = 'sawtooth';
+  const lp = c.createBiquadFilter();
+  lp.type = 'lowpass';
+  const [f0, f1] = out ? [120, 900] : [900, 110];
+  saw.frequency.setValueAtTime(f0, t);
+  saw.frequency.exponentialRampToValueAtTime(f1, t + 0.5);
+  lp.frequency.setValueAtTime(out ? 400 : 2600, t);
+  lp.frequency.exponentialRampToValueAtTime(out ? 2600 : 380, t + 0.5);
+  saw.connect(lp).connect(env(c, t, 0.02, 0.55, 0.07 * k)).connect(c.destination);
+  saw.start(t);
+  saw.stop(t + 0.6);
+  for (const [i, f] of [1318.5, 1760, 2637].entries()) {
+    const o = c.createOscillator();
+    o.type = 'sine';
+    o.frequency.value = f;
+    const trem = c.createOscillator();
+    trem.frequency.value = 17 + i * 3;
+    const depth = c.createGain();
+    depth.gain.value = 0.01 * k;
+    const g = env(c, t + 0.04 + i * 0.03, 0.03, 0.6, 0.022 * k);
+    trem.connect(depth).connect(g.gain);
+    o.connect(g).connect(c.destination);
+    o.start(t);
+    trem.start(t);
+    o.stop(t + 0.75);
+    trem.stop(t + 0.75);
+  }
+  const thump = c.createOscillator();
+  thump.type = 'sine';
+  thump.frequency.setValueAtTime(90, t + 0.42);
+  thump.frequency.exponentialRampToValueAtTime(45, t + 0.62);
+  thump.connect(env(c, t + 0.42, 0.008, 0.25, 0.22 * k)).connect(c.destination);
+  thump.start(t + 0.42);
+  thump.stop(t + 0.7);
+}
+
+/** Túnel pintado: o deslocamento de ar e o "bip-bip". */
+function roadrunner(c: AudioContext, t: number, out: boolean, big: boolean) {
+  const k = big ? 1 : 0.6;
+  const dash = noise(c, 0.45);
+  const bp = c.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.Q.value = 2.5;
+  bp.frequency.setValueAtTime(out ? 700 : 3200, t);
+  bp.frequency.exponentialRampToValueAtTime(out ? 3200 : 600, t + 0.4);
+  dash.connect(bp).connect(env(c, t, 0.05, 0.42, 0.16 * k)).connect(c.destination);
+  dash.start(t);
+  dash.stop(t + 0.46);
+  // bip-bip: dois toques curtos, o segundo um pouco mais grave (Doppler indo embora)
+  const beeps = out ? [1180, 1010] : [1250, 1150];
+  beeps.forEach((f, i) => {
+    const at = t + (out ? 0.1 : 0.42) + i * 0.16;
+    const o = c.createOscillator();
+    o.type = 'square';
+    o.frequency.setValueAtTime(f, at);
+    o.frequency.linearRampToValueAtTime(f * 0.94, at + 0.08);
+    const lp = c.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 3800;
+    o.connect(lp).connect(env(c, at, 0.004, 0.09, 0.05 * k)).connect(c.destination);
+    o.start(at);
+    o.stop(at + 0.11);
+  });
+}
+
+/** Corte dimensional: golpes de lâmina com zunido metálico e um estrondo grave. */
+function vergil(c: AudioContext, t: number, out: boolean, big: boolean) {
+  const k = big ? 1 : 0.6;
+  const cuts = big ? [0, 0.09, 0.16, 0.22, 0.27] : [0, 0.1, 0.18];
+  cuts.forEach((d, i) => {
+    const at = t + d;
+    const n = noise(c, 0.12);
+    const hp = c.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.Q.value = 1.4;
+    hp.frequency.setValueAtTime(9000 - i * 700, at);
+    hp.frequency.exponentialRampToValueAtTime(2200, at + 0.08);
+    n.connect(hp).connect(env(c, at, 0.003, 0.1, 0.13 * k)).connect(c.destination);
+    n.start(at);
+    n.stop(at + 0.12);
+    for (const f of [2900 + i * 130, 4350 + i * 90]) {
+      const o = c.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = f;
+      o.connect(env(c, at + 0.01, 0.004, 0.45, 0.018 * k)).connect(c.destination);
+      o.start(at);
+      o.stop(at + 0.5);
+    }
+  });
+  const boomAt = t + (out ? 0.42 : 0.36);
+  const boom = c.createOscillator();
+  boom.type = 'sine';
+  boom.frequency.setValueAtTime(out ? 70 : 110, boomAt);
+  boom.frequency.exponentialRampToValueAtTime(out ? 32 : 48, boomAt + 0.5);
+  boom.connect(env(c, boomAt, 0.01, 0.6, 0.3 * k)).connect(c.destination);
+  boom.start(boomAt);
+  boom.stop(boomAt + 0.65);
+}
+
+/** Entrar/sair com efeito: cada efeito tem o seu som (o portal usa o whoosh de sempre). */
+function effectSound(c: AudioContext, t: number, sound: Sound, effect: VoiceEffect) {
+  const out = sound === 'leave' || sound === 'selfLeave';
+  const big = sound === 'selfJoin' || sound === 'selfLeave';
+  if (effect === 'sandevistan') sandevistan(c, t, out, big);
+  else if (effect === 'roadrunner') roadrunner(c, t, out, big);
+  else vergil(c, t, out, big);
+}
+
+export function play(sound: Sound, effect: VoiceEffect = 'portal') {
   const s = settings();
   if ((sound === 'join' || sound === 'leave' || sound === 'selfJoin' || sound === 'selfLeave') && !s.soundJoinLeave) return;
   if (sound === 'message' && !s.soundMessages) return;
   const c = context();
   const t = c.currentTime + 0.01;
+  if (effect !== 'portal' && (sound === 'join' || sound === 'leave' || sound === 'selfJoin' || sound === 'selfLeave')) {
+    return effectSound(c, t, sound, effect);
+  }
   switch (sound) {
     case 'selfJoin':
       whoosh(c, t, 0.6, 260, 2600, 0.15);

@@ -1,7 +1,7 @@
 import { Copy, Hash, ImageSquare, SpeakerHigh, Trash } from '@phosphor-icons/react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { ACCENTS, LIMITS, type ID, type Invite, type InvitePreview } from '../../../shared/protocol.ts';
+import { ACCENTS, LIMITS, type ID, type Invite, type InvitePreview, type ServerBan } from '../../../shared/protocol.ts';
 import {
   createChannel,
   createInvite,
@@ -12,14 +12,17 @@ import {
   kickMember,
   previewInvite,
   setMemberRole,
+  startDm,
   updateChannel,
   updateServer,
 } from '../../lib/actions.ts';
-import { plural } from '../../lib/format.ts';
+import { fmtDate, plural } from '../../lib/format.ts';
 import { imageToAvatar, pickImage } from '../../lib/image.ts';
 import { LeavingContext, usePresence } from '../../lib/motion.ts';
+import { listBans, unbanMember } from '../../lib/safety.ts';
 import { openModal, toast, useStore, type Modal as ModalState } from '../../lib/store.ts';
 import { ProfileModal } from '../profile/ProfileModal.tsx';
+import { BanModal, DeleteAccountModal, NewRecoveryModal, RecoveryModal, ReportModal } from '../safety/SafetyModals.tsx';
 import { GoLiveModal } from '../voice/GoLiveModal.tsx';
 import { Avatar, Button, Field, Modal, Segmented, ServerIcon } from '../ui/index.tsx';
 
@@ -56,7 +59,75 @@ function ModalSwitch({ modal }: { modal: ModalState }) {
       return <ProfileModal onClose={close} userId={modal.userId} />;
     case 'confirm':
       return <Confirm onClose={close} modal={modal} />;
+    case 'new-dm':
+      return <NewDmModal onClose={close} />;
+    case 'report':
+      return <ReportModal onClose={close} what={modal.what} id={modal.id} />;
+    case 'ban':
+      return <BanModal onClose={close} serverId={modal.serverId} userId={modal.userId} />;
+    case 'recovery':
+      return <RecoveryModal onClose={close} code={modal.code} />;
+    case 'new-recovery':
+      return <NewRecoveryModal onClose={close} />;
+    case 'delete-account':
+      return <DeleteAccountModal onClose={close} />;
   }
+}
+
+// ---------------------------------------------------- nova conversa ----
+/** Escolher com quem conversar no privado: qualquer pessoa dos seus servidores. */
+function NewDmModal({ onClose }: { onClose: () => void }) {
+  const [query, setQuery] = useState('');
+  const meId = useStore((s) => s.me?.id);
+  const people = useStore(
+    useShallow((s) => {
+      const ids = new Set<ID>();
+      for (const sid of s.serverOrder) for (const uid of Object.keys(s.members[sid] ?? {})) ids.add(uid);
+      ids.delete(s.me?.id ?? '');
+      return [...ids].map((id) => s.users[id]).filter(Boolean);
+    }),
+  );
+  const presence = useStore((s) => s.presence);
+  const q = query.trim().toLowerCase().replace(/^@/, '');
+  const list = people
+    .filter((u) => !q || u.displayName.toLowerCase().includes(q) || u.username.includes(q))
+    .sort((a, b) => {
+      const on = (id: ID) => ((presence[id] ?? 'offline') === 'offline' ? 1 : 0);
+      return on(a.id) - on(b.id) || a.displayName.localeCompare(b.displayName, 'pt-BR');
+    });
+  const go = (userId: ID) => {
+    onClose();
+    startDm(userId);
+  };
+  return (
+    <Modal title="Nova conversa" eyebrow="no privado" onClose={onClose} width={440}>
+      <input
+        className="input"
+        placeholder="Buscar pelo nome ou @usuário"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => e.key === 'Enter' && list[0] && go(list[0].id)}
+        aria-label="Buscar pessoa"
+        autoFocus
+      />
+      <ul className="dm-pick">
+        {list.length === 0 && (
+          <li className="dm-pick-empty">{people.length ? 'Ninguém com esse nome.' : 'Entre num servidor para ter com quem conversar.'}</li>
+        )}
+        {list.slice(0, 50).map((u) => (
+          <li key={u.id}>
+            <button onClick={() => go(u.id)} disabled={u.id === meId}>
+              <Avatar user={u} size={34} status={presence[u.id] ?? 'offline'} ring="var(--ink-2)" />
+              <span className="grow">
+                <strong>{u.displayName}</strong>
+                <small className="mono">@{u.username}</small>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </Modal>
+  );
 }
 
 // ----------------------------------------------------- criar servidor ----
@@ -392,9 +463,9 @@ function ChannelModal({ onClose, serverId, type, channelId }: { onClose: () => v
 }
 
 // ------------------------------------------------ configurações servidor -
-function ServerSettings({ onClose, serverId, initialTab }: { onClose: () => void; serverId: ID; initialTab?: 'overview' | 'members' }) {
+function ServerSettings({ onClose, serverId, initialTab }: { onClose: () => void; serverId: ID; initialTab?: 'overview' | 'members' | 'bans' }) {
   const server = useStore((s) => s.servers[serverId]);
-  const [tab, setTab] = useState<'overview' | 'members'>(initialTab ?? 'overview');
+  const [tab, setTab] = useState<'overview' | 'members' | 'bans'>(initialTab ?? 'overview');
   const [name, setName] = useState(server?.name ?? '');
   const [accent, setAccent] = useState(server?.accent ?? ACCENTS[0]);
   const [icon, setIcon] = useState<string | null>(server?.icon ?? null);
@@ -459,6 +530,7 @@ function ServerSettings({ onClose, serverId, initialTab }: { onClose: () => void
         options={[
           { value: 'overview', label: 'Visão geral' },
           { value: 'members', label: 'Membros' },
+          { value: 'bans', label: 'Banidos' },
         ]}
       />
       {tab === 'overview' ? (
@@ -476,8 +548,10 @@ function ServerSettings({ onClose, serverId, initialTab }: { onClose: () => void
             <Swatches value={accent} onChange={setAccent} />
           </div>
         </div>
-      ) : (
+      ) : tab === 'members' ? (
         <MemberAdmin serverId={serverId} />
+      ) : (
+        <BanList serverId={serverId} />
       )}
     </Modal>
   );
@@ -566,9 +640,56 @@ function MemberAdmin({ serverId }: { serverId: ID }) {
                   Remover
                 </Button>
               )}
+              {canKick && (
+                <Button size="sm" variant="quiet" className="is-danger" onClick={() => openModal({ kind: 'ban', serverId, userId: m.userId })}>
+                  Banir
+                </Button>
+              )}
             </li>
           );
         })}
+    </ul>
+  );
+}
+
+function BanList({ serverId }: { serverId: ID }) {
+  const [bans, setBans] = useState<ServerBan[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    listBans(serverId)
+      .then((b) => alive && setBans(b))
+      .catch((err) => toast(err.message, 'error'));
+    return () => {
+      alive = false;
+    };
+  }, [serverId]);
+  if (!bans) return <p className="field-hint">carregando…</p>;
+  if (!bans.length) return <p className="field-hint">Ninguém foi banido. Para banir, use a aba Membros ou o botão direito na pessoa.</p>;
+  return (
+    <ul className="member-admin">
+      {bans.map((b) => (
+        <li key={b.user.id}>
+          <Avatar user={b.user} size={34} />
+          <span className="grow">
+            <strong>{b.user.displayName}</strong>
+            <small>
+              <span className="mono">@{b.user.username}</span> · {fmtDate(b.createdAt)}
+              {b.reason ? ` · ${b.reason}` : ''}
+            </small>
+          </span>
+          <Button
+            size="sm"
+            variant="quiet"
+            onClick={() =>
+              unbanMember(serverId, b.user.id)
+                .then(setBans)
+                .catch((err) => toast(err.message, 'error'))
+            }
+          >
+            Desfazer
+          </Button>
+        </li>
+      ))}
     </ul>
   );
 }

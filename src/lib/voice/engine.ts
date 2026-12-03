@@ -20,7 +20,7 @@ import type { ID, RtcSignal, ServerEvent, VoiceState } from '../../../shared/pro
 import { QUALITY, settings, useSettings, type StreamAudioMode, type StreamQuality } from '../settings.ts';
 import { play } from '../sounds.ts';
 import { send } from '../socket.ts';
-import { get as getStore, onServerEvent, openChannel, toast } from '../store.ts';
+import { get as getStore, onServerEvent, openChannel, toast, useStore } from '../store.ts';
 import { startAppAudio, startSpotifyAudio, type AppAudioHandle } from './appAudio.ts';
 import { createDenoiser, DENOISE_SAMPLE_RATE, preloadDenoiser, type Denoiser } from './denoise.ts';
 import { meter, unmeter } from './levels.ts';
@@ -91,14 +91,20 @@ const ui = useVoice.setState;
 const state = useVoice.getState;
 
 // ----------------------------------------------------------------- par ----
+/** Quanto o lado que espera aguarda a primeira oferta antes de ligar ele mesmo. */
+const FIRST_OFFER_WAIT = 1500;
+
 class Peer {
-  readonly pc: RTCPeerConnection;
+  pc: RTCPeerConnection;
   readonly sessionId: ID;
   readonly userId: ID;
   readonly polite: boolean;
   makingOffer = false;
   ignoreOffer = false;
   settingAnswer = false;
+  /** já saiu ou chegou a primeira oferta */
+  started = false;
+  startTimer: ReturnType<typeof setTimeout> | null = null;
   queue: Promise<void> = Promise.resolve();
   remoteMap: { voice: string | null; screen: string | null; radio: string | null } = { voice: null, screen: null, radio: null };
   streams = new Map<string, MediaStream>();
@@ -110,12 +116,14 @@ class Peer {
   voiceEl = new Audio();
   screenEl = new Audio();
   radioEl = new Audio();
+  private readonly config: RTCConfiguration;
 
   constructor(sessionId: ID, userId: ID, polite: boolean, ice: RTCConfiguration) {
     this.sessionId = sessionId;
     this.userId = userId;
     this.polite = polite;
-    this.pc = new RTCPeerConnection({ ...ice, bundlePolicy: 'max-bundle' });
+    this.config = { ...ice, bundlePolicy: 'max-bundle' };
+    this.pc = new RTCPeerConnection(this.config);
     for (const el of [this.voiceEl, this.screenEl, this.radioEl]) {
       el.autoplay = true;
       el.style.display = 'none';
@@ -123,7 +131,24 @@ class Peer {
     }
   }
 
+  /** Joga a conexão fora e abre outra (as faixas locais têm que ser postas de novo). */
+  renew() {
+    const old = this.pc;
+    old.onnegotiationneeded = old.onicecandidate = old.oniceconnectionstatechange = old.onconnectionstatechange = old.ontrack = null;
+    old.close();
+    this.pc = new RTCPeerConnection(this.config);
+    this.micSender = null;
+    this.camTx = this.screenVideoTx = this.screenAudioTx = this.radioTx = null;
+    this.streams.clear();
+  }
+
+  cancelStart() {
+    if (this.startTimer) clearTimeout(this.startTimer);
+    this.startTimer = null;
+  }
+
   close() {
+    this.cancelStart();
     try {
       this.pc.close();
     } catch {}
@@ -161,6 +186,9 @@ class VoiceEngine {
     if (settings().noiseMode === 'ai') preloadDenoiser();
     navigator.mediaDevices?.addEventListener?.('devicechange', () => {
       if (state().channelId && settings().inputDeviceId === 'default') this.restartMic();
+    });
+    useStore.subscribe((s, prev) => {
+      if (s.blocked !== prev.blocked) this.applyVolumes();
     });
     // Volumes por pessoa / dispositivo de saída mudaram nas configurações.
     useSettings.subscribe((s, prev) => {
@@ -208,7 +236,7 @@ class VoiceEngine {
     if (this.statsTimer) clearInterval(this.statsTimer);
     this.statsTimer = null;
     this.joinedConfirmed = false;
-    if (withSound) play('selfLeave');
+    if (withSound) play('selfLeave', this.effectOf(getStore().me?.id));
     ui({
       channelId: null,
       serverId: null,
@@ -625,14 +653,18 @@ class VoiceEngine {
     this.peers.set(sessionId, p);
     this.wire(p);
     this.sendMediaMap(p);
+    this.addLocalTracks(p);
+    ui((s) => ({ remote: { ...s.remote, [sessionId]: { userId, voice: null, screen: null, rev: 0 } } }));
+    this.applyOutput();
+    return p;
+  }
+
+  private addLocalTracks(p: Peer) {
     if (this.micTrack && this.voiceStream) p.micSender = p.pc.addTrack(this.micTrack, this.voiceStream);
     else p.pc.addTransceiver('audio', { direction: 'recvonly' });
     if (this.camTrack) this.attachCamera(p);
     if (this.screenStream) this.attachScreen(p);
     if (this.radioStream) this.attachRadio(p);
-    ui((s) => ({ remote: { ...s.remote, [sessionId]: { userId, voice: null, screen: null, rev: 0 } } }));
-    this.applyOutput();
-    return p;
   }
 
   private closePeer(sessionId: ID) {
@@ -657,8 +689,10 @@ class VoiceEngine {
 
   private wire(p: Peer) {
     const { pc } = p;
-    pc.onnegotiationneeded = () => {
+    const offer = () => {
+      p.started = true;
       p.queue = p.queue.then(async () => {
+        if (p.pc !== pc) return;
         try {
           p.makingOffer = true;
           const offer = await pc.createOffer();
@@ -673,12 +707,30 @@ class VoiceEngine {
       });
     };
 
+    // Na primeira vez só um lado liga (o educado); o outro espera e atende. Com
+    // os dois ligando juntos, quem cede desfaz a própria oferta no meio da busca
+    // de rota, e o Chromium às vezes nunca mais procura: "conectando" eterno.
+    pc.onnegotiationneeded = () => {
+      if (p.polite || p.started) offer();
+      else
+        p.startTimer ??= setTimeout(() => {
+          p.startTimer = null;
+          if (!p.started) offer();
+        }, FIRST_OFFER_WAIT);
+    };
+
     pc.onicecandidate = ({ candidate }) => {
       if (candidate) this.signal(p, { kind: 'candidate', candidate: candidate.toJSON() as any });
     };
 
     pc.oniceconnectionstatechange = () => {
-      if (pc.iceConnectionState === 'failed') pc.restartIce();
+      if (pc.iceConnectionState !== 'failed') return;
+      // Um lado só, pelo mesmo motivo; o outro entra se o primeiro não der conta.
+      if (p.polite) pc.restartIce();
+      else
+        setTimeout(() => {
+          if (p.pc === pc && pc.iceConnectionState === 'failed') pc.restartIce();
+        }, 4000);
     };
 
     pc.onconnectionstatechange = () => {
@@ -758,7 +810,8 @@ class VoiceEngine {
     if (!state().channelId) return;
     const p = this.ensurePeer(from, fromUser);
     p.queue = p.queue.then(async () => {
-      const { pc } = p;
+      if (this.peers.get(from) !== p) return; // saiu enquanto a mensagem esperava na fila
+      let pc = p.pc;
       try {
         if (data.kind === 'media') {
           p.remoteMap = { voice: data.voice, screen: data.screen, radio: data.radio ?? null };
@@ -771,6 +824,16 @@ class VoiceEngine {
           const collision = desc.type === 'offer' && !readyForOffer;
           p.ignoreOffer = !p.polite && collision;
           if (p.ignoreOffer) return;
+          p.started = true;
+          p.cancelStart();
+          if (collision && !pc.remoteDescription) {
+            // Colidiu na primeira ligação (o outro lado ainda é uma versão que
+            // liga na hora): conexão nova no lugar de desfazer a oferta.
+            p.renew();
+            this.wire(p);
+            this.addLocalTracks(p);
+            pc = p.pc;
+          }
           p.settingAnswer = desc.type === 'answer';
           await pc.setRemoteDescription(desc);
           p.settingAnswer = false;
@@ -798,13 +861,16 @@ class VoiceEngine {
   applyVolumes() {
     const s = settings();
     const { deafened, streamVolumes } = state();
+    const { blocked } = getStore();
     for (const p of this.peers.values()) {
-      const muted = deafened || s.locallyMuted[p.userId];
+      // Quem eu bloqueei não fala, não transmite som e não é DJ para mim.
+      const hushed = deafened || blocked.includes(p.userId);
+      const muted = hushed || s.locallyMuted[p.userId];
       p.voiceEl.muted = Boolean(muted);
       p.voiceEl.volume = Math.max(0, Math.min(1, s.userVolumes[p.userId] ?? 1));
-      p.screenEl.muted = deafened;
+      p.screenEl.muted = hushed;
       p.screenEl.volume = Math.max(0, Math.min(1, streamVolumes[p.sessionId] ?? s.watchVolume));
-      p.radioEl.muted = deafened;
+      p.radioEl.muted = hushed;
       p.radioEl.volume = Math.max(0, Math.min(1, s.radioVolume));
     }
   }
@@ -881,7 +947,7 @@ class VoiceEngine {
       case 'voice.leave':
         if (this.peers.has(e.sessionId)) {
           this.closePeer(e.sessionId);
-          play('leave');
+          play('leave', this.effectOf(e.userId));
         }
         break;
       case 'voice.kicked':
@@ -920,7 +986,7 @@ class VoiceEngine {
       if (v.channelId === mine && !this.joinedConfirmed) {
         this.joinedConfirmed = true;
         ui({ status: 'connected' });
-        play('selfJoin');
+        play('selfJoin', this.effectOf(v.userId));
         this.publish();
         for (const other of Object.values(getStore().voice)) {
           if (other.channelId === mine && other.sessionId !== me) this.ensurePeer(other.sessionId, other.userId);
@@ -932,12 +998,17 @@ class VoiceEngine {
     if (v.channelId === mine) {
       if (!this.peers.has(v.sessionId)) {
         this.ensurePeer(v.sessionId, v.userId);
-        play('join');
+        play('join', this.effectOf(v.userId));
       }
     } else if (this.peers.has(v.sessionId)) {
       this.closePeer(v.sessionId);
-      play('leave');
+      play('leave', this.effectOf(v.userId));
     }
+  }
+
+  /** O efeito de entrada/saída que a pessoa escolheu no perfil. */
+  private effectOf(userId: ID | undefined) {
+    return (userId && getStore().users[userId]?.voiceEffect) || 'portal';
   }
 }
 

@@ -104,9 +104,9 @@ export function Button({
 }) {
   return (
     <button
+      {...rest}
       className={`btn btn-${variant} btn-${size}${loading ? ' is-loading' : ''} ${className}`}
       disabled={loading || rest.disabled}
-      {...rest}
     >
       {icon && <span className="btn-icon">{icon}</span>}
       {children && <span className="btn-text">{children}</span>}
@@ -192,6 +192,7 @@ export function Switch({
       </div>
       <button
         id={id}
+        type="button"
         role="switch"
         aria-checked={checked}
         disabled={disabled}
@@ -295,6 +296,7 @@ export function Segmented<T extends string>({
       {options.map((o) => (
         <button
           key={o.value}
+          type="button"
           role="radio"
           aria-checked={value === o.value}
           disabled={o.disabled}

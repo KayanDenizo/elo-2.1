@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import type { ID } from '../../../shared/protocol.ts';
 import { loadMessages } from '../../lib/actions.ts';
 import { get, markRead, takeUnreadMarker, useStore } from '../../lib/store.ts';
+import { DropOverlay, useImageDrop } from '../chat/Attachments.tsx';
 import { Composer, MessageList } from '../chat/ChatView.tsx';
 import { IconButton } from '../ui/index.tsx';
 
@@ -27,9 +28,11 @@ export function VoiceChatPanel({ channelId, leaving, onClose }: { channelId: ID;
     return () => window.removeEventListener('focus', onFocus);
   }, [channelId, lastId]);
 
+  const drop = useImageDrop(channelId);
   if (!channel) return null;
   return (
-    <aside className={`radio vchat${leaving ? ' is-leaving' : ''}`} aria-label={`Chat da sala ${channel.name}`}>
+    <aside className={`radio vchat${leaving ? ' is-leaving' : ''}`} aria-label={`Chat da sala ${channel.name}`} {...drop.props}>
+      <DropOverlay on={drop.over} where="no chat da sala" />
       <header className="radio-head">
         <ChatCircleDots size={18} weight="fill" className="radio-head-icon" />
         <h2 className="radio-title">Chat da sala</h2>

@@ -22,11 +22,40 @@ export function configureApi(opts: { baseUrl?: string; token?: string | null; on
   if (opts.onUnauthorized) onUnauthorized = opts.onUnauthorized;
 }
 
+/**
+ * Upload de bytes crus com progresso (fetch não informa progresso de envio).
+ * Mesmo tratamento de erro do api().
+ */
+export function apiUpload<T>(path: string, body: Blob, onProgress?: (fraction: number) => void): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${baseUrl}/api${path}`);
+    if (authToken) xhr.setRequestHeader('authorization', `Bearer ${authToken}`);
+    xhr.setRequestHeader('content-type', 'application/octet-stream');
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onProgress?.(e.loaded / e.total);
+    };
+    xhr.onerror = () => reject(new ApiError(0, { error: 'network', message: 'O envio caiu. Tente de novo.' }));
+    xhr.onload = () => {
+      let data: any = {};
+      try {
+        data = JSON.parse(xhr.responseText);
+      } catch {}
+      if (xhr.status >= 200 && xhr.status < 300) resolve(data as T);
+      else {
+        if (xhr.status === 401) onUnauthorized();
+        reject(new ApiError(xhr.status, data));
+      }
+    };
+    xhr.send(body);
+  });
+}
+
 export function apiBase() {
   return baseUrl;
 }
 
-export async function api<T>(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
+export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${baseUrl}/api${path}`, {

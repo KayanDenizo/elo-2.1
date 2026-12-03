@@ -109,6 +109,7 @@ export function startOverlayBridge() {
     if (e.t !== 'message.create') return;
     const mine = useVoice.getState().channelId;
     if (!mine || e.message.channelId !== mine || e.message.authorId === get().me?.id) return;
+    if (get().blocked.includes(e.message.authorId)) return;
     bridge.overlayMessage({
       id: e.message.id,
       name: e.author.displayName,

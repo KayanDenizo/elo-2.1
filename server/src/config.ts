@@ -19,6 +19,20 @@ export const config = {
   webDir: process.env.WEB_DIR || join(ROOT, 'web-dist'),
   /** Versões novas do app (latest.yml + instalador). Servidas em /updates. */
   updatesDir: process.env.UPDATES_DIR || join(ROOT, 'server', 'updates'),
+  /** Imagens do chat. Ficam no mesmo disco do banco (o volume da Fly). */
+  uploadsDir: process.env.UPLOADS_DIR || join(process.env.DATA_DIR || join(ROOT, 'server', 'data'), 'uploads'),
+  /** Teto total das imagens. O volume da Fly tem 1 GB e divide espaço com os instaladores. */
+  uploadsMaxBytes: Number(process.env.UPLOADS_MAX_MB || 500) * 1024 * 1024,
+  /** Quanto cada pessoa pode ocupar com imagens (conta nova pode menos, ver uploads.ts). */
+  userUploadsMaxBytes: Number(process.env.UPLOADS_USER_MAX_MB || 60) * 1024 * 1024,
+  /** Quem cuida das denúncias: nomes de usuário separados por vírgula. */
+  adminUsers: list(process.env.ADMIN_USERS).map((u) => u.toLowerCase()),
+  /** Contato que aparece nas regras de uso e na política de privacidade. */
+  contactEmail: (process.env.CONTACT_EMAIL || '').trim(),
+  /** Quem responde pelo serviço, nas páginas públicas. */
+  operatorName: (process.env.OPERATOR_NAME || '').trim(),
+  /** A Fly escreve o IP real neste cabeçalho; fora dela qualquer um poderia forjar. */
+  onFly: Boolean(process.env.FLY_APP_NAME),
   /**
    * Client ID do app do Spotify (developer.spotify.com). É público — vai para
    * os apps, que fazem o login com PKCE. Sem ele, a rádio fica desligada.

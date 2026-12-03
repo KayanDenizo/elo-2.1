@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type {
   Channel,
+  DmThread,
   ID,
   IceConfig,
   Me,
@@ -9,6 +10,7 @@ import type {
   MusicState,
   PresenceStatus,
   PublicUser,
+  ReportKind,
   Server,
   ServerEvent,
   VoiceState,
@@ -30,20 +32,34 @@ export interface ChannelHistory {
   loaded: boolean;
 }
 
-export type View = { kind: 'home' } | { kind: 'server'; serverId: ID; channelId: ID | null };
+export type View = { kind: 'home' } | { kind: 'server'; serverId: ID; channelId: ID | null } | { kind: 'dm'; threadId: ID };
+
+/** Imagem aberta em tela cheia (clique numa imagem do chat). */
+export interface LightboxState {
+  src: string;
+  name: string;
+  width: number;
+  height: number;
+}
 
 export type Modal =
   | { kind: 'create-server' }
+  | { kind: 'new-dm' }
   | { kind: 'join-server'; code?: string }
   | { kind: 'invite'; serverId: ID }
   | { kind: 'create-channel'; serverId: ID; type: 'text' | 'voice' }
   | { kind: 'edit-channel'; channelId: ID }
-  | { kind: 'server-settings'; serverId: ID; tab?: 'overview' | 'members' }
+  | { kind: 'server-settings'; serverId: ID; tab?: 'overview' | 'members' | 'bans' }
   | { kind: 'go-live' }
   | { kind: 'profile'; userId: ID }
+  | { kind: 'report'; what: ReportKind; id: ID }
+  | { kind: 'ban'; serverId: ID; userId: ID }
+  | { kind: 'recovery'; code: string }
+  | { kind: 'new-recovery' }
+  | { kind: 'delete-account' }
   | { kind: 'confirm'; title: string; body: string; confirm: string; danger?: boolean; onConfirm: () => unknown };
 
-export type SettingsSection = 'account' | 'voice' | 'stream' | 'overlay' | 'notifications' | 'appearance' | 'keys' | 'connection';
+export type SettingsSection = 'account' | 'security' | 'moderation' | 'voice' | 'stream' | 'overlay' | 'notifications' | 'appearance' | 'keys' | 'connection';
 
 export interface Toast {
   id: number;
@@ -82,6 +98,15 @@ interface State {
   typing: Record<ID, Record<ID, number>>;
   voice: Record<ID, VoiceState>;
   lastRead: Record<ID, ID>;
+  /** conversas privadas (DmThread.id → conversa) */
+  dms: Record<ID, DmThread>;
+  /** canais fixados no topo da lista, na ordem em que foram fixados */
+  pins: ID[];
+  /** quem eu bloqueei */
+  blocked: ID[];
+  /** denúncias esperando resposta (só para quem cuida do serviço) */
+  openReports: number;
+  lightbox: LightboxState | null;
   /** rádio de cada sala de voz (channelId → estado) */
   music: Record<ID, MusicState>;
   /** relógio do servidor − relógio daqui (ms) */
@@ -158,6 +183,11 @@ export const useStore = create<State>(() => ({
   typing: {},
   voice: {},
   lastRead: loadJSON<Record<ID, ID>>(LS_READ, {}),
+  dms: {},
+  pins: [],
+  blocked: [],
+  openReports: 0,
+  lightbox: null,
   music: {},
   clockOffset: 0,
   spotifyClientId: null,
@@ -253,11 +283,39 @@ export function openMenu(menu: ContextMenuState | null) {
   set({ menu });
 }
 
+/** Último id de mensagem de um canal OU de uma conversa privada. */
+function lastMessageOf(s: State, id: ID): ID | null {
+  return s.channels[id]?.lastMessageId ?? s.dms[id]?.lastMessageId ?? null;
+}
+
 export function markRead(channelId: ID) {
-  const ch = get().channels[channelId];
-  if (!ch?.lastMessageId) return;
-  if (get().lastRead[channelId] === ch.lastMessageId) return;
-  set((s) => ({ lastRead: { ...s.lastRead, [channelId]: ch.lastMessageId! } }));
+  const last = lastMessageOf(get(), channelId);
+  if (!last) return;
+  if (get().lastRead[channelId] === last) return;
+  set((s) => ({ lastRead: { ...s.lastRead, [channelId]: last } }));
+}
+
+/** Conversa privada com mensagem que eu ainda não li. Mandar mensagem marca como lida. */
+export function isDmUnread(state: State, thread: DmThread): boolean {
+  if (!thread.lastMessageId || state.blocked.includes(thread.userId)) return false;
+  const read = state.lastRead[thread.id];
+  return !read || thread.lastMessageId > read;
+}
+
+/** Conversas da mais recente para a mais antiga. */
+export function dmList(state: State): DmThread[] {
+  return Object.values(state.dms).sort((a, b) => ((b.lastMessageId ?? b.id) > (a.lastMessageId ?? a.id) ? 1 : -1));
+}
+
+export function openDm(threadId: ID) {
+  if (!get().dms[threadId]) return;
+  rememberUnread(threadId);
+  set({ view: { kind: 'dm', threadId } });
+  markRead(threadId);
+}
+
+export function openLightbox(lightbox: LightboxState | null) {
+  set({ lightbox });
 }
 
 export function goHome() {
@@ -283,8 +341,9 @@ const unreadMarkers = new Map<ID, ID>();
 function rememberUnread(channelId: ID) {
   const s = get();
   const ch = s.channels[channelId];
+  const dm = s.dms[channelId];
   const read = s.lastRead[channelId];
-  if (ch && read && isUnread(s, ch)) unreadMarkers.set(channelId, read);
+  if (read && ((ch && isUnread(s, ch)) || (dm && isDmUnread(s, dm)))) unreadMarkers.set(channelId, read);
   else unreadMarkers.delete(channelId);
 }
 export function takeUnreadMarker(channelId: ID): ID | null {
@@ -331,6 +390,11 @@ export function signOutLocal() {
     typing: {},
     voice: {},
     music: {},
+    dms: {},
+    pins: [],
+    blocked: [],
+    openReports: 0,
+    lightbox: null,
     view: { kind: 'home' },
     modal: null,
     settingsOpen: null,
@@ -379,6 +443,34 @@ function removeServer(serverId: ID) {
   });
 }
 
+/** A pessoa apagou a conta: some tudo que era dela nesta janela. */
+function removeUser(userId: ID) {
+  set((s) => {
+    const users = { ...s.users };
+    delete users[userId];
+    const presence = { ...s.presence };
+    delete presence[userId];
+    const members = Object.fromEntries(
+      Object.entries(s.members).map(([sid, list]) => {
+        if (!list[userId]) return [sid, list];
+        const rest = { ...list };
+        delete rest[userId];
+        return [sid, rest];
+      }),
+    );
+    const gone = new Set(Object.values(s.dms).filter((t) => t.userId === userId).map((t) => t.id));
+    const dms = Object.fromEntries(Object.entries(s.dms).filter(([id]) => !gone.has(id)));
+    const history = Object.fromEntries(
+      Object.entries(s.history)
+        .filter(([id]) => !gone.has(id))
+        .map(([id, h]) => [id, h.items.some((m) => m.authorId === userId) ? { ...h, items: h.items.filter((m) => m.authorId !== userId) } : h]),
+    );
+    const view: View = s.view.kind === 'dm' && gone.has(s.view.threadId) ? { kind: 'home' } : s.view;
+    const modal = s.modal && 'userId' in s.modal && s.modal.userId === userId ? null : s.modal;
+    return { users, presence, members, dms, history, view, modal, blocked: s.blocked.filter((id) => id !== userId) };
+  });
+}
+
 const byId = (a: ChatMessage, b: ChatMessage) => (a.id < b.id ? -1 : 1);
 
 function upsertMessage(m: Message, replaceLocalId?: ID) {
@@ -386,7 +478,9 @@ function upsertMessage(m: Message, replaceLocalId?: ID) {
     const h = s.history[m.channelId];
     const ch = s.channels[m.channelId];
     const channels = ch && (!ch.lastMessageId || m.id > ch.lastMessageId) ? { ...s.channels, [ch.id]: { ...ch, lastMessageId: m.id } } : s.channels;
-    if (!h) return { channels };
+    const dm = s.dms[m.channelId];
+    const dms = dm && (!dm.lastMessageId || m.id > dm.lastMessageId) ? { ...s.dms, [dm.id]: { ...dm, lastMessageId: m.id } } : s.dms;
+    if (!h) return { channels, dms };
     let items = h.items;
     const idx = items.findIndex((x) => x.id === m.id);
     if (idx >= 0) {
@@ -401,7 +495,7 @@ function upsertMessage(m: Message, replaceLocalId?: ID) {
       const confirmed: ChatMessage = local ? { ...m, key: local.key ?? local.id } : m;
       items = [...items.filter((x) => x !== local), confirmed].sort(byId);
     }
-    return { channels, history: { ...s.history, [m.channelId]: { ...h, items } } };
+    return { channels, dms, history: { ...s.history, [m.channelId]: { ...h, items } } };
   });
 }
 
@@ -445,6 +539,8 @@ export function applyEvent(e: ServerEvent) {
       const music: Record<ID, MusicState> = {};
       for (const m of e.music ?? []) music[m.channelId] = m;
       const prevView = get().view;
+      const dms: Record<ID, DmThread> = {};
+      for (const t of e.dms ?? []) dms[t.id] = t;
       set({
         me: e.user,
         sessionId: e.sessionId,
@@ -465,14 +561,29 @@ export function applyEvent(e: ServerEvent) {
         typing: {},
         // histórico já carregado pode ter furos depois de uma queda: recarrega.
         history: {},
-        view: prevView.kind === 'server' && !servers[prevView.serverId] ? { kind: 'home' } : prevView,
+        dms,
+        pins: e.pins ?? [],
+        blocked: e.blocked ?? [],
+        openReports: e.openReports ?? 0,
+        view:
+          (prevView.kind === 'server' && !servers[prevView.serverId]) || (prevView.kind === 'dm' && !dms[prevView.threadId])
+            ? { kind: 'home' }
+            : prevView,
       });
       break;
     }
+    case 'dm.create':
+      set((s) => ({ dms: { ...s.dms, [e.thread.id]: e.thread }, users: { ...s.users, [e.user.id]: e.user } }));
+      break;
+    case 'pins.update':
+      set({ pins: e.pins });
+      break;
     case 'message.create':
       set((s) => ({ users: { ...s.users, [e.author.id]: e.author } }));
       upsertMessage(e.message);
       clearTyping(e.message.channelId, e.message.authorId);
+      // Respondi (nesta janela ou em outro aparelho): o que veio antes está lido.
+      if (e.message.authorId === get().me?.id) markRead(e.message.channelId);
       break;
     case 'message.update':
       upsertMessage(e.message);
@@ -575,6 +686,18 @@ export function applyEvent(e: ServerEvent) {
         delete music[e.channelId];
         return { music };
       });
+      break;
+    case 'blocks.update':
+      set({ blocked: e.blocked });
+      break;
+    case 'reports.update': {
+      const more = e.open > get().openReports;
+      set({ openReports: e.open });
+      if (more && get().settingsOpen !== 'moderation') toast('Chegou uma denúncia. Veja em Configurações, Denúncias.', 'info');
+      break;
+    }
+    case 'user.delete':
+      removeUser(e.userId);
       break;
     case 'app.update':
       set({ latestApp: e.version });

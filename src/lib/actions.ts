@@ -1,6 +1,8 @@
 // Tudo que a interface pede ao servidor passa por aqui.
-import type { AuthResponse, Channel, ID, Invite, InvitePreview, Me, Message, Server } from '../../shared/protocol.ts';
-import { api, configureApi } from './api.ts';
+import { TERMS_VERSION } from '../../shared/protocol.ts';
+import type { Attachment, AuthResponse, Channel, DmThread, ID, Invite, InvitePreview, Me, Message, Server } from '../../shared/protocol.ts';
+import { api, apiUpload, configureApi } from './api.ts';
+import { prepareChatImage } from './image.ts';
 import { connectSocket, disconnectSocket } from './socket.ts';
 import {
   addLocalMessage,
@@ -8,6 +10,8 @@ import {
   dropLocalMessage,
   get,
   openChannel,
+  openDm,
+  openModal,
   openServer,
   setHistory,
   setState,
@@ -39,6 +43,8 @@ async function authed(res: AuthResponse) {
   setState({ token: res.token, me: res.user });
   configureApi({ token: res.token });
   connectSocket();
+  // O código só vem esta vez: mostra na hora para a pessoa guardar.
+  if (res.recoveryCode) openModal({ kind: 'recovery', code: res.recoveryCode });
 }
 
 export async function login(username: string, password: string) {
@@ -46,7 +52,20 @@ export async function login(username: string, password: string) {
 }
 
 export async function register(username: string, password: string, displayName: string) {
-  await authed(await api<AuthResponse>('POST', '/auth/register', { username, password, displayName: displayName || undefined }));
+  await authed(
+    await api<AuthResponse>('POST', '/auth/register', {
+      username,
+      password,
+      displayName: displayName || undefined,
+      terms: TERMS_VERSION,
+      recovery: true,
+    }),
+  );
+}
+
+/** Esqueci a senha: troca usando o código de recuperação (que vira outro). */
+export async function recoverAccount(username: string, code: string, password: string) {
+  await authed(await api<AuthResponse>('POST', '/auth/recover', { username, code, password }));
 }
 
 export async function signOut(callServer = true) {
@@ -57,7 +76,7 @@ export async function signOut(callServer = true) {
   signOutLocal();
 }
 
-export async function updateMe(patch: Partial<Pick<Me, 'displayName' | 'accent' | 'avatar' | 'bio' | 'statusText' | 'portalColor'>>) {
+export async function updateMe(patch: Partial<Pick<Me, 'displayName' | 'accent' | 'avatar' | 'bio' | 'statusText' | 'portalColor' | 'voiceEffect'>>) {
   const me = await api<Me>('PATCH', '/me', patch);
   setState((s) => ({ me, users: { ...s.users, [me.id]: { ...s.users[me.id], ...me } } }));
   return me;
@@ -145,6 +164,11 @@ export function deleteChannel(id: ID) {
 }
 
 // ----------------------------------------------------------- messages ----
+/** Canal de servidor ou conversa privada: muda só o endereço na API. */
+function messagesPath(channelId: ID) {
+  return get().dms[channelId] ? `/dms/${channelId}/messages` : `/channels/${channelId}/messages`;
+}
+
 export async function loadMessages(channelId: ID, older = false) {
   const h = get().history[channelId];
   if (h?.loading) return;
@@ -152,7 +176,7 @@ export async function loadMessages(channelId: ID, older = false) {
   setHistory(channelId, { loading: true });
   const before = older && h?.items.length ? `&before=${h.items[0].id}` : '';
   try {
-    const res = await api<{ messages: Message[]; hasMore: boolean }>('GET', `/channels/${channelId}/messages?limit=50${before}`);
+    const res = await api<{ messages: Message[]; hasMore: boolean }>('GET', `${messagesPath(channelId)}?limit=50${before}`);
     const current = get().history[channelId]?.items ?? [];
     const merged = new Map<string, ChatMessage>();
     for (const m of [...res.messages, ...current]) merged.set(m.id, m);
@@ -173,12 +197,14 @@ export async function loadMessages(channelId: ID, older = false) {
 let outbox: Promise<unknown> = Promise.resolve();
 let localSeq = 0;
 
-export function sendMessage(channelId: ID, content: string): Promise<Message> {
+export function sendMessage(channelId: ID, content: string, attachments: Attachment[] = []): Promise<Message> {
   const me = get().me;
   // '~' ordena depois de qualquer id do servidor: a otimista fica sempre no fim.
   const localId = `~${Date.now().toString(36)}${(++localSeq).toString(36).padStart(4, '0')}`;
-  if (me) addLocalMessage({ id: localId, channelId, authorId: me.id, content, createdAt: Date.now(), editedAt: null, pending: true });
-  const run = outbox.then(() => api<Message>('POST', `/channels/${channelId}/messages`, { content }));
+  if (me) {
+    addLocalMessage({ id: localId, channelId, authorId: me.id, content, createdAt: Date.now(), editedAt: null, attachments, pending: true });
+  }
+  const run = outbox.then(() => api<Message>('POST', messagesPath(channelId), { content, attachments: attachments.map((a) => a.id) }));
   outbox = run.catch(() => {});
   return run.then(
     (msg) => {
@@ -190,6 +216,42 @@ export function sendMessage(channelId: ID, content: string): Promise<Message> {
       throw err;
     },
   );
+}
+
+/** Comprime e envia uma imagem; `onProgress` vai de 0 a 1. */
+export async function uploadImage(file: Blob & { name?: string }, onProgress?: (fraction: number) => void): Promise<Attachment> {
+  const img = await prepareChatImage(file);
+  const q = new URLSearchParams({ w: String(img.width), h: String(img.height), name: img.name });
+  return apiUpload<Attachment>(`/uploads?${q}`, img.blob, onProgress);
+}
+
+// ------------------------------------------------- conversas privadas ----
+/** Abre (ou cria) a conversa privada com alguém e vai para ela. */
+export async function startDm(userId: ID) {
+  const existing = Object.values(get().dms).find((t) => t.userId === userId);
+  if (existing) return openDm(existing.id);
+  try {
+    const thread = await api<DmThread>('POST', '/dms', { userId });
+    // O evento dm.create chega pelo WebSocket; garante a conversa mesmo assim.
+    if (!get().dms[thread.id]) setState((s) => ({ dms: { ...s.dms, [thread.id]: thread } }));
+    openDm(thread.id);
+  } catch (err: any) {
+    toast(err.message, 'error');
+  }
+}
+
+// ------------------------------------------------------------ fixados ----
+export async function togglePin(channelId: ID) {
+  const pinned = get().pins.includes(channelId);
+  // Otimista: muda na hora; o servidor confirma (e avisa as outras janelas).
+  setState((s) => ({ pins: pinned ? s.pins.filter((id) => id !== channelId) : [...s.pins, channelId] }));
+  try {
+    const res = await api<{ pins: ID[] }>(pinned ? 'DELETE' : 'PUT', `/pins/${channelId}`);
+    setState({ pins: res.pins });
+  } catch (err: any) {
+    setState((s) => ({ pins: pinned ? [...s.pins, channelId] : s.pins.filter((id) => id !== channelId) }));
+    toast(err.message, 'error');
+  }
 }
 
 export function editMessage(id: ID, content: string) {

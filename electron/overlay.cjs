@@ -15,7 +15,7 @@
 // / "janela sem bordas" — o padrão da maioria dos jogos hoje — funciona.
 // ============================================================================
 
-const { BrowserWindow, ipcMain, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, screen } = require('electron');
 const { ForegroundWatcher } = require('./foreground.cjs');
 
 const WIDTH = 320;
@@ -37,7 +37,8 @@ class GameOverlay {
     this.fg = { fs: false };
     this.previewUntil = 0;
     this.previewTimer = null;
-    this.watcher = new ForegroundWatcher((info) => {
+    this.stopped = false;
+    this.watcher = new ForegroundWatcher(app, (info) => {
       this.fg = info;
       this.evaluate();
     });
@@ -92,6 +93,9 @@ class GameOverlay {
   }
 
   evaluate() {
+    // App fechando: o vai e vem de foco ainda chega aqui, e recriar a janela no
+    // meio do fechamento derruba o processo.
+    if (this.stopped) return;
     const main = this.opts.mainWindow();
     const mainFocused = Boolean(main && !main.isDestroyed() && main.isFocused());
     const { enabled, when } = this.config;
@@ -191,11 +195,18 @@ class GameOverlay {
     if (this.win && !this.win.isDestroyed() && this.win.isVisible()) this.win.hide();
   }
 
+  /** Janela principal nova (no Mac o app continua vivo depois de fechá-la). */
+  resume() {
+    this.stopped = false;
+  }
+
   destroy() {
+    this.stopped = true;
     this.watcher.stop();
     clearTimeout(this.previewTimer);
-    if (this.win && !this.win.isDestroyed()) this.win.destroy();
+    const win = this.win;
     this.win = null;
+    if (win && !win.isDestroyed()) win.destroy();
   }
 }
 

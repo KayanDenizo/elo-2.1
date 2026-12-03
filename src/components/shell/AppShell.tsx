@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { openServer, rememberedServer, useStore } from '../../lib/store.ts';
 import { ChatView } from '../chat/ChatView.tsx';
+import { DmView } from '../dm/DmView.tsx';
 import { HomeView } from '../home/HomeView.tsx';
 import { VoiceStage } from '../voice/VoiceStage.tsx';
 import { MemberList } from './MemberList.tsx';
@@ -27,12 +28,14 @@ export function AppShell() {
   return (
     <div className={`shell${showMembers ? ' with-members' : ''}`}>
       <ServerRail />
-      {view.kind === 'home' ? <HomeSidebar /> : <ServerSidebar serverId={view.serverId} />}
+      {view.kind === 'server' ? <ServerSidebar serverId={view.serverId} /> : <HomeSidebar />}
       <main className="main">
         {/* A chave troca a cada canal: o conteúdo novo entra com um fade curto. */}
-        <div className="view view-fade" key={view.kind === 'home' ? 'home' : (channel?.id ?? view.serverId)}>
+        <div className="view view-fade" key={view.kind === 'home' ? 'home' : view.kind === 'dm' ? view.threadId : (channel?.id ?? view.serverId)}>
           {view.kind === 'home' ? (
             <HomeView />
+          ) : view.kind === 'dm' ? (
+            <DmView threadId={view.threadId} />
           ) : channel?.type === 'voice' ? (
             <VoiceStage channelId={channel.id} />
           ) : channel ? (

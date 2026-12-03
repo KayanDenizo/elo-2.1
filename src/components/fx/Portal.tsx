@@ -65,7 +65,7 @@ export function FxLayer() {
           {current.kind === 'portal' && (
             <>
               <span className="fx-glow" />
-              <Portal size="min(62vmin, 560px)" className="fx-portal" />
+              <Portal size="min(62vmin, 560px)" className="screen-portal" />
             </>
           )}
           {current.kind === 'pickles' && (

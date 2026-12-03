@@ -2,7 +2,7 @@ import { Plus, SignIn } from '@phosphor-icons/react';
 import { useShallow } from 'zustand/react/shallow';
 import type { ID } from '../../../shared/protocol.ts';
 import { useTilt } from '../../lib/hooks.ts';
-import { channelsOf, goHome, isUnread, openMenu, openModal, openServer, useStore } from '../../lib/store.ts';
+import { channelsOf, dmList, goHome, isDmUnread, isUnread, openMenu, openModal, openServer, useStore } from '../../lib/store.ts';
 import { useVoice } from '../../lib/voice/engine.ts';
 import { ServerIcon } from '../ui/index.tsx';
 
@@ -19,7 +19,9 @@ export function BrandMark({ size = 26 }: { size?: number }) {
 
 export function ServerRail() {
   const order = useStore((s) => s.serverOrder);
-  const isHome = useStore((s) => s.view.kind === 'home');
+  const isHome = useStore((s) => s.view.kind === 'home' || s.view.kind === 'dm');
+  // Conversas privadas com mensagem nova: contador no botão do Início.
+  const dmUnread = useStore((s) => dmList(s).filter((t) => !(s.view.kind === 'dm' && s.view.threadId === t.id) && isDmUnread(s, t)).length);
 
   return (
     <nav className="rail" aria-label="Servidores">
@@ -28,6 +30,11 @@ export function ServerRail() {
         <span className="rail-home-tile">
           <BrandMark />
         </span>
+        {dmUnread > 0 && (
+          <span className="rail-badge mono" aria-label={`${dmUnread} conversas com mensagem nova`}>
+            {dmUnread > 9 ? '9+' : dmUnread}
+          </span>
+        )}
       </button>
       <div className="rail-sep" />
       <div className="rail-list">

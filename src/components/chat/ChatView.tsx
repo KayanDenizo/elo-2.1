@@ -1,14 +1,16 @@
-import { ArrowDown, ChatCircleDots, Hash, PaperPlaneRight, PencilSimple, Trash, UsersThree } from '@phosphor-icons/react';
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { ArrowDown, ChatCircleDots, Flag, Hash, PaperPlaneRight, PencilSimple, PushPin, Trash, UsersThree } from '@phosphor-icons/react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { LIMITS, type ID } from '../../../shared/protocol.ts';
-import { deleteMessage, editMessage, loadMessages, sendMessage } from '../../lib/actions.ts';
+import { deleteMessage, editMessage, loadMessages, sendMessage, togglePin } from '../../lib/actions.ts';
 import { fmtDay, fmtFull, fmtStamp, fmtTime, sameDay } from '../../lib/format.ts';
 import { reducedMotion } from '../../lib/motion.ts';
 import { useSettings } from '../../lib/settings.ts';
 import { send } from '../../lib/socket.ts';
 import { get, markRead, openMenu, openModal, setState, takeUnreadMarker, toast, useStore, type ChatMessage } from '../../lib/store.ts';
 import { Avatar, IconButton } from '../ui/index.tsx';
+import { AttachButton, DropOverlay, MessageImages, PendingTray, addImages, takeReadyImages, useImageDrop, usePendingImages } from './Attachments.tsx';
+import { pickImages } from '../../lib/image.ts';
 import { mentionsMe, renderMarkdown } from './markdown.tsx';
 
 // Rascunho por canal: trocar de canal (ou de servidor) não perde o que estava escrito.
@@ -37,9 +39,12 @@ export function ChatView({ channelId }: { channelId: ID }) {
     return () => window.removeEventListener('focus', onFocus);
   }, [channelId, lastId]);
 
+  const drop = useImageDrop(channelId);
+  const pinned = useStore((s) => s.pins.includes(channelId));
   if (!channel) return null;
   return (
-    <div className="chat">
+    <div className="chat" {...drop.props}>
+      <DropOverlay on={drop.over} where={`em #${channel.name}`} />
       <header className="chat-head">
         <Hash size={20} weight="bold" className="chat-head-icon" />
         <h1 className="chat-title">{channel.name}</h1>
@@ -52,6 +57,9 @@ export function ChatView({ channelId }: { channelId: ID }) {
           </>
         )}
         <span className="grow" />
+        <IconButton label={pinned ? 'Desafixar canal' : 'Fixar no topo da lista'} active={pinned} tipSide="bottom" onClick={() => togglePin(channelId)}>
+          <PushPin size={19} weight={pinned ? 'fill' : 'bold'} />
+        </IconButton>
         <IconButton
           label={memberList ? 'Esconder membros' : 'Mostrar membros'}
           active={memberList}
@@ -73,7 +81,7 @@ type Row =
   | { kind: 'new'; key: string }
   | { kind: 'msg'; m: ChatMessage; head: boolean; key: string };
 
-export function MessageList({ channelId, marker }: { channelId: ID; marker: ID | null }) {
+export function MessageList({ channelId, marker, start }: { channelId: ID; marker: ID | null; start?: ReactNode }) {
   const history = useStore((s) => s.history[channelId]);
   const channel = useStore((s) => s.channels[channelId]);
   const meId = useStore((s) => s.me?.id);
@@ -180,7 +188,7 @@ export function MessageList({ channelId, marker }: { channelId: ID; marker: ID |
         onScroll={onScroll}
         style={{ '--msg-size': `${fontSize}px` } as React.CSSProperties}
       >
-        {history?.loaded && !history.hasMore && <ChannelStart name={channel?.name ?? ''} voice={channel?.type === 'voice'} />}
+        {history?.loaded && !history.hasMore && (start ?? <ChannelStart name={channel?.name ?? ''} voice={channel?.type === 'voice'} />)}
         {loadingFirst ? (
           <Skeleton />
         ) : (
@@ -275,6 +283,18 @@ const MessageItem = memo(function MessageItem({ message: m, head, fresh }: { mes
   const mentioned = me && !mine ? mentionsMe(m.content, me.username) : false;
   // Só anima na primeira montagem; re-render (edição, confirmação) não repete.
   const [animate] = useState(fresh);
+  const blocked = useStore((s) => s.blocked.includes(m.authorId));
+  const [peek, setPeek] = useState(false);
+  if (blocked && !peek) {
+    return (
+      <div className={`msg-blocked${head ? ' is-head' : ''}`}>
+        <span>Mensagem de alguém que você bloqueou.</span>
+        <button className="link-btn" onClick={() => setPeek(true)}>
+          mostrar
+        </button>
+      </div>
+    );
+  }
 
   return (
     <article
@@ -307,40 +327,50 @@ const MessageItem = memo(function MessageItem({ message: m, head, fresh }: { mes
         {editing ? (
           <EditBox message={m} onDone={() => setState({ editing: null })} />
         ) : (
-          <div className="msg-text">
-            {renderMarkdown(m.content, me?.username)}
-            {m.editedAt && (
-              <span className="msg-edited" title={fmtFull(m.editedAt)}>
-                (editada)
-              </span>
-            )}
-          </div>
+          (m.content || m.editedAt) && (
+            <div className="msg-text">
+              {renderMarkdown(m.content, me?.username)}
+              {m.editedAt && (
+                <span className="msg-edited" title={fmtFull(m.editedAt)}>
+                  (editada)
+                </span>
+              )}
+            </div>
+          )
         )}
+        <MessageImages attachments={m.attachments ?? []} />
       </div>
-      {!editing && !m.pending && (mine || canModerate) && (
+      {!editing && !m.pending && (
         <div className="msg-tools">
+          {!mine && (
+            <IconButton label="Denunciar" onClick={() => openModal({ kind: 'report', what: 'message', id: m.id })}>
+              <Flag size={16} weight="bold" />
+            </IconButton>
+          )}
           {mine && (
             <IconButton label="Editar" onClick={() => setState({ editing: m.id })}>
               <PencilSimple size={16} weight="bold" />
             </IconButton>
           )}
-          <IconButton
-            label="Apagar"
-            danger
-            onClick={(e) => {
-              if (e.shiftKey) return void deleteMessage(m.id).catch((err) => toast(err.message, 'error'));
-              openModal({
-                kind: 'confirm',
-                title: 'Apagar mensagem?',
-                body: 'Some para todo mundo e não tem volta. (Dica: Shift + clique apaga direto.)',
-                confirm: 'Apagar',
-                danger: true,
-                onConfirm: () => deleteMessage(m.id),
-              });
-            }}
-          >
-            <Trash size={16} weight="bold" />
-          </IconButton>
+          {(mine || canModerate) && (
+            <IconButton
+              label="Apagar"
+              danger
+              onClick={(e) => {
+                if (e.shiftKey) return void deleteMessage(m.id).catch((err) => toast(err.message, 'error'));
+                openModal({
+                  kind: 'confirm',
+                  title: 'Apagar mensagem?',
+                  body: 'Some para todo mundo e não tem volta. (Dica: Shift + clique apaga direto.)',
+                  confirm: 'Apagar',
+                  danger: true,
+                  onConfirm: () => deleteMessage(m.id),
+                });
+              }}
+            >
+              <Trash size={16} weight="bold" />
+            </IconButton>
+          )}
         </div>
       )}
     </article>
@@ -415,7 +445,7 @@ function TypingLine({ channelId }: { channelId: ID }) {
       const t = s.typing[channelId] ?? {};
       const now = Date.now();
       return Object.entries(t)
-        .filter(([uid, exp]) => exp > now && uid !== s.me?.id)
+        .filter(([uid, exp]) => exp > now && uid !== s.me?.id && !s.blocked.includes(uid))
         .map(([uid]) => s.users[uid]?.displayName ?? 'alguém');
     }),
   );
@@ -443,8 +473,22 @@ function TypingLine({ channelId }: { channelId: ID }) {
 }
 
 // -------------------------------------------------------- compositor -----
-export function Composer({ channelId, channelName, compact }: { channelId: ID; channelName: string; compact?: boolean }) {
+export function Composer({
+  channelId,
+  channelName,
+  compact,
+  placeholder,
+}: {
+  channelId: ID;
+  channelName: string;
+  compact?: boolean;
+  /** texto do campo vazio (padrão: "Mensagem em #canal") */
+  placeholder?: string;
+}) {
   const [text, setText] = useState(() => drafts.get(channelId) ?? '');
+  const images = usePendingImages(channelId);
+  const uploading = images.some((p) => p.status === 'uploading');
+  const readyImages = images.filter((p) => p.status === 'ready').length;
   const ref = useRef<HTMLTextAreaElement>(null);
   const lastTyping = useRef(0);
 
@@ -467,14 +511,24 @@ export function Composer({ channelId, channelName, compact }: { channelId: ID; c
 
   const submit = () => {
     const content = text.trim();
-    if (!content || content.length > LIMITS.messageMax) return;
+    if (content.length > LIMITS.messageMax) return;
+    if (uploading) return toast('Espera as imagens terminarem de subir.', 'info');
+    if (!content && !readyImages) return;
+    const attachments = takeReadyImages(channelId);
     setText('');
     lastTyping.current = 0;
-    sendMessage(channelId, content).catch((err) => {
+    sendMessage(channelId, content, attachments).catch((err) => {
       // Devolve o texto para a pessoa não perder o que escreveu.
       setText((t) => (t ? t : content));
       toast(err.message, 'error');
     });
+  };
+
+  const onPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'));
+    if (!files.length) return;
+    e.preventDefault();
+    addImages(channelId, files);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -492,15 +546,17 @@ export function Composer({ channelId, channelName, compact }: { channelId: ID; c
   };
 
   const remaining = LIMITS.messageMax - text.length;
-  const canSend = Boolean(text.trim());
+  const canSend = Boolean(text.trim()) || readyImages > 0;
 
   return (
     <div className="composer">
+      <PendingTray channelId={channelId} />
       <div className={`composer-box${canSend ? ' has-text' : ''}`}>
+        <AttachButton onPick={() => pickImages().then((files) => addImages(channelId, files))} />
         <textarea
           ref={ref}
           className="composer-input"
-          placeholder={compact ? `Mensagem na sala ${channelName}` : `Mensagem em #${channelName}`}
+          placeholder={placeholder ?? (compact ? `Mensagem na sala ${channelName}` : `Mensagem em #${channelName}`)}
           value={text}
           rows={1}
           maxLength={LIMITS.messageMax}
@@ -512,10 +568,11 @@ export function Composer({ channelId, channelName, compact }: { channelId: ID; c
             }
           }}
           onKeyDown={onKeyDown}
+          onPaste={onPaste}
           aria-label={compact ? `Mensagem no chat da sala ${channelName}` : `Mensagem em #${channelName}`}
         />
         {remaining < 200 && <span className={`composer-count mono${remaining < 0 ? ' is-over' : ''}`}>{remaining}</span>}
-        <button className="composer-send" onClick={submit} disabled={!canSend} aria-label="Enviar" tabIndex={canSend ? 0 : -1}>
+        <button className={`composer-send${uploading ? ' is-waiting' : ''}`} onClick={submit} disabled={!canSend} aria-label="Enviar" tabIndex={canSend ? 0 : -1}>
           <PaperPlaneRight size={18} weight="fill" />
         </button>
       </div>

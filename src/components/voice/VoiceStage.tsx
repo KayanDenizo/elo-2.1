@@ -22,7 +22,7 @@ import { useExiting, usePresence } from '../../lib/motion.ts';
 import { useSettings } from '../../lib/settings.ts';
 import { get as getStore, isUnread, openMenu, openModal, setRadioPanel, setVoiceChat, useStore, voiceIn } from '../../lib/store.ts';
 import { useVoice, voice } from '../../lib/voice/engine.ts';
-import { PortalFlash } from '../fx/Portal.tsx';
+import { StageFx, TileFx } from '../fx/VoiceFx.tsx';
 import { Avatar, Button, Slider, SpeechBubble, VuMeter } from '../ui/index.tsx';
 import { Equalizer, RadioPanel } from './RadioPanel.tsx';
 import { VoiceChatPanel } from './VoiceChat.tsx';
@@ -42,6 +42,7 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
   const focus = useVoice((s) => s.focus);
   const mySession = useStore((s) => s.sessionId);
   const myPortal = useStore((s) => s.me?.portalColor);
+  const myEffect = useStore((s) => s.me?.voiceEffect ?? 'portal');
   // Quem sai da sala é sugado pelo portal antes de o cartão sumir.
   const tiles = useExiting(occupants, (o) => o.sessionId, TILE_LEAVE_MS);
   // Eu saí desta sala agora: um portal abre e fecha na tela da sala.
@@ -57,7 +58,7 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
   if (!mine) {
     return (
       <div className="stage is-preview">
-        {leftAt > 0 && <PortalFlash key={leftAt} color={myPortal} />}
+        {leftAt > 0 && <StageFx key={leftAt} effect={myEffect} phase="out" color={myPortal} />}
         <div className="stage-preview">
           <p className="label">{server?.name}</p>
           <h1 className="display">{channel.name}</h1>
@@ -125,17 +126,20 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
 }
 
 /** Quanto dura o cartão sendo sugado pelo portal (tem que bater com o voice.css). */
-const TILE_LEAVE_MS = 900;
+const TILE_LEAVE_MS = 1500;
 
 /** Entrou na sala agora: um portal abre e a galera "sai" dele. Voltar para a tela da sala não repete. */
 function JoinPortal({ channelId }: { channelId: ID }) {
   const color = useStore((s) => s.me?.portalColor);
-  const [fresh] = useState(() => {
-    const s = getStore();
+  const effect = useStore((s) => s.me?.voiceEffect ?? 'portal');
+  // Toca quando a entrada é CONFIRMADA (junto com o cartão e o som), não no
+  // clique — abrir o mic e o servidor responder leva um instante.
+  const joinedAt = useStore((s) => {
     const me = s.sessionId ? s.voice[s.sessionId] : null;
-    return !me || me.channelId !== channelId || Date.now() + s.clockOffset - me.joinedAt < 4000;
+    return me && me.channelId === channelId ? me.joinedAt : null;
   });
-  return fresh ? <PortalFlash color={color} /> : null;
+  const fresh = joinedAt !== null && Date.now() + getStore().clockOffset - joinedAt < 4000;
+  return fresh ? <StageFx key={joinedAt} effect={effect} phase="in" color={color} /> : null;
 }
 
 function Radio({ channelId }: { channelId: ID }) {
@@ -210,10 +214,17 @@ function ParticipantTile({ state: v, isMe, leaving = false }: { state: VoiceStat
   const stream = isMe ? local : remote?.voice ?? null;
   const showVideo = v.camera && (isMe ? Boolean(local?.getVideoTracks().length) : hasLiveVideo(remote?.voice));
   const connecting = !isMe && !leaving && peerState !== 'connected';
+  const effect = user?.voiceEffect ?? 'portal';
+  // Acabou de entrar (não estava lá quando a tela abriu): chega com o efeito dela.
+  const [arriving] = useState(() => {
+    const s = getStore();
+    return Date.now() + s.clockOffset - v.joinedAt < 2500;
+  });
+  const phase = leaving ? 'out' : arriving ? 'in' : null;
 
   return (
     <div
-      className={`tile${speaking ? ' is-speaking' : ''}${connecting ? ' is-connecting' : ''}${leaving ? ' is-leaving' : ''}`}
+      className={`tile fx-${effect}${speaking ? ' is-speaking' : ''}${connecting ? ' is-connecting' : ''}${leaving ? ' is-leaving' : arriving ? ' is-arriving' : ''}`}
       aria-hidden={leaving || undefined}
       style={{ '--accent': user?.accent, '--portal-c': user?.portalColor } as CSSProperties}
       onContextMenu={(e) => {
@@ -221,6 +232,7 @@ function ParticipantTile({ state: v, isMe, leaving = false }: { state: VoiceStat
         if (!isMe) openMenu({ x: e.clientX, y: e.clientY, kind: 'user', id: v.userId, serverId: v.serverId });
       }}
     >
+      <TileFx effect={effect} phase={phase} />
       {showVideo ? (
         <Video stream={stream} mirror={isMe} />
       ) : (

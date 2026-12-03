@@ -7,17 +7,27 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type {
+  Attachment,
   Channel,
   ChannelType,
+  DeletionPlan,
+  DmThread,
   Invite,
   Me,
   Member,
   Message,
   PublicUser,
+  Report,
+  ReportCategory,
+  ReportKind,
   Role,
   Server,
+  ServerBan,
+  SuspendedUser,
+  VoiceEffect,
 } from '../../shared/protocol.ts';
-import { DEFAULT_PORTAL_COLOR } from '../../shared/protocol.ts';
+import { DEFAULT_PORTAL_COLOR, VOICE_EFFECTS } from '../../shared/protocol.ts';
+import { config } from './config.ts';
 import { newId, newInviteCode } from './ids.ts';
 
 type Row = Record<string, any>;
@@ -92,6 +102,92 @@ const MIGRATIONS: string[] = [
   `ALTER TABLE users ADD COLUMN status_text TEXT NOT NULL DEFAULT '';`,
   // v3 — cor do portal (de onde a pessoa sai ao entrar numa sala de voz).
   `ALTER TABLE users ADD COLUMN portal_color TEXT NOT NULL DEFAULT '#8BE04E';`,
+  // v4 — conversas privadas, imagens no chat, canais fixados e efeito de entrada.
+  `
+  CREATE TABLE dm_threads (
+    id         TEXT PRIMARY KEY,
+    user_a     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    user_b     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    UNIQUE (user_a, user_b)
+  );
+  CREATE INDEX dm_threads_b ON dm_threads(user_b);
+  CREATE TABLE dm_messages (
+    id         TEXT PRIMARY KEY,
+    thread_id  TEXT NOT NULL REFERENCES dm_threads(id) ON DELETE CASCADE,
+    author_id  TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    content    TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    edited_at  INTEGER
+  );
+  CREATE INDEX dm_messages_thread ON dm_messages(thread_id, id);
+  -- message_id aponta para messages OU dm_messages (por isso sem FK); NULL = enviada
+  -- mas ainda sem mensagem. As soltas e as de mensagem apagada saem no gc de uploads.ts.
+  CREATE TABLE attachments (
+    id          TEXT PRIMARY KEY,
+    uploader_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    message_id  TEXT,
+    file        TEXT NOT NULL,
+    mime        TEXT NOT NULL,
+    size        INTEGER NOT NULL,
+    width       INTEGER NOT NULL,
+    height      INTEGER NOT NULL,
+    name        TEXT NOT NULL DEFAULT '',
+    created_at  INTEGER NOT NULL
+  );
+  CREATE INDEX attachments_message ON attachments(message_id);
+  CREATE TABLE channel_pins (
+    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    pinned_at  INTEGER NOT NULL,
+    PRIMARY KEY (user_id, channel_id)
+  );
+  ALTER TABLE users ADD COLUMN voice_effect TEXT NOT NULL DEFAULT 'portal';
+  `,
+  // v5 — bloqueio, banimento, denúncias, suspensão, regras de uso e recuperação.
+  `
+  ALTER TABLE users ADD COLUMN suspended_at INTEGER;
+  ALTER TABLE users ADD COLUMN suspended_reason TEXT NOT NULL DEFAULT '';
+  ALTER TABLE users ADD COLUMN terms_version INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE users ADD COLUMN terms_at INTEGER;
+  ALTER TABLE users ADD COLUMN recovery_hash TEXT;
+  CREATE TABLE user_blocks (
+    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    blocked_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, blocked_id)
+  );
+  CREATE INDEX user_blocks_blocked ON user_blocks(blocked_id);
+  CREATE TABLE server_bans (
+    server_id  TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    by_id      TEXT REFERENCES users(id) ON DELETE SET NULL,
+    reason     TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (server_id, user_id)
+  );
+  -- target_id: quem escreveu / a pessoa / quem é dono do servidor denunciado.
+  -- object_id: id da mensagem, da pessoa ou do servidor (sem FK: pode sumir).
+  CREATE TABLE reports (
+    id          TEXT PRIMARY KEY,
+    kind        TEXT NOT NULL CHECK (kind IN ('message','user','server')),
+    object_id   TEXT NOT NULL,
+    reporter_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    target_id   TEXT REFERENCES users(id) ON DELETE SET NULL,
+    category    TEXT NOT NULL,
+    details     TEXT NOT NULL DEFAULT '',
+    snapshot    TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'open',
+    created_at  INTEGER NOT NULL,
+    resolved_at INTEGER,
+    resolved_by TEXT REFERENCES users(id) ON DELETE SET NULL
+  );
+  CREATE INDEX reports_status ON reports(status, id);
+  CREATE INDEX reports_object ON reports(kind, object_id);
+  CREATE INDEX attachments_uploader ON attachments(uploader_id);
+  CREATE INDEX messages_author ON messages(author_id);
+  CREATE INDEX dm_messages_author ON dm_messages(author_id);
+  `,
 ];
 
 export interface UserRow {
@@ -104,7 +200,13 @@ export interface UserRow {
   bio: string;
   status_text: string;
   portal_color: string;
+  voice_effect: string;
   created_at: number;
+  suspended_at: number | null;
+  suspended_reason: string;
+  terms_version: number;
+  terms_at: number | null;
+  recovery_hash: string | null;
 }
 
 const toPublicUser = (r: Row): PublicUser => ({
@@ -116,10 +218,18 @@ const toPublicUser = (r: Row): PublicUser => ({
   bio: r.bio ?? '',
   statusText: r.status_text ?? '',
   portalColor: r.portal_color ?? DEFAULT_PORTAL_COLOR,
+  voiceEffect: (VOICE_EFFECTS as readonly string[]).includes(r.voice_effect) ? (r.voice_effect as VoiceEffect) : 'portal',
   createdAt: r.created_at,
 });
 
-export const toMe = (r: UserRow): Me => toPublicUser(r);
+export const isAdmin = (r: Pick<UserRow, 'username'>) => config.adminUsers.includes(r.username.toLowerCase());
+
+export const toMe = (r: UserRow): Me => ({
+  ...toPublicUser(r),
+  isAdmin: isAdmin(r),
+  hasRecovery: Boolean(r.recovery_hash),
+  termsVersion: r.terms_version ?? 0,
+});
 
 const toChannel = (r: Row): Channel => ({
   id: r.id,
@@ -138,6 +248,40 @@ const toMessage = (r: Row): Message => ({
   content: r.content,
   createdAt: r.created_at,
   editedAt: r.edited_at ?? null,
+  attachments: [],
+});
+
+const toDmMessage = (r: Row): Message => ({
+  id: r.id,
+  channelId: r.thread_id,
+  authorId: r.author_id,
+  content: r.content,
+  createdAt: r.created_at,
+  editedAt: r.edited_at ?? null,
+  attachments: [],
+});
+
+export interface AttachmentRow {
+  id: string;
+  uploader_id: string;
+  message_id: string | null;
+  file: string;
+  mime: string;
+  size: number;
+  width: number;
+  height: number;
+  name: string;
+  created_at: number;
+}
+
+export const toAttachment = (r: AttachmentRow): Attachment => ({
+  id: r.id,
+  url: `/uploads/${r.file}`,
+  mime: r.mime,
+  size: r.size,
+  width: r.width,
+  height: r.height,
+  name: r.name,
 });
 
 const toMember = (r: Row): Member => ({
@@ -220,16 +364,27 @@ export class Store {
   }
 
   // ------------------------------------------------------------ users ----
-  createUser(input: { username: string; displayName: string; passwordHash: string; accent: string }): UserRow {
+  createUser(input: {
+    username: string;
+    displayName: string;
+    passwordHash: string;
+    accent: string;
+    termsVersion?: number;
+    recoveryHash?: string | null;
+  }): UserRow {
     const id = newId();
     this.run(
-      'INSERT INTO users (id, username, display_name, password_hash, accent, created_at) VALUES (?,?,?,?,?,?)',
+      `INSERT INTO users (id, username, display_name, password_hash, accent, created_at, terms_version, terms_at, recovery_hash)
+       VALUES (?,?,?,?,?,?,?,?,?)`,
       id,
       input.username,
       input.displayName,
       input.passwordHash,
       input.accent,
       Date.now(),
+      input.termsVersion ?? 0,
+      input.termsVersion ? Date.now() : null,
+      input.recoveryHash ?? null,
     );
     return this.userById(id)!;
   }
@@ -247,7 +402,15 @@ export class Store {
 
   updateUser(
     id: string,
-    patch: { displayName?: string; accent?: string; avatar?: string | null; bio?: string; statusText?: string; portalColor?: string },
+    patch: {
+      displayName?: string;
+      accent?: string;
+      avatar?: string | null;
+      bio?: string;
+      statusText?: string;
+      portalColor?: string;
+      voiceEffect?: VoiceEffect;
+    },
   ) {
     const sets: string[] = [];
     const vals: any[] = [];
@@ -257,12 +420,22 @@ export class Store {
     if (patch.bio !== undefined) (sets.push('bio = ?'), vals.push(patch.bio));
     if (patch.statusText !== undefined) (sets.push('status_text = ?'), vals.push(patch.statusText));
     if (patch.portalColor !== undefined) (sets.push('portal_color = ?'), vals.push(patch.portalColor));
+    if (patch.voiceEffect !== undefined) (sets.push('voice_effect = ?'), vals.push(patch.voiceEffect));
     if (sets.length) this.run(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`, ...vals, id);
     return this.userById(id)!;
   }
 
   setPassword(id: string, passwordHash: string) {
     this.run('UPDATE users SET password_hash = ? WHERE id = ?', passwordHash, id);
+  }
+
+  setRecovery(id: string, recoveryHash: string | null) {
+    this.run('UPDATE users SET recovery_hash = ? WHERE id = ?', recoveryHash, id);
+  }
+
+  acceptTerms(id: string, version: number) {
+    this.run('UPDATE users SET terms_version = ?, terms_at = ? WHERE id = ?', version, Date.now(), id);
+    return this.userById(id)!;
   }
 
   /** Todo mundo que divide pelo menos um servidor com a pessoa (inclui ela). */
@@ -274,18 +447,34 @@ export class Store {
       userId,
     )
       .map((r) => r.user_id)
-      .concat(userId)
+      // quem conversa comigo no privado também precisa saber de presença/perfil
+      .concat(this.dmPartnerIds(userId), userId)
       .filter((v, i, a) => a.indexOf(v) === i);
   }
 
   usersSharingServersWith(userId: string): PublicUser[] {
+    // Inclui quem conversa comigo no privado, mesmo sem servidor em comum.
     return this.all(
       `SELECT DISTINCT u.* FROM users u
-       JOIN members m2 ON m2.user_id = u.id
-       JOIN members m1 ON m1.server_id = m2.server_id
-       WHERE m1.user_id = ?`,
+       WHERE u.id IN (
+         SELECT m2.user_id FROM members m1 JOIN members m2 ON m2.server_id = m1.server_id WHERE m1.user_id = ?
+         UNION SELECT user_b FROM dm_threads WHERE user_a = ?
+         UNION SELECT user_a FROM dm_threads WHERE user_b = ?
+       )`,
+      userId,
+      userId,
       userId,
     ).map(toPublicUser);
+  }
+
+  sharesServer(a: string, b: string): boolean {
+    return Boolean(
+      this.get(
+        'SELECT 1 FROM members m1 JOIN members m2 ON m2.server_id = m1.server_id WHERE m1.user_id = ? AND m2.user_id = ? LIMIT 1',
+        a,
+        b,
+      ),
+    );
   }
 
   // --------------------------------------------------------- sessions ----
@@ -316,7 +505,8 @@ export class Store {
     if (now - s.last_seen_at > 3_600_000) {
       this.run('UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?', now, tokenHash);
     }
-    return this.userById(s.user_id);
+    const user = this.userById(s.user_id);
+    return user?.suspended_at ? undefined : user;
   }
 
   deleteSession(tokenHash: string) {
@@ -324,6 +514,9 @@ export class Store {
   }
   deleteOtherSessions(userId: string, keepTokenHash: string) {
     this.run('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?', userId, keepTokenHash);
+  }
+  deleteAllSessions(userId: string) {
+    this.run('DELETE FROM sessions WHERE user_id = ?', userId);
   }
 
   // ---------------------------------------------------------- servers ----
@@ -522,13 +715,13 @@ export class Store {
   }
   message(id: string): Message | null {
     const r = this.get('SELECT * FROM messages WHERE id = ?', id);
-    return r ? toMessage(r) : null;
+    return r ? this.withAttachments([toMessage(r)])[0] : null;
   }
   messages(channelId: string, before: string | null, limit: number): Message[] {
     const rows = before
       ? this.all('SELECT * FROM messages WHERE channel_id = ? AND id < ? ORDER BY id DESC LIMIT ?', channelId, before, limit)
       : this.all('SELECT * FROM messages WHERE channel_id = ? ORDER BY id DESC LIMIT ?', channelId, limit);
-    return rows.map(toMessage).reverse();
+    return this.withAttachments(rows.map(toMessage).reverse());
   }
   editMessage(id: string, content: string): Message {
     this.run('UPDATE messages SET content = ?, edited_at = ? WHERE id = ?', content, Date.now(), id);
@@ -568,5 +761,420 @@ export class Store {
   }
   memberCount(serverId: string): number {
     return Number(this.get('SELECT COUNT(*) AS n FROM members WHERE server_id = ?', serverId)!.n);
+  }
+
+  // ------------------------------------------------------ conversas (DM) --
+  private dmPartnerIds(userId: string): string[] {
+    return this.all<{ id: string }>(
+      'SELECT user_b AS id FROM dm_threads WHERE user_a = ? UNION SELECT user_a AS id FROM dm_threads WHERE user_b = ?',
+      userId,
+      userId,
+    ).map((r) => r.id);
+  }
+
+  private toThread(r: Row, me: string): DmThread {
+    return {
+      id: r.id,
+      userId: r.user_a === me ? r.user_b : r.user_a,
+      createdAt: r.created_at,
+      lastMessageId: r.last_message_id ?? null,
+    };
+  }
+
+  dmThreadRow(id: string): { id: string; user_a: string; user_b: string; created_at: number } | undefined {
+    return this.get('SELECT * FROM dm_threads WHERE id = ?', id) as any;
+  }
+
+  dmThreadFor(id: string, me: string): DmThread | null {
+    const r = this.get(
+      `SELECT t.*, (SELECT MAX(id) FROM dm_messages WHERE thread_id = t.id) AS last_message_id
+       FROM dm_threads t WHERE t.id = ? AND (t.user_a = ? OR t.user_b = ?)`,
+      id,
+      me,
+      me,
+    );
+    return r ? this.toThread(r, me) : null;
+  }
+
+  dmThreadsOf(me: string): DmThread[] {
+    return this.all(
+      `SELECT t.*, (SELECT MAX(id) FROM dm_messages WHERE thread_id = t.id) AS last_message_id
+       FROM dm_threads t WHERE t.user_a = ? OR t.user_b = ?`,
+      me,
+      me,
+    ).map((r) => this.toThread(r, me));
+  }
+
+  findDm(me: string, other: string): DmThread | null {
+    const [a, b] = me < other ? [me, other] : [other, me];
+    const found = this.get('SELECT id FROM dm_threads WHERE user_a = ? AND user_b = ?', a, b);
+    return found ? this.dmThreadFor(found.id, me) : null;
+  }
+
+  /** A conversa entre as duas pessoas (cria se não existir). `created` diz se é nova. */
+  openDm(me: string, other: string): { thread: DmThread; created: boolean } {
+    const [a, b] = me < other ? [me, other] : [other, me];
+    const found = this.get('SELECT id FROM dm_threads WHERE user_a = ? AND user_b = ?', a, b);
+    if (found) return { thread: this.dmThreadFor(found.id, me)!, created: false };
+    const id = newId();
+    this.run('INSERT INTO dm_threads (id, user_a, user_b, created_at) VALUES (?,?,?,?)', id, a, b, Date.now());
+    return { thread: this.dmThreadFor(id, me)!, created: true };
+  }
+
+  dmMessages(threadId: string, before: string | null, limit: number): Message[] {
+    const rows = before
+      ? this.all('SELECT * FROM dm_messages WHERE thread_id = ? AND id < ? ORDER BY id DESC LIMIT ?', threadId, before, limit)
+      : this.all('SELECT * FROM dm_messages WHERE thread_id = ? ORDER BY id DESC LIMIT ?', threadId, limit);
+    return this.withAttachments(rows.map(toDmMessage).reverse());
+  }
+
+  createDmMessage(threadId: string, authorId: string, content: string): Message {
+    const id = newId();
+    this.run(
+      'INSERT INTO dm_messages (id, thread_id, author_id, content, created_at) VALUES (?,?,?,?,?)',
+      id,
+      threadId,
+      authorId,
+      content,
+      Date.now(),
+    );
+    return this.dmMessage(id)!;
+  }
+
+  dmMessage(id: string): Message | null {
+    const r = this.get('SELECT * FROM dm_messages WHERE id = ?', id);
+    return r ? this.withAttachments([toDmMessage(r)])[0] : null;
+  }
+
+  editDmMessage(id: string, content: string): Message {
+    this.run('UPDATE dm_messages SET content = ?, edited_at = ? WHERE id = ?', content, Date.now(), id);
+    return this.dmMessage(id)!;
+  }
+
+  deleteDmMessage(id: string) {
+    this.run('DELETE FROM dm_messages WHERE id = ?', id);
+  }
+
+  // ------------------------------------------------------------ imagens ---
+  createAttachment(row: Omit<AttachmentRow, 'message_id' | 'created_at'>): Attachment {
+    this.run(
+      'INSERT INTO attachments (id, uploader_id, file, mime, size, width, height, name, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+      row.id,
+      row.uploader_id,
+      row.file,
+      row.mime,
+      row.size,
+      row.width,
+      row.height,
+      row.name,
+      Date.now(),
+    );
+    return toAttachment(this.get<AttachmentRow>('SELECT * FROM attachments WHERE id = ?', row.id)!);
+  }
+
+  /** Quantas destas imagens são da pessoa e ainda não estão em mensagem nenhuma. */
+  unclaimedOwned(ids: string[], uploaderId: string): number {
+    if (!ids.length) return 0;
+    const marks = ids.map(() => '?').join(',');
+    return Number(
+      this.get(`SELECT COUNT(*) AS n FROM attachments WHERE id IN (${marks}) AND uploader_id = ? AND message_id IS NULL`, ...ids, uploaderId)!
+        .n,
+    );
+  }
+
+  /** Prende imagens soltas da pessoa a uma mensagem. */
+  claimAttachments(ids: string[], uploaderId: string, messageId: string) {
+    for (const id of ids) {
+      this.run('UPDATE attachments SET message_id = ? WHERE id = ? AND uploader_id = ? AND message_id IS NULL', messageId, id, uploaderId);
+    }
+  }
+
+  withAttachments(messages: Message[]): Message[] {
+    if (!messages.length) return messages;
+    const marks = messages.map(() => '?').join(',');
+    const rows = this.all<AttachmentRow>(`SELECT * FROM attachments WHERE message_id IN (${marks}) ORDER BY id`, ...messages.map((m) => m.id));
+    const by = new Map<string, Attachment[]>();
+    for (const r of rows) {
+      const list = by.get(r.message_id!) ?? [];
+      list.push(toAttachment(r));
+      by.set(r.message_id!, list);
+    }
+    for (const m of messages) m.attachments = by.get(m.id) ?? [];
+    return messages;
+  }
+
+  /** Imagens que não servem mais: soltas há mais de `olderThanMs`, ou de mensagem apagada. */
+  garbageAttachments(olderThanMs: number): AttachmentRow[] {
+    return this.all<AttachmentRow>(
+      `SELECT * FROM attachments
+       WHERE (message_id IS NULL AND created_at < ?)
+          OR (message_id IS NOT NULL
+              AND message_id NOT IN (SELECT id FROM messages)
+              AND message_id NOT IN (SELECT id FROM dm_messages)
+              -- denunciada e ainda sem resposta: fica para quem for avaliar
+              AND message_id NOT IN (SELECT object_id FROM reports WHERE status = 'open' AND kind = 'message'))`,
+      Date.now() - olderThanMs,
+    );
+  }
+
+  deleteAttachment(id: string) {
+    this.run('DELETE FROM attachments WHERE id = ?', id);
+  }
+
+  attachmentBytes(): number {
+    return Number(this.get('SELECT COALESCE(SUM(size), 0) AS n FROM attachments')!.n);
+  }
+
+  attachmentBytesOf(userId: string): number {
+    return Number(this.get('SELECT COALESCE(SUM(size), 0) AS n FROM attachments WHERE uploader_id = ?', userId)!.n);
+  }
+
+  attachmentsOf(userId: string): AttachmentRow[] {
+    return this.all<AttachmentRow>('SELECT * FROM attachments WHERE uploader_id = ?', userId);
+  }
+
+  // ------------------------------------------------------------ fixados ---
+  pinsOf(userId: string): string[] {
+    return this.all<{ channel_id: string }>('SELECT channel_id FROM channel_pins WHERE user_id = ? ORDER BY pinned_at', userId).map(
+      (r) => r.channel_id,
+    );
+  }
+
+  pinCount(userId: string): number {
+    return Number(this.get('SELECT COUNT(*) AS n FROM channel_pins WHERE user_id = ?', userId)!.n);
+  }
+
+  pin(userId: string, channelId: string) {
+    this.run('INSERT OR IGNORE INTO channel_pins (user_id, channel_id, pinned_at) VALUES (?,?,?)', userId, channelId, Date.now());
+  }
+
+  unpin(userId: string, channelId: string) {
+    this.run('DELETE FROM channel_pins WHERE user_id = ? AND channel_id = ?', userId, channelId);
+  }
+
+  // ---------------------------------------------------------- bloqueios ---
+  blockedBy(userId: string): string[] {
+    return this.all<{ id: string }>('SELECT blocked_id AS id FROM user_blocks WHERE user_id = ? ORDER BY created_at', userId).map((r) => r.id);
+  }
+
+  block(userId: string, otherId: string) {
+    this.run('INSERT OR IGNORE INTO user_blocks (user_id, blocked_id, created_at) VALUES (?,?,?)', userId, otherId, Date.now());
+  }
+
+  unblock(userId: string, otherId: string) {
+    this.run('DELETE FROM user_blocks WHERE user_id = ? AND blocked_id = ?', userId, otherId);
+  }
+
+  isBlocking(userId: string, otherId: string): boolean {
+    return Boolean(this.get('SELECT 1 FROM user_blocks WHERE user_id = ? AND blocked_id = ?', userId, otherId));
+  }
+
+  // -------------------------------------------------------- banimentos ---
+  ban(serverId: string, userId: string, byId: string, reason: string) {
+    this.run(
+      'INSERT OR REPLACE INTO server_bans (server_id, user_id, by_id, reason, created_at) VALUES (?,?,?,?,?)',
+      serverId,
+      userId,
+      byId,
+      reason,
+      Date.now(),
+    );
+  }
+
+  unban(serverId: string, userId: string) {
+    this.run('DELETE FROM server_bans WHERE server_id = ? AND user_id = ?', serverId, userId);
+  }
+
+  isBanned(serverId: string, userId: string): boolean {
+    return Boolean(this.get('SELECT 1 FROM server_bans WHERE server_id = ? AND user_id = ?', serverId, userId));
+  }
+
+  bansOf(serverId: string): ServerBan[] {
+    return this.all(
+      `SELECT u.*, b.reason AS ban_reason, b.created_at AS banned_at
+       FROM server_bans b JOIN users u ON u.id = b.user_id WHERE b.server_id = ? ORDER BY b.created_at DESC`,
+      serverId,
+    ).map((r) => ({ user: toPublicUser(r), reason: r.ban_reason, createdAt: r.banned_at }));
+  }
+
+  // ---------------------------------------------------------- denúncias ---
+  createReport(input: {
+    kind: ReportKind;
+    objectId: string;
+    reporterId: string;
+    targetId: string | null;
+    category: ReportCategory;
+    details: string;
+    snapshot: Report['snapshot'];
+  }): string {
+    const id = newId();
+    this.run(
+      'INSERT INTO reports (id, kind, object_id, reporter_id, target_id, category, details, snapshot, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+      id,
+      input.kind,
+      input.objectId,
+      input.reporterId,
+      input.targetId,
+      input.category,
+      input.details,
+      JSON.stringify(input.snapshot),
+      Date.now(),
+    );
+    return id;
+  }
+
+  /** A pessoa já denunciou isto e ninguém respondeu ainda? */
+  hasOpenReport(kind: ReportKind, objectId: string, reporterId: string): boolean {
+    return Boolean(
+      this.get("SELECT 1 FROM reports WHERE kind = ? AND object_id = ? AND reporter_id = ? AND status = 'open'", kind, objectId, reporterId),
+    );
+  }
+
+  openReports(): number {
+    return Number(this.get("SELECT COUNT(*) AS n FROM reports WHERE status = 'open'")!.n);
+  }
+
+  reportRow(id: string): { id: string; kind: ReportKind; object_id: string; target_id: string | null; status: string } | undefined {
+    return this.get('SELECT * FROM reports WHERE id = ?', id) as any;
+  }
+
+  reports(open: boolean, limit = 100): Report[] {
+    const rows = open
+      ? this.all("SELECT * FROM reports WHERE status = 'open' ORDER BY id LIMIT ?", limit)
+      : this.all("SELECT * FROM reports WHERE status <> 'open' ORDER BY resolved_at DESC LIMIT ?", limit);
+    const person = (id: string | null) => {
+      const u = id ? this.userById(id) : undefined;
+      return u ? { id: u.id, username: u.username, displayName: u.display_name, suspended: Boolean(u.suspended_at), isAdmin: isAdmin(u) } : null;
+    };
+    return rows.map((r) => ({
+      id: r.id,
+      kind: r.kind,
+      category: r.category,
+      details: r.details,
+      createdAt: r.created_at,
+      status: r.status,
+      resolvedAt: r.resolved_at ?? null,
+      reporter: person(r.reporter_id),
+      target: person(r.target_id),
+      count: Number(this.get("SELECT COUNT(*) AS n FROM reports WHERE kind = ? AND object_id = ? AND status = 'open'", r.kind, r.object_id)!.n),
+      snapshot: JSON.parse(r.snapshot),
+      live:
+        r.kind === 'message'
+          ? Boolean(this.message(r.object_id) ?? this.dmMessage(r.object_id))
+          : r.kind === 'user'
+            ? Boolean(this.userById(r.object_id))
+            : Boolean(this.serverRow(r.object_id)),
+    }));
+  }
+
+  /** Responde esta denúncia e as outras abertas sobre a mesma coisa. */
+  resolveReports(kind: ReportKind, objectId: string, status: Report['status'], byId: string) {
+    this.run(
+      "UPDATE reports SET status = ?, resolved_at = ?, resolved_by = ? WHERE kind = ? AND object_id = ? AND status = 'open'",
+      status,
+      Date.now(),
+      byId,
+      kind,
+      objectId,
+    );
+  }
+
+  /** Denúncia respondida não fica guardada para sempre. */
+  pruneReports(olderThanMs: number) {
+    this.run("DELETE FROM reports WHERE status <> 'open' AND resolved_at < ?", Date.now() - olderThanMs);
+  }
+
+  // ---------------------------------------------------------- suspensão ---
+  suspend(userId: string, reason: string) {
+    this.run('UPDATE users SET suspended_at = ?, suspended_reason = ? WHERE id = ?', Date.now(), reason, userId);
+    this.deleteAllSessions(userId);
+  }
+
+  unsuspend(userId: string) {
+    this.run("UPDATE users SET suspended_at = NULL, suspended_reason = '' WHERE id = ?", userId);
+  }
+
+  suspendedUsers(): SuspendedUser[] {
+    return this.all('SELECT * FROM users WHERE suspended_at IS NOT NULL ORDER BY suspended_at DESC').map((r) => ({
+      user: toPublicUser(r),
+      reason: r.suspended_reason,
+      suspendedAt: r.suspended_at,
+    }));
+  }
+
+  /** Perfil ofensivo: volta ao básico (o nome de usuário continua). */
+  resetProfile(userId: string) {
+    this.run("UPDATE users SET display_name = username, avatar = NULL, bio = '', status_text = '' WHERE id = ?", userId);
+  }
+
+  // ------------------------------------------------------- apagar conta ---
+  /** Quem herda um servidor: o admin mais antigo; sem admin, o membro mais antigo. */
+  heirOf(serverId: string, ownerId: string): string | null {
+    const r = this.get<{ user_id: string }>(
+      `SELECT m.user_id FROM members m JOIN users u ON u.id = m.user_id
+       WHERE m.server_id = ? AND m.user_id <> ? AND u.suspended_at IS NULL
+       ORDER BY (m.role = 'admin') DESC, m.joined_at, m.rowid LIMIT 1`,
+      serverId,
+      ownerId,
+    );
+    return r?.user_id ?? null;
+  }
+
+  ownedServers(userId: string): { id: string; name: string }[] {
+    return this.all<{ id: string; name: string }>('SELECT id, name FROM servers WHERE owner_id = ? ORDER BY created_at', userId);
+  }
+
+  deletionPlan(userId: string): DeletionPlan {
+    const n = (sql: string, ...p: any[]) => Number(this.get(sql, ...p)!.n);
+    return {
+      servers: this.ownedServers(userId).map((s) => {
+        const heir = this.heirOf(s.id, userId);
+        return { id: s.id, name: s.name, heir: heir ? this.userById(heir)!.display_name : null };
+      }),
+      messages: n('SELECT COUNT(*) AS n FROM messages WHERE author_id = ?', userId),
+      conversations: n('SELECT COUNT(*) AS n FROM dm_threads WHERE user_a = ? OR user_b = ?', userId, userId),
+    };
+  }
+
+  transferServer(serverId: string, toId: string) {
+    this.tx(() => {
+      const from = this.serverRow(serverId)!.owner_id;
+      this.run("UPDATE members SET role = 'admin' WHERE server_id = ? AND user_id = ?", serverId, from);
+      this.run("UPDATE members SET role = 'owner' WHERE server_id = ? AND user_id = ?", serverId, toId);
+      this.run('UPDATE servers SET owner_id = ? WHERE id = ?', toId, serverId);
+    });
+  }
+
+  /** As mensagens, conversas e sessões vão junto (ON DELETE CASCADE). */
+  deleteUser(userId: string) {
+    this.run('DELETE FROM users WHERE id = ?', userId);
+  }
+
+  /** Tudo que o servidor guarda sobre a pessoa, para ela baixar. */
+  exportUser(userId: string) {
+    const u = this.userById(userId)!;
+    return {
+      perfil: { ...toPublicUser(u), regrasAceitas: u.terms_version, regrasAceitasEm: u.terms_at },
+      sessoes: this.all('SELECT created_at AS criadaEm, last_seen_at AS vistaEm, user_agent AS aparelho FROM sessions WHERE user_id = ?', userId),
+      servidores: this.all(
+        'SELECT s.id, s.name AS nome, m.role AS papel, m.joined_at AS entrouEm FROM members m JOIN servers s ON s.id = m.server_id WHERE m.user_id = ?',
+        userId,
+      ),
+      mensagens: this.all(
+        `SELECT m.id, c.name AS canal, s.name AS servidor, m.content AS texto, m.created_at AS em, m.edited_at AS editadaEm
+         FROM messages m JOIN channels c ON c.id = m.channel_id JOIN servers s ON s.id = c.server_id WHERE m.author_id = ? ORDER BY m.id`,
+        userId,
+      ),
+      mensagensPrivadas: this.all(
+        `SELECT m.id, o.username AS com, m.content AS texto, m.created_at AS em, m.edited_at AS editadaEm
+         FROM dm_messages m JOIN dm_threads t ON t.id = m.thread_id
+         JOIN users o ON o.id = CASE WHEN t.user_a = m.author_id THEN t.user_b ELSE t.user_a END
+         WHERE m.author_id = ? ORDER BY m.id`,
+        userId,
+      ),
+      imagens: this.attachmentsOf(userId).map((a) => ({ ...toAttachment(a), enviadaEm: a.created_at })),
+      bloqueados: this.blockedBy(userId).map((id) => this.userById(id)?.username).filter(Boolean),
+      denunciasFeitas: this.all('SELECT kind AS tipo, category AS motivo, details AS detalhes, created_at AS em, status AS situacao FROM reports WHERE reporter_id = ?', userId),
+    };
   }
 }

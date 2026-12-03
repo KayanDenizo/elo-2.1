@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readdirSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import type { ServerEvent } from '../../shared/protocol.ts';
 import { createEloServer } from '../src/app.ts';
@@ -9,13 +12,19 @@ import { resetCatalogToken } from '../src/spotify.ts';
 
 let base = '';
 let wsBase = '';
+let origin = '';
 let close: () => void;
+let uploadsDir = '';
+let runGc: (ms?: number) => number = () => 0;
 
 before(async () => {
   process.env.ELO_RATE_LIMIT = 'off'; // vários cadastros do mesmo IP em poucos ms
-  const { server } = createEloServer(new Store('', ':memory:'), { watchUpdates: false });
+  uploadsDir = mkdtempSync(join(tmpdir(), 'sintonia-uploads-'));
+  const { server, uploads } = createEloServer(new Store('', ':memory:'), { watchUpdates: false, uploadsDir, uploadsMaxBytes: 64 * 1024 });
+  runGc = (ms?: number) => uploads.gc(ms);
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const { port } = server.address() as AddressInfo;
+  origin = `http://127.0.0.1:${port}`;
   base = `http://127.0.0.1:${port}/api`;
   wsBase = `ws://127.0.0.1:${port}/ws`;
   close = () => server.close();
@@ -606,5 +615,200 @@ describe('proteção', () => {
     } finally {
       process.env.ELO_RATE_LIMIT = 'off';
     }
+  });
+});
+
+// --------------------------------------------------------------------------
+// imagem PNG 1x1 de verdade (8 bytes de assinatura + IHDR + IDAT + IEND)
+const PNG_1PX = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+async function upload(bytes: Uint8Array, token: string, query = 'w=1&h=1&name=print.png') {
+  const res = await fetch(`${base}/uploads?${query}`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream' },
+    body: bytes as unknown as BodyInit,
+  });
+  return { status: res.status, json: (await res.json()) as any };
+}
+
+async function threeFriends(prefix: string) {
+  const reg = (u: string) => call('POST', '/auth/register', { username: `${prefix}${u}`, password: 'senha-longa-123' }).then((r) => r.json);
+  const a = await reg('a');
+  const b = await reg('b');
+  const x = await reg('x'); // estranho: não divide servidor com ninguém
+  const server = (await call('POST', '/servers', { name: 'Galera' }, a.token)).json;
+  const invite = (await call('POST', `/servers/${server.id}/invites`, {}, a.token)).json;
+  await call('POST', `/invites/${invite.code}/join`, {}, b.token);
+  return { a, b, x, server };
+}
+
+describe('imagens no chat', () => {
+  test('envia, valida pelo conteúdo, prende na mensagem, serve e apaga junto', async () => {
+    const { a, b, server } = await threeFriends('img');
+    const text = server.channels.find((c: any) => c.type === 'text');
+
+    // Arquivo que diz ser imagem mas não é: recusado pelos bytes.
+    const fake = await upload(new TextEncoder().encode('<svg onload=alert(1)>oi</svg>'), a.token);
+    assert.equal(fake.status, 400);
+    assert.equal(fake.json.error, 'not_image');
+
+    const up = await upload(PNG_1PX, a.token);
+    assert.equal(up.status, 201);
+    assert.equal(up.json.mime, 'image/png');
+    assert.match(up.json.url, /^\/uploads\/[0-9a-f]{32}\.png$/);
+
+    // Outra pessoa não consegue usar a imagem de A.
+    const steal = await call('POST', `/channels/${text.id}/messages`, { attachments: [up.json.id] }, b.token);
+    assert.equal(steal.status, 400);
+
+    // Só imagem, sem texto, vale.
+    const sent = await call('POST', `/channels/${text.id}/messages`, { attachments: [up.json.id] }, a.token);
+    assert.equal(sent.status, 201);
+    assert.equal(sent.json.content, '');
+    assert.equal(sent.json.attachments[0].id, up.json.id);
+
+    // Não dá para reusar a mesma imagem em outra mensagem.
+    assert.equal((await call('POST', `/channels/${text.id}/messages`, { attachments: [up.json.id] }, a.token)).status, 400);
+    // Mensagem vazia de verdade continua proibida.
+    assert.equal((await call('POST', `/channels/${text.id}/messages`, { content: '   ' }, a.token)).status, 400);
+
+    const history = await call('GET', `/channels/${text.id}/messages`, undefined, b.token);
+    assert.equal(history.json.messages.at(-1).attachments[0].url, up.json.url);
+
+    const img = await fetch(origin + up.json.url);
+    assert.equal(img.status, 200);
+    assert.equal(img.headers.get('content-type'), 'image/png');
+    assert.equal(img.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(Buffer.from(await img.arrayBuffer()).equals(PNG_1PX), true);
+
+    // Apagar a mensagem tira a imagem do disco.
+    const file = join(uploadsDir, up.json.url.split('/').pop());
+    assert.equal(existsSync(file), true);
+    await call('DELETE', `/messages/${sent.json.id}`, undefined, a.token);
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(existsSync(file), false);
+    assert.equal((await fetch(origin + up.json.url)).status, 404);
+  });
+
+  test('imagem solta some na faxina; teto de espaço e tamanho são respeitados', async () => {
+    const { a } = await threeFriends('gc');
+    const up = await upload(PNG_1PX, a.token);
+    const before = readdirSync(uploadsDir).length;
+    assert.equal(runGc(-1), 1); // -1 = "solta há qualquer tempo"
+    assert.equal(readdirSync(uploadsDir).length, before - 1);
+    assert.equal((await call('POST', '/channels/x/messages', { attachments: [up.json.id] }, a.token)).status, 404);
+
+    // teto do teste: 64 KB no total
+    const big = Buffer.concat([PNG_1PX, Buffer.alloc(70 * 1024)]);
+    assert.equal((await upload(big, a.token)).status, 413);
+  });
+});
+
+describe('mensagens no privado', () => {
+  test('abre conversa com quem divide servidor, conversa em tempo real, estranho não entra', async () => {
+    const { a, b, x } = await threeFriends('dm');
+
+    assert.equal((await call('POST', '/dms', { userId: a.user.id }, a.token)).status, 400);
+    const blocked = await call('POST', '/dms', { userId: x.user.id }, a.token);
+    assert.equal(blocked.status, 403);
+    assert.equal(blocked.json.error, 'no_shared_server');
+
+    const wb = connect(b.token);
+    const readyB = await wb.wait('ready');
+    assert.deepEqual(readyB.dms, []);
+
+    const opened = await call('POST', '/dms', { userId: b.user.id }, a.token);
+    assert.equal(opened.status, 201);
+    assert.equal(opened.json.userId, b.user.id);
+    const created = await wb.wait('dm.create');
+    assert.equal(created.thread.id, opened.json.id);
+    assert.equal(created.thread.userId, a.user.id, 'para B, a "outra pessoa" é A');
+    // Abrir de novo devolve a mesma conversa.
+    const again = await call('POST', '/dms', { userId: a.user.id }, b.token);
+    assert.equal(again.status, 200);
+    assert.equal(again.json.id, opened.json.id);
+
+    const up = await upload(PNG_1PX, a.token);
+    const sent = await call('POST', `/dms/${opened.json.id}/messages`, { content: 'só entre nós', attachments: [up.json.id] }, a.token);
+    assert.equal(sent.status, 201);
+    const live = await wb.wait('message.create', (e) => e.message.channelId === opened.json.id);
+    assert.equal(live.message.content, 'só entre nós');
+    assert.equal(live.message.attachments.length, 1);
+
+    // Digitando chega para a outra pessoa.
+    const wa = connect(a.token);
+    await wa.wait('ready');
+    wb.send({ op: 'typing', channelId: opened.json.id });
+    await wa.wait('typing', (e) => e.channelId === opened.json.id && e.userId === b.user.id);
+
+    // Estranho não lê, não escreve.
+    assert.equal((await call('GET', `/dms/${opened.json.id}/messages`, undefined, x.token)).status, 404);
+    assert.equal((await call('POST', `/dms/${opened.json.id}/messages`, { content: 'oi' }, x.token)).status, 404);
+
+    // Editar: só quem escreveu. Apagar: idem.
+    assert.equal((await call('PATCH', `/messages/${sent.json.id}`, { content: 'hack' }, b.token)).status, 403);
+    const edited = await call('PATCH', `/messages/${sent.json.id}`, { content: 'só entre nós (editado)' }, a.token);
+    assert.equal(edited.json.content, 'só entre nós (editado)');
+    await wb.wait('message.update', (e) => e.message.id === sent.json.id);
+    assert.equal((await call('DELETE', `/messages/${sent.json.id}`, undefined, b.token)).status, 403);
+    assert.equal((await call('DELETE', `/messages/${sent.json.id}`, undefined, a.token)).status, 200);
+    await wb.wait('message.delete', (e) => e.id === sent.json.id);
+
+    const history = await call('GET', `/dms/${opened.json.id}/messages`, undefined, b.token);
+    assert.equal(history.json.messages.length, 0);
+
+    // Reconectando, a conversa vem no ready (com o último id).
+    await call('POST', `/dms/${opened.json.id}/messages`, { content: 'tá aí?' }, b.token);
+    const wa2 = connect(a.token);
+    const readyA = await wa2.wait('ready');
+    assert.equal(readyA.dms.length, 1);
+    assert.ok(readyA.dms[0].lastMessageId);
+    assert.ok(readyA.users.some((u) => u.id === b.user.id));
+
+    wa.ws.close();
+    wa2.ws.close();
+    wb.ws.close();
+  });
+});
+
+describe('fixar canais e efeito de entrada', () => {
+  test('fixados são por pessoa e sincronizam entre janelas; efeito vai no perfil', async () => {
+    const { a, b, server } = await threeFriends('pin');
+    const [text, voice] = [server.channels.find((c: any) => c.type === 'text'), server.channels.find((c: any) => c.type === 'voice')];
+
+    const wa = connect(a.token);
+    await wa.wait('ready');
+    const pinned = await call('PUT', `/pins/${voice.id}`, undefined, a.token);
+    assert.deepEqual(pinned.json.pins, [voice.id]);
+    await wa.wait('pins.update', (e) => e.pins.includes(voice.id));
+    await call('PUT', `/pins/${text.id}`, undefined, a.token);
+
+    const wa2 = connect(a.token);
+    const ready = await wa2.wait('ready');
+    assert.deepEqual(ready.pins, [voice.id, text.id]);
+    const wb0 = connect(b.token);
+    const readyB = await wb0.wait('ready');
+    assert.deepEqual(readyB.pins, [], 'fixar é só para quem fixou');
+    wa2.ws.close();
+    wb0.ws.close();
+
+    assert.equal((await call('PUT', '/pins/nao-existe', undefined, a.token)).status, 404);
+    const unpinned = await call('DELETE', `/pins/${voice.id}`, undefined, a.token);
+    assert.deepEqual(unpinned.json.pins, [text.id]);
+
+    // efeito de entrada
+    assert.equal((await call('PATCH', '/me', { voiceEffect: 'nao-existe' }, a.token)).status, 400);
+    const me = await call('PATCH', '/me', { voiceEffect: 'vergil' }, a.token);
+    assert.equal(me.json.voiceEffect, 'vergil');
+    const wb = connect(b.token);
+    await wb.wait('ready');
+    await call('PATCH', '/me', { voiceEffect: 'sandevistan' }, a.token);
+    const upd = await wb.wait('user.update', (e) => e.user.id === a.user.id && e.user.voiceEffect === 'sandevistan');
+    assert.equal(upd.user.voiceEffect, 'sandevistan');
+    wa.ws.close();
+    wb.ws.close();
   });
 });

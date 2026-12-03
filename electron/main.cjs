@@ -26,6 +26,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { AppAudioCapture, isSupported } = require('./app-audio.cjs');
+const { IS_STORE } = require('./edition.cjs');
 const { setupUpdater } = require('./updater.cjs');
 const { setupSpotifyAuth } = require('./spotify-auth.cjs');
 const { GameOverlay } = require('./overlay.cjs');
@@ -41,6 +42,11 @@ protocol.registerSchemesAsPrivileged([
     privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true },
   },
 ]);
+
+// A edição da Store guarda os dados numa pasta só dela. Dentro do pacote o
+// Windows redireciona o AppData, e misturar com a pasta do app instalado
+// corromperia o banco do Chromium das duas.
+if (process.windowsStore) app.setPath('userData', path.join(app.getPath('appData'), 'Sintonia Store'));
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -82,10 +88,12 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: true,
       preload: PRELOAD,
+      additionalArguments: IS_STORE ? ['--sintonia-store'] : [],
       backgroundThrottling: false, // a chamada continua fluida com a janela minimizada
     },
   });
 
+  overlay.resume();
   win.once('ready-to-show', () => win.show());
 
   // Links externos abrem no navegador; a janela do Elo nunca navega para fora.
@@ -105,7 +113,11 @@ function createWindow() {
   win.on('blur', () => overlay.onMainFocus());
   // A janela da sobreposição (escondida) contaria como "janela aberta" e
   // seguraria o app vivo depois de fechar a principal.
-  win.on('closed', () => overlay.destroy());
+  win.on('close', () => overlay.destroy());
+  win.on('closed', () => {
+    overlay.destroy();
+    if (mainWindow === win) mainWindow = null;
+  });
 
   win.loadURL(DEV_URL || 'elo://app/index.html');
 
@@ -172,7 +184,7 @@ function setupIpc() {
     platform: process.platform,
     appAudio: isSupported(app),
     version: app.getVersion(),
-    updates: app.isPackaged && process.platform === 'win32',
+    updates: app.isPackaged && process.platform === 'win32' && !IS_STORE,
     // O Spotify do PC aparece na lista de aparelhos com o nome do computador.
     hostname: os.hostname(),
   }));
@@ -238,7 +250,8 @@ function setupIpc() {
 
   // DJ: só o som do app do Spotify (e dos processos filhos dele).
   ipcMain.handle('elo:radio-audio-start', async (event) => {
-    if (!isSupported(app)) return { ok: false, reason: 'unsupported' };
+    // Retransmitir o som do Spotify fica fora da edição da Store.
+    if (IS_STORE || !isSupported(app)) return { ok: false, reason: 'unsupported' };
     const sender = event.sender;
     try {
       const info = await radioAudio.start(
@@ -261,13 +274,18 @@ function setupIpc() {
     return true;
   });
 
+  ipcMain.handle('elo:store-updates', () => {
+    if (IS_STORE) shell.openExternal('ms-windows-store://downloadsandupdates').catch(() => {});
+  });
+
   ipcMain.on('elo:flash', () => {
     if (mainWindow && !mainWindow.isFocused()) mainWindow.flashFrame(true);
   });
 }
 
 app.whenReady().then(() => {
-  if (process.platform === 'win32') app.setAppUserModelId('dev.kayan.sintonia');
+  // Na Store quem dá a identidade (notificações, barra de tarefas) é o pacote.
+  if (process.platform === 'win32' && !process.windowsStore) app.setAppUserModelId('dev.kayan.sintonia');
   serveInterface();
   setupPermissions();
   setupIpc();

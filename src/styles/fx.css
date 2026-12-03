@@ -435,10 +435,10 @@
     opacity: 0;
   }
 }
-.fx-portal {
-  animation: fx-portal 2600ms var(--ease-out) forwards;
+.screen-portal {
+  animation: screen-portal 2600ms var(--ease-out) forwards;
 }
-@keyframes fx-portal {
+@keyframes screen-portal {
   0% {
     opacity: 0;
     transform: scale(0.02) rotate(-140deg);

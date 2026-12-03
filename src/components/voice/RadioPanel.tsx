@@ -324,7 +324,12 @@ function ListenAlong({ channelId }: { channelId: ID }) {
     return (
       <div className="listen is-off">
         <p>
-          {searchViaServer ? (
+          {window.eloDesktop?.store ? (
+            <>
+              Qualquer um põe música na fila da sala. O som sai do <b>seu</b> Spotify Premium, sincronizado com a galera. A conexão está em
+              teste e só funciona em contas liberadas.
+            </>
+          ) : searchViaServer ? (
             <>
               Qualquer um põe música na fila. Para <b>tocar</b>, alguém com Spotify Premium conecta e vira o <b>DJ</b>: o som vai
               pela chamada para todo mundo.
@@ -378,7 +383,7 @@ function ListenAlong({ channelId }: { channelId: ID }) {
           )}
         </p>
       )}
-      <DjOffer channelId={channelId} premium={profile?.premium ?? null} />
+      {!window.eloDesktop?.store && <DjOffer channelId={channelId} premium={profile?.premium ?? null} />}
     </div>
   );
 }

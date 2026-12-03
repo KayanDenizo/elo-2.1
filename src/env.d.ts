@@ -30,14 +30,24 @@ interface EloUpdateCheck {
 type EloUpdateEvent =
   | { kind: 'progress'; percent: number }
   | { kind: 'downloaded'; version: string }
+  /** o Windows não deixou abrir o instalador; o app continua aberto */
+  | { kind: 'install-failed'; version: string }
   | { kind: 'error'; message: string };
 
 interface EloDesktopBridge {
   platform: string;
+  /** edição da Microsoft Store (atualiza por lá, sem o modo DJ) */
+  store?: boolean;
+  openStoreUpdates?(): Promise<void>;
   capabilities(): Promise<{ platform: string; appAudio: boolean; version: string; updates?: boolean; hostname?: string }>;
   checkUpdate(serverUrl: string): Promise<EloUpdateCheck>;
   downloadUpdate(): Promise<boolean>;
   installUpdate(): Promise<boolean>;
+  /** a última atualização não instalou? ficou uma cópia antiga "para todos os usuários"? */
+  updateStatus?(): Promise<{ failed: { version: string } | null; oldCopy: { version: string | null } | null; smartAppControl?: boolean }>;
+  dismissFailedUpdate?(): Promise<boolean>;
+  downloadInstaller?(serverUrl: string, version: string): Promise<boolean>;
+  removeOldCopy?(): Promise<boolean>;
   onUpdateEvent(callback: (event: EloUpdateEvent) => void): () => void;
   spotifyAuth(
     authorizeUrl: string,

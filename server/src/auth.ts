@@ -1,7 +1,23 @@
-import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomInt, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 
-const scrypt = promisify(scryptCb) as (pw: string, salt: Buffer, len: number, opts: object) => Promise<Buffer>;
+const rawScrypt = promisify(scryptCb) as (pw: string, salt: Buffer, len: number, opts: object) => Promise<Buffer>;
+
+// Cada scrypt usa 32 MB. Numa máquina de 256 MB, uma rajada de logins derrubaria
+// o servidor: no máximo dois por vez, o resto espera na fila.
+let running = 0;
+const waiting: (() => void)[] = [];
+async function scrypt(pw: string, salt: Buffer, len: number, opts: object): Promise<Buffer> {
+  if (running >= 2) await new Promise<void>((r) => waiting.push(r));
+  else running++;
+  try {
+    return await rawScrypt(pw, salt, len, opts);
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else running--;
+  }
+}
 
 // scrypt com N=2^15: ~50 ms por tentativa num PC comum — imperceptível no
 // login, caro o bastante para força bruta offline se o banco vazar.
@@ -42,6 +58,26 @@ export function newToken(): string {
 
 export function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
+}
+
+// Código de recuperação: 20 letras sorteadas (~98 bits). Como é aleatório e
+// longo, o SHA-256 basta no banco; sem 0/O/1/I/L porque a pessoa copia à mão.
+const RECOVERY_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+export function newRecoveryCode(): string {
+  let out = '';
+  for (let i = 0; i < 20; i++) out += (i && i % 5 === 0 ? '-' : '') + RECOVERY_ALPHABET[randomInt(RECOVERY_ALPHABET.length)];
+  return out;
+}
+
+export function hashRecovery(code: string): string {
+  return createHash('sha256').update(code.toUpperCase().replace(/[^A-Z0-9]/g, '')).digest('hex');
+}
+
+export function sameHash(a: string, b: string): boolean {
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
 }
 
 // ------------------------------------------------------ rate limiting -----

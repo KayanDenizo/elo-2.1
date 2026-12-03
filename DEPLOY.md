@@ -51,7 +51,15 @@ em São Paulo, com 1 GB de disco) cabe nisso.
    fly secrets set SPOTIFY_CLIENT_ID=... SPOTIFY_CLIENT_SECRET=...
    ```
 
-   O servidor reinicia sozinho com os valores novos.
+   O servidor reinicia sozinho com os valores novos. Para receber denúncias e
+   preencher as páginas `/termos` e `/privacidade`:
+
+   ```powershell
+   fly secrets set ADMIN_USERS=seu_usuario CONTACT_EMAIL=contato@exemplo.com OPERATOR_NAME="Seu nome"
+   ```
+
+   Crie a conta **antes** de pôr o nome em `ADMIN_USERS`: depois disso ele fica
+   reservado. `CONTACT_EMAIL` e `OPERATOR_NAME` aparecem para todo mundo.
 
 Pronto: `https://sintonia-b8a44a.fly.dev/api/health` responde `{"ok":true,...}`
 e o próprio endereço já abre a **versão web** (dá para usar a voz pelo
@@ -205,8 +213,26 @@ para quem ainda não tem a Sintonia.
 - O instalador não é assinado, então o Windows mostra "Editor desconhecido" na
   **primeira** instalação (*Mais informações → Executar assim mesmo*). As
   atualizações seguintes rodam sem essa tela.
+- PC com **Smart App Control** ligado bloqueia o instalador sem essa opção. Para
+  esses, a saída é a versão da Microsoft Store (abaixo) ou a versão web.
 - O app só aceita atualização por HTTPS (ou da rede local, para teste). Assim
   ninguém troca o instalador no meio do caminho.
+
+### Microsoft Store
+
+Pacote MSIX, assinado e atualizado pela Microsoft. Os textos, as respostas do
+questionário e as notas para o revisor estão em
+[store/LISTAGEM.md](store/LISTAGEM.md).
+
+```powershell
+npm run icons:store            # só se o ícone mudou
+npm run dist:store             # release/store/Sintonia-Store-<versão>.appx
+npm run dist:store -- --teste  # o mesmo, com identidade de mentira, para conferir
+```
+
+Antes, preencha `store/identity.json` com *Gerenciamento de produtos →
+Identidade do produto*, do Partner Center. Para ver a edição da Store sem
+empacotar, defina `ELO_STORE=1` antes do `npm run dev`.
 
 ---
 

@@ -25,7 +25,7 @@ import {
 } from '../../shared/protocol.ts';
 import { allow, hashToken } from './auth.ts';
 import { config, iceConfig } from './config.ts';
-import { toMe, type Store } from './db.ts';
+import { isAdmin, toMe, type Store } from './db.ts';
 import { newId } from './ids.ts';
 import { cleanTrack, Radio } from './music.ts';
 import { catalogAvailable } from './spotify.ts';
@@ -41,6 +41,7 @@ interface Session {
 
 const AUTH_TIMEOUT_MS = 8000;
 const HEARTBEAT_MS = 25_000;
+const MAX_SESSIONS_PER_USER = 10;
 
 export class Hub {
   private sessions = new Map<ID, Session>();
@@ -174,6 +175,9 @@ export class Hub {
 
   private register(ws: WebSocket, userId: ID): Session {
     const s: Session = { id: newId(), ws, userId, alive: true, lastTyping: new Map() };
+    // Uma conta não ocupa todas as conexões do servidor: sai a janela mais antiga.
+    const open = this.byUser.get(userId);
+    if (open && open.size >= MAX_SESSIONS_PER_USER) this.sessions.get([...open][0])?.ws.close(4000, 'too-many-sessions');
     this.sessions.set(s.id, s);
     const set = this.byUser.get(userId) ?? new Set();
     const wasOffline = set.size === 0;
@@ -231,6 +235,11 @@ export class Hub {
       now: Date.now(),
       spotify: config.spotifyClientId ? { clientId: config.spotifyClientId, search: catalogAvailable() } : null,
       latestApp: this.latestApp,
+      dms: this.store.dmThreadsOf(s.userId),
+      // só fixados de canais que a pessoa ainda enxerga
+      pins: this.store.pinsOf(s.userId).filter((id) => servers.some((srv) => srv.channels.some((ch) => ch.id === id))),
+      blocked: this.store.blockedBy(s.userId),
+      openReports: isAdmin(user) ? this.store.openReports() : 0,
     });
   }
 
@@ -253,6 +262,15 @@ export class Hub {
       }
 
       case 'typing': {
+        // Conversa privada: avisa só a outra pessoa.
+        const dm = this.store.dmThreadFor(op.channelId, s.userId);
+        if (dm) {
+          if (this.store.isBlocking(dm.userId, s.userId) || this.store.isBlocking(s.userId, dm.userId)) return;
+          const last = s.lastTyping.get(dm.id) ?? 0;
+          if (Date.now() - last < 2500) return;
+          s.lastTyping.set(dm.id, Date.now());
+          return this.toUser(dm.userId, { t: 'typing', channelId: dm.id, userId: s.userId });
+        }
         const ch = this.store.channel(op.channelId);
         if (!ch || !this.store.member(ch.serverId, s.userId)) return;
         const last = s.lastTyping.get(ch.id) ?? 0;
@@ -457,9 +475,22 @@ export class Hub {
     return { presence, voice };
   }
 
-  closeAllFor(userId: ID, exceptTokenSession?: ID) {
-    for (const sid of this.byUser.get(userId) ?? []) {
-      if (sid !== exceptTokenSession) this.sessions.get(sid)?.ws.close(4003, 'signed-out');
+  closeAllFor(userId: ID, reason = 'signed-out') {
+    for (const sid of [...(this.byUser.get(userId) ?? [])]) {
+      const s = this.sessions.get(sid);
+      if (!s) continue;
+      s.ws.close(4003, reason);
+      // Sai da voz e da presença já, sem esperar o navegador confirmar.
+      this.unregister(s);
+    }
+  }
+
+  /** Avisa quem cuida das denúncias quantas estão esperando. */
+  notifyAdmins() {
+    const open = this.store.openReports();
+    for (const name of config.adminUsers) {
+      const u = this.store.userByUsername(name);
+      if (u) this.toUser(u.id, { t: 'reports.update', open });
     }
   }
 

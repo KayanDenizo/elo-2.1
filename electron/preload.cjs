@@ -13,6 +13,8 @@ function subscribe(channel, callback) {
 
 contextBridge.exposeInMainWorld('eloDesktop', {
   platform: process.platform,
+  /** edição da Microsoft Store */
+  store: process.argv.includes('--sintonia-store'),
   capabilities: () => ipcRenderer.invoke('elo:capabilities'),
   getSources: () => ipcRenderer.invoke('elo:get-sources'),
   selectSource: (id, systemLoopback) => ipcRenderer.invoke('elo:select-source', { id, systemLoopback }),
@@ -31,6 +33,11 @@ contextBridge.exposeInMainWorld('eloDesktop', {
   checkUpdate: (serverUrl) => ipcRenderer.invoke('elo:update-check', serverUrl),
   downloadUpdate: () => ipcRenderer.invoke('elo:update-download'),
   installUpdate: () => ipcRenderer.invoke('elo:update-install'),
+  updateStatus: () => ipcRenderer.invoke('elo:update-status'),
+  dismissFailedUpdate: () => ipcRenderer.invoke('elo:update-dismiss'),
+  downloadInstaller: (serverUrl, version) => ipcRenderer.invoke('elo:update-manual', serverUrl, version),
+  removeOldCopy: () => ipcRenderer.invoke('elo:old-copy-remove'),
+  openStoreUpdates: () => ipcRenderer.invoke('elo:store-updates'),
   onUpdateEvent: (callback) => subscribe('elo:update-event', callback),
 
   // sobreposição no jogo: a página principal manda, a janela da sobreposição recebe

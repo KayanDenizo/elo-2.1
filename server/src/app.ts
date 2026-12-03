@@ -16,11 +16,35 @@ import { createApi } from './api.ts';
 import { config } from './config.ts';
 import { Store } from './db.ts';
 import { Hub } from './hub.ts';
+import { privacyPage, termsPage } from './legal.ts';
+import { Uploads } from './uploads.ts';
 
-export function createEloServer(store = new Store(config.dataDir), opts: { watchUpdates?: boolean } = {}) {
+export function createEloServer(
+  store = new Store(config.dataDir),
+  opts: { watchUpdates?: boolean; uploadsDir?: string; uploadsMaxBytes?: number } = {},
+) {
   const hub = new Hub(store, opts);
+  const uploads = new Uploads(store, opts.uploadsDir ?? config.uploadsDir, opts.uploadsMaxBytes ?? config.uploadsMaxBytes);
   const app = new Hono();
-  app.route('/api', createApi(store, hub));
+  app.route('/api', createApi(store, hub, uploads));
+
+  // Regras de uso e política de privacidade: páginas abertas, sem login.
+  app.get('/termos', (c) => c.html(termsPage()));
+  app.get('/privacidade', (c) => c.html(privacyPage()));
+
+  // Imagens do chat. O nome é aleatório e nunca muda: cache eterno. nosniff +
+  // CSP fechado = o navegador nunca trata isso como página ou script.
+  app.use('/uploads/*', async (c, next) => {
+    await next();
+    if (c.res.status === 200) {
+      c.header('cache-control', 'public, max-age=31536000, immutable');
+      c.header('x-content-type-options', 'nosniff');
+      c.header('content-security-policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'");
+      c.header('cross-origin-resource-policy', 'cross-origin');
+    }
+  });
+  app.use('/uploads/*', serveStatic({ root: uploads.dir, rewriteRequestPath: (p) => p.replace(/^\/uploads/, '') }));
+  app.get('/uploads/*', (c) => c.text('Imagem não encontrada.', 404));
 
   // Versões do app (electron-updater). O latest.yml nunca vai para cache:
   // é ele que diz "tem versão nova".
@@ -54,5 +78,5 @@ export function createEloServer(store = new Store(config.dataDir), opts: { watch
     hub.wss.handleUpgrade(req, socket, head, (ws) => hub.wss.emit('connection', ws, req));
   });
 
-  return { server, hub, store, hasWeb };
+  return { server, hub, store, hasWeb, uploads };
 }

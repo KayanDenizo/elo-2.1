@@ -11,6 +11,9 @@ primary_region = "gru" # São Paulo
   PORT = "3000"
   DATA_DIR = "/data"
   UPDATES_DIR = "/data/updates"
+  # Imagens do chat (fica em /data/uploads). Sobra espaço para o banco e
+  # para dois instaladores (~120 MB cada) durante a troca de versão.
+  UPLOADS_MAX_MB = "450"
 
 # Banco (elo.db) e instaladores do app: sobrevivem a deploys e reinícios.
 [mounts]

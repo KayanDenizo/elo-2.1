@@ -2,13 +2,16 @@ import { ArrowCircleUp, CheckCircle, Info, WarningCircle } from '@phosphor-icons
 import { useEffect } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { downloadUpdate, installUpdate, useUpdate } from '../lib/updates.ts';
+import { UpdateNotice } from './shell/UpdateNotice.tsx';
 import { useSettings } from '../lib/settings.ts';
 import { get, openChannel, channelsOf, dismissToast, setState, useStore } from '../lib/store.ts';
 import { useVoice, voice } from '../lib/voice/engine.ts';
 import { AuthScreen } from './auth/AuthScreen.tsx';
 import { FxLayer, Portal } from './fx/Portal.tsx';
+import { Lightbox } from './chat/Attachments.tsx';
 import { ContextMenu } from './menus/ContextMenu.tsx';
 import { Modals } from './modals/Modals.tsx';
+import { TermsGate } from './safety/TermsGate.tsx';
 import { SettingsScreen } from './settings/SettingsScreen.tsx';
 import { AppShell } from './shell/AppShell.tsx';
 
@@ -32,9 +35,12 @@ export function App() {
         <>
           <Modals />
           <ContextMenu />
+          <Lightbox />
           <SettingsScreen />
+          <TermsGate />
         </>
       )}
+      {window.eloDesktop && <UpdateNotice />}
       <Toasts />
       <FxLayer />
     </>
@@ -45,6 +51,10 @@ function TitleBar() {
   const label = useStore((s) => {
     if (!s.me) return '';
     if (s.view.kind === 'home') return 'Início';
+    if (s.view.kind === 'dm') {
+      const t = s.dms[s.view.threadId];
+      return `Mensagens diretas  /  ${t ? (s.users[t.userId]?.displayName ?? '') : ''}`;
+    }
     const server = s.servers[s.view.serverId];
     const ch = s.view.channelId ? s.channels[s.view.channelId] : null;
     return [server?.name, ch ? (ch.type === 'text' ? `#${ch.name}` : ch.name) : null].filter(Boolean).join('  /  ');

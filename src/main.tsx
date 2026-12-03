@@ -10,6 +10,9 @@ import './styles/voice.css';
 import './styles/settings.css';
 import './styles/radio.css';
 import './styles/fx.css';
+import './styles/social.css';
+import './styles/voicefx.css';
+import './styles/safety.css';
 
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';

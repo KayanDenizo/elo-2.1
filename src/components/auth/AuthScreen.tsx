@@ -1,20 +1,29 @@
-import { ArrowRight } from '@phosphor-icons/react';
+import { ArrowLeft, ArrowRight } from '@phosphor-icons/react';
 import { useEffect, useState, type FormEvent } from 'react';
-import { LIMITS } from '../../../shared/protocol.ts';
-import { login, register, setServerUrl } from '../../lib/actions.ts';
+import { LIMITS, MIN_AGE } from '../../../shared/protocol.ts';
+import { login, recoverAccount, register, setServerUrl } from '../../lib/actions.ts';
 import { ApiError, normalizeServerUrl, probeServer } from '../../lib/api.ts';
 import { useSettings } from '../../lib/settings.ts';
 import { useStore } from '../../lib/store.ts';
 import { Button, Field, Segmented } from '../ui/index.tsx';
+import { PrivacyLink, TermsLink } from '../safety/TermsGate.tsx';
 import { LinkScene } from './LazyLinkScene.tsx';
 
-type Mode = 'login' | 'register';
+type Mode = 'login' | 'register' | 'recover';
+
+const TITLE: Record<Mode, { title: string; lead: string }> = {
+  login: { title: 'De volta ao ar.', lead: 'Entre com o usuário e a senha que você criou.' },
+  register: { title: 'Sua conta na Sintonia.', lead: 'Leva meio minuto. Seus amigos te acham pelo nome de usuário.' },
+  recover: { title: 'Esqueceu a senha?', lead: 'Use o código de recuperação que você guardou ao criar a conta e escolha outra senha.' },
+};
 
 export function AuthScreen() {
   const [mode, setMode] = useState<Mode>('login');
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ field?: string; message: string } | null>(null);
   const scene3d = useSettings((s) => s.scene3d);
@@ -25,6 +34,7 @@ export function AuthScreen() {
     setBusy(true);
     try {
       if (mode === 'login') await login(username, password);
+      else if (mode === 'recover') await recoverAccount(username, code.trim(), password);
       else await register(username, password, displayName.trim());
     } catch (err) {
       const apiErr = err as ApiError;
@@ -32,6 +42,13 @@ export function AuthScreen() {
       setBusy(false);
     }
   }
+
+  const switchTo = (m: Mode) => {
+    setMode(m);
+    setPassword('');
+    setError(null);
+  };
+  const ready = Boolean(username && password && (mode !== 'register' || agreed) && (mode !== 'recover' || code.trim()));
 
   const errFor = (field: string) => (error?.field === field ? error.message : null);
 
@@ -77,30 +94,32 @@ export function AuthScreen() {
 
       <section className="auth-panel">
         <form className="auth-form" onSubmit={submit} noValidate>
-          <Segmented
-            label="Entrar ou criar conta"
-            value={mode}
-            onChange={(m) => {
-              setMode(m);
-              setError(null);
-            }}
-            options={[
-              { value: 'login', label: 'Entrar' },
-              { value: 'register', label: 'Criar conta' },
-            ]}
-          />
+          {mode === 'recover' ? (
+            <Button type="button" size="sm" variant="quiet" className="auth-back" icon={<ArrowLeft size={15} weight="bold" />} onClick={() => switchTo('login')}>
+              Voltar
+            </Button>
+          ) : (
+            <Segmented
+              label="Entrar ou criar conta"
+              value={mode}
+              onChange={(m) => {
+                setMode(m);
+                setError(null);
+              }}
+              options={[
+                { value: 'login', label: 'Entrar' },
+                { value: 'register', label: 'Criar conta' },
+              ]}
+            />
+          )}
 
           <div className="auth-title" key={mode}>
-            <h2>{mode === 'login' ? 'De volta ao ar.' : 'Sua conta na Sintonia.'}</h2>
-            <p>
-              {mode === 'login'
-                ? 'Entre com o usuário e a senha que você criou.'
-                : 'Leva meio minuto. Seus amigos te acham pelo nome de usuário.'}
-            </p>
+            <h2>{TITLE[mode].title}</h2>
+            <p>{TITLE[mode].lead}</p>
           </div>
 
           <Field
-            label={mode === 'login' ? 'Usuário' : 'Nome de usuário'}
+            label={mode === 'register' ? 'Nome de usuário' : 'Usuário'}
             htmlFor="auth-user"
             error={errFor('username')}
             hint={mode === 'register' ? 'Minúsculas, números, ponto e _' : undefined}
@@ -133,11 +152,28 @@ export function AuthScreen() {
             </div>
           )}
 
+          {mode === 'recover' && (
+            <div className="auth-extra">
+              <Field label="Código de recuperação" htmlFor="auth-code" error={errFor('code')}>
+                <input
+                  id="auth-code"
+                  className="input mono"
+                  autoComplete="off"
+                  spellCheck={false}
+                  maxLength={40}
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.toUpperCase())}
+                  placeholder="XXXXX-XXXXX-XXXXX-XXXXX"
+                />
+              </Field>
+            </div>
+          )}
+
           <Field
-            label="Senha"
+            label={mode === 'recover' ? 'Senha nova' : 'Senha'}
             htmlFor="auth-pass"
             error={errFor('password')}
-            hint={mode === 'register' ? `${LIMITS.passwordMin} caracteres ou mais` : undefined}
+            hint={mode === 'login' ? undefined : `${LIMITS.passwordMin} caracteres ou mais`}
           >
             <input
               id="auth-pass"
@@ -148,6 +184,21 @@ export function AuthScreen() {
               onChange={(e) => setPassword(e.target.value)}
             />
           </Field>
+
+          {mode === 'login' && (
+            <button type="button" className="link-btn auth-forgot" onClick={() => switchTo('recover')}>
+              Esqueci a senha
+            </button>
+          )}
+
+          {mode === 'register' && (
+            <label className="auth-agree">
+              <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+              <span>
+                Tenho {MIN_AGE} anos ou mais e aceito as <TermsLink /> e a <PrivacyLink />.
+              </span>
+            </label>
+          )}
 
           {error && !error.field && (
             <p className="auth-error" role="alert">
@@ -160,11 +211,11 @@ export function AuthScreen() {
             size="lg"
             type="submit"
             loading={busy}
-            disabled={!username || !password}
+            disabled={!ready}
             icon={<ArrowRight size={18} weight="bold" />}
             className="auth-submit"
           >
-            {mode === 'login' ? 'Entrar' : 'Criar conta'}
+            {mode === 'login' ? 'Entrar' : mode === 'recover' ? 'Trocar senha e entrar' : 'Criar conta'}
           </Button>
         </form>
 

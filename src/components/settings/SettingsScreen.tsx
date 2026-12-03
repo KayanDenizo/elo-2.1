@@ -2,22 +2,22 @@ import {
   Bell,
   Broadcast,
   Camera,
-  Eye,
-  EyeSlash,
   GameController,
   Keyboard,
   Microphone,
   MusicNotes,
   PaintBrush,
   PlugsConnected,
+  ShieldCheck,
+  ShieldWarning,
   SignOut,
   UserCircle,
   X,
 } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { LIMITS, PORTAL_COLORS, type Me } from '../../../shared/protocol.ts';
-import { changePassword, signOut, updateMe } from '../../lib/actions.ts';
+import { LIMITS, PORTAL_COLORS, VOICE_EFFECTS, type Me, type VoiceEffect } from '../../../shared/protocol.ts';
+import { signOut, updateMe } from '../../lib/actions.ts';
 import { fmtDate } from '../../lib/format.ts';
 import { useCapabilities, useDevices } from '../../lib/hooks.ts';
 import { imageToAvatar, pickImage } from '../../lib/image.ts';
@@ -30,16 +30,23 @@ import { createDenoiser, DENOISE_SAMPLE_RATE, type Denoiser } from '../../lib/vo
 import { meter, unmeter } from '../../lib/voice/levels.ts';
 import { useVoice } from '../../lib/voice/engine.ts';
 import { connectSpotify, disconnectSpotify, useSpotify } from '../../lib/spotify.ts';
-import { checkForUpdate, downloadUpdate, installUpdate, useUpdate } from '../../lib/updates.ts';
+import { checkForUpdate, downloadInstaller, downloadUpdate, installUpdate, removeOldCopy, useUpdate } from '../../lib/updates.ts';
 import { renderMarkdown } from '../chat/markdown.tsx';
 import { Portal } from '../fx/Portal.tsx';
+import { EFFECT_INFO, TileFx, type FxPhase } from '../fx/VoiceFx.tsx';
 import { Swatches } from '../modals/Modals.tsx';
 import { ProfileCard, ProfileSection } from '../profile/ProfileCard.tsx';
+import { ModerationPage } from '../safety/ModerationPage.tsx';
+import { SecurityPage } from '../safety/SecurityPage.tsx';
+import { privacyUrl, termsUrl } from '../../lib/safety.ts';
 import { Avatar, Button, Field, Kbd, Segmented, Slider, Switch, VuMeter } from '../ui/index.tsx';
 import { AUDIO_OPTIONS, EchoDiagram } from '../voice/GoLiveModal.tsx';
+import { Block, Page } from './parts.tsx';
 
 const SECTIONS: { id: SettingsSection; label: string; icon: React.ReactNode; group: string }[] = [
-  { id: 'account', label: 'Minha conta', icon: <UserCircle size={18} weight="bold" />, group: 'Você' },
+  { id: 'account', label: 'Meu perfil', icon: <UserCircle size={18} weight="bold" />, group: 'Você' },
+  { id: 'security', label: 'Conta e segurança', icon: <ShieldCheck size={18} weight="bold" />, group: 'Você' },
+  { id: 'moderation', label: 'Denúncias', icon: <ShieldWarning size={18} weight="bold" />, group: 'Você' },
   { id: 'voice', label: 'Voz e vídeo', icon: <Microphone size={18} weight="bold" />, group: 'App' },
   { id: 'stream', label: 'Transmissão', icon: <Broadcast size={18} weight="bold" />, group: 'App' },
   { id: 'overlay', label: 'Sobreposição no jogo', icon: <GameController size={18} weight="bold" />, group: 'App' },
@@ -61,6 +68,8 @@ const tryLeave = (then: () => void) => {
 
 export function SettingsScreen() {
   const open = useStore((s) => s.settingsOpen);
+  const isAdmin = useStore((s) => Boolean(s.me?.isAdmin));
+  const openReports = useStore((s) => s.openReports);
   const { item: section, leaving } = usePresence(open);
   useEffect(() => {
     if (!open) return;
@@ -81,10 +90,11 @@ export function SettingsScreen() {
           {['Você', 'App'].map((group) => (
             <div key={group} className="settings-group">
               <p className="label">{group}</p>
-              {SECTIONS.filter((s) => s.group === group && (s.id !== 'overlay' || window.eloDesktop)).map((s) => (
+              {SECTIONS.filter((s) => s.group === group && (s.id !== 'overlay' || window.eloDesktop) && (s.id !== 'moderation' || isAdmin)).map((s) => (
                 <button key={s.id} className={`settings-link${section === s.id ? ' is-active' : ''}`} onClick={() => go(s.id)}>
                   {s.icon}
                   {s.label}
+                  {s.id === 'moderation' && openReports > 0 && <span className="settings-badge mono">{openReports}</span>}
                 </button>
               ))}
             </div>
@@ -96,13 +106,23 @@ export function SettingsScreen() {
             </button>
           </div>
           <p className="settings-version mono">
-            sintonia {__APP_VERSION__} · {window.eloDesktop ? 'desktop' : 'web'}
+            sintonia {__APP_VERSION__} · {window.eloDesktop ? (window.eloDesktop.store ? 'store' : 'desktop') : 'web'}
+            <span className="settings-legal">
+              <a href={termsUrl()} target="_blank" rel="noreferrer">
+                regras
+              </a>
+              <a href={privacyUrl()} target="_blank" rel="noreferrer">
+                privacidade
+              </a>
+            </span>
           </p>
         </div>
       </nav>
       <div className="settings-content">
         <div className="settings-page" key={section}>
           {section === 'account' && <AccountPage />}
+          {section === 'security' && <SecurityPage />}
+          {section === 'moderation' && isAdmin && <ModerationPage />}
           {section === 'voice' && <VoicePage />}
           {section === 'stream' && <StreamPage />}
           {section === 'overlay' && <OverlayPage />}
@@ -120,30 +140,8 @@ export function SettingsScreen() {
   );
 }
 
-function Page({ title, lead, children }: { title: string; lead?: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <>
-      <h1 className="settings-title">{title}</h1>
-      {lead && <p className="settings-lead">{lead}</p>}
-      {children}
-    </>
-  );
-}
-
-function Block({ title, children, aside }: { title: string; children: React.ReactNode; aside?: React.ReactNode }) {
-  return (
-    <section className="settings-block">
-      <header>
-        <h2 className="label">{title}</h2>
-        {aside}
-      </header>
-      {children}
-    </section>
-  );
-}
-
 // ------------------------------------------------------------ conta ------
-type ProfileDraft = Pick<Me, 'displayName' | 'bio' | 'statusText' | 'accent' | 'avatar' | 'portalColor'>;
+type ProfileDraft = Pick<Me, 'displayName' | 'bio' | 'statusText' | 'accent' | 'avatar' | 'portalColor' | 'voiceEffect'>;
 const draftOf = (me: Me): ProfileDraft => ({
   displayName: me.displayName,
   bio: me.bio,
@@ -151,8 +149,85 @@ const draftOf = (me: Me): ProfileDraft => ({
   accent: me.accent,
   avatar: me.avatar,
   portalColor: me.portalColor ?? PORTAL_COLORS[0],
+  voiceEffect: me.voiceEffect ?? 'portal',
 });
-const DRAFT_KEYS = ['displayName', 'bio', 'statusText', 'accent', 'avatar', 'portalColor'] as const;
+const DRAFT_KEYS = ['displayName', 'bio', 'statusText', 'accent', 'avatar', 'portalColor', 'voiceEffect'] as const;
+
+/**
+ * Escolher o efeito de entrada/saída: cada cartão é uma salinha em miniatura
+ * com você entrando (ou saindo) daquele jeito. Clicar escolhe e mostra de novo.
+ */
+function EffectPicker({
+  user,
+  value,
+  color,
+  onChange,
+}: {
+  user: Pick<Me, 'displayName' | 'accent' | 'avatar'>;
+  value: VoiceEffect;
+  color: string;
+  onChange: (v: VoiceEffect) => void;
+}) {
+  const [phase, setPhase] = useState<FxPhase>('in');
+  const [takes, setTakes] = useState<Record<string, number>>({});
+  const replay = (e: VoiceEffect) => setTakes((t) => ({ ...t, [e]: (t[e] ?? 0) + 1 }));
+  return (
+    <div className="field">
+      <div className="fx-picker-head">
+        <span className="label field-label">Como você entra e sai da sala</span>
+        <Segmented
+          label="Ver entrada ou saída"
+          value={phase}
+          onChange={(p) => {
+            setPhase(p);
+            setTakes((t) => Object.fromEntries(VOICE_EFFECTS.map((e) => [e, (t[e] ?? 0) + 1])));
+          }}
+          options={[
+            { value: 'in', label: 'Entrada' },
+            { value: 'out', label: 'Saída' },
+          ]}
+        />
+      </div>
+      <div className="fx-picker" role="radiogroup" aria-label="Efeito de entrada e saída">
+        {VOICE_EFFECTS.map((effect) => (
+          <div key={effect} className={`fx-card${value === effect ? ' is-on' : ''}`}>
+            <button
+              className="fx-card-hit"
+              role="radio"
+              aria-checked={value === effect}
+              aria-label={EFFECT_INFO[effect].name}
+              onClick={() => {
+                onChange(effect);
+                replay(effect);
+                play(phase === 'in' ? 'selfJoin' : 'selfLeave', effect);
+              }}
+            />
+            <div className="fx-card-stage">
+              <div
+                key={`${phase}-${takes[effect] ?? 0}`}
+                className={`tile fx-${effect} ${phase === 'in' ? 'is-arriving' : 'is-leaving'}`}
+                style={{ '--accent': user.accent, '--portal-c': color } as React.CSSProperties}
+              >
+                <TileFx effect={effect} phase={phase} />
+                <div className="tile-avatar">
+                  <Avatar user={user} size={30} ring="var(--ink-1)" />
+                </div>
+                <div className="tile-foot">
+                  <span className="tile-name">{user.displayName}</span>
+                </div>
+              </div>
+            </div>
+            <span className="fx-card-name">{EFFECT_INFO[effect].name}</span>
+            <span className="fx-card-desc">{EFFECT_INFO[effect].tagline}</span>
+            <button className="fx-card-replay" onClick={() => replay(effect)}>
+              ver de novo
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 const PORTAL_NAMES: Record<string, string> = {
   '#8BE04E': 'Verde portal',
@@ -280,7 +355,7 @@ function AccountPage() {
   const errFor = (field: string) => (error?.field === field ? error.message : null);
 
   return (
-    <Page title="Minha conta" lead="É assim que a galera te vê. A prévia ao lado muda enquanto você edita.">
+    <Page title="Meu perfil" lead="É assim que a galera te vê. A prévia ao lado muda enquanto você edita.">
       <div className="account">
         <div className="account-form">
           <Block title="Perfil">
@@ -346,7 +421,9 @@ function AccountPage() {
                 <p className="field-hint">Pinta seu nome no chat, o fundo do perfil e o seu balãozinho de fala.</p>
               </div>
 
-              <div className="field">
+              <EffectPicker user={{ ...me, ...draft }} value={draft.voiceEffect} color={draft.portalColor} onChange={(voiceEffect) => edit({ voiceEffect })} />
+
+              <div className={`field${draft.voiceEffect === 'portal' ? '' : ' is-muted'}`}>
                 <span className="label field-label">Cor do portal</span>
                 <Swatches
                   value={draft.portalColor}
@@ -361,22 +438,6 @@ function AccountPage() {
             </div>
           </Block>
 
-          <Block title="Conta">
-            <dl className="conn-list">
-              <div>
-                <dt className="label">usuário</dt>
-                <dd className="mono">@{me.username}</dd>
-              </div>
-              {me.createdAt ? (
-                <div>
-                  <dt className="label">no elo desde</dt>
-                  <dd>{fmtDate(me.createdAt)}</dd>
-                </div>
-              ) : null}
-            </dl>
-          </Block>
-
-          <PasswordBlock />
         </div>
 
         <aside className="account-preview">
@@ -388,7 +449,7 @@ function AccountPage() {
               </ProfileSection>
             )}
             {me.createdAt ? (
-              <ProfileSection label="no elo desde">
+              <ProfileSection label="na sintonia desde">
                 <p className="pcard-since">{fmtDate(me.createdAt)}</p>
               </ProfileSection>
             ) : null}
@@ -481,65 +542,6 @@ function SaveBar({
         Salvar
       </Button>
     </div>
-  );
-}
-
-function PasswordBlock() {
-  const [current, setCurrent] = useState('');
-  const [next, setNext] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [show, setShow] = useState(false);
-  const [error, setError] = useState<{ field?: string; message: string } | null>(null);
-  const submit = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await changePassword(current, next);
-      setCurrent('');
-      setNext('');
-      toast('Senha trocada. As outras sessões foram desconectadas.', 'ok');
-    } catch (err: any) {
-      setError({ field: err.field, message: err.message });
-    }
-    setBusy(false);
-  };
-  const type = show ? 'text' : 'password';
-  return (
-    <Block
-      title="Senha"
-      aside={
-        <button type="button" className="link-btn" onClick={() => setShow((v) => !v)}>
-          {show ? <EyeSlash size={14} weight="bold" /> : <Eye size={14} weight="bold" />} {show ? 'esconder' : 'mostrar'}
-        </button>
-      }
-    >
-      <form
-        className="form-stack"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (current && next.length >= LIMITS.passwordMin) submit();
-        }}
-      >
-        <div className="form-row">
-          <Field label="Senha atual" htmlFor="pw-cur" error={error?.field === 'current' ? error.message : null}>
-            <input id="pw-cur" type={type} className="input" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" />
-          </Field>
-          <Field
-            label="Nova senha"
-            htmlFor="pw-new"
-            error={error && error.field !== 'current' ? error.message : null}
-            hint={next && next.length < LIMITS.passwordMin ? `Faltam ${LIMITS.passwordMin - next.length} caracteres` : `${LIMITS.passwordMin}+ caracteres`}
-          >
-            <input id="pw-new" type={type} className="input" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" />
-          </Field>
-        </div>
-        <div>
-          <Button type="submit" variant="ghost" loading={busy} disabled={!current || next.length < LIMITS.passwordMin}>
-            Trocar senha
-          </Button>
-        </div>
-      </form>
-    </Block>
   );
 }
 
@@ -1098,13 +1100,23 @@ function SpotifyBlock() {
 }
 
 function UpdatesBlock() {
-  const { status, current, latest, percent, error } = useUpdate(
-    useShallow((s) => ({ status: s.status, current: s.current, latest: s.latest, percent: s.percent, error: s.error })),
+  const { status, current, latest, percent, error, failed, oldCopy } = useUpdate(
+    useShallow((s) => ({
+      status: s.status,
+      current: s.current,
+      latest: s.latest,
+      percent: s.percent,
+      error: s.error,
+      failed: s.failed,
+      oldCopy: s.oldCopy,
+    })),
   );
   const text =
     status === 'unsupported'
       ? window.eloDesktop
-        ? 'Atualização automática só funciona no app instalado (no Windows).'
+        ? window.eloDesktop.store
+          ? 'A Microsoft Store atualiza a Sintonia sozinha.'
+          : 'Atualização automática só funciona no app instalado (no Windows).'
         : 'A versão web se atualiza sozinha quando o servidor atualiza.'
       : status === 'checking'
         ? 'Procurando…'
@@ -1122,6 +1134,13 @@ function UpdatesBlock() {
   return (
     <Block title="Atualizações" aside={<span className="cap-chip mono">v{current}</span>}>
       <p className="field-hint">{text}</p>
+      {window.eloDesktop?.store && (
+        <div className="row-gap">
+          <Button variant="ghost" onClick={() => window.eloDesktop?.openStoreUpdates?.()}>
+            Ver atualizações na Store
+          </Button>
+        </div>
+      )}
       {status !== 'unsupported' && (
         <div className="row-gap">
           {status === 'available' ? (
@@ -1137,7 +1156,24 @@ function UpdatesBlock() {
               Procurar atualização
             </Button>
           )}
+          {failed && (
+            <Button variant="ghost" onClick={downloadInstaller}>
+              Baixar o instalador
+            </Button>
+          )}
         </div>
+      )}
+      {oldCopy && (
+        <>
+          <p className="field-hint">
+            Ficou uma cópia antiga{oldCopy.version ? ` (${oldCopy.version})` : ''} instalada para todos os usuários deste PC.
+          </p>
+          <div className="row-gap">
+            <Button variant="ghost" onClick={removeOldCopy}>
+              Remover a cópia antiga
+            </Button>
+          </div>
+        </>
       )}
     </Block>
   );

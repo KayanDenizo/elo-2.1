@@ -1,8 +1,10 @@
-import { Check, Copy, Crown, PencilSimple, ShieldStar, SpeakerHigh, SpeakerSimpleSlash } from '@phosphor-icons/react';
+import { startDm } from '../../lib/actions.ts';
+import { ChatCircleText, Check, Copy, Crown, Flag, PencilSimple, Prohibit, ShieldStar, SpeakerHigh, SpeakerSimpleSlash } from '@phosphor-icons/react';
 import { useState, type CSSProperties } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { ID, Role } from '../../../shared/protocol.ts';
 import { fmtDate, PRESENCE_LABEL } from '../../lib/format.ts';
+import { askBlock, setBlocked } from '../../lib/safety.ts';
 import { settings, useSettings } from '../../lib/settings.ts';
 import { openChannel, openModal, openServer, setState, useStore } from '../../lib/store.ts';
 import { useVoice, voice } from '../../lib/voice/engine.ts';
@@ -31,6 +33,7 @@ export function ProfileModal({ onClose, userId }: { onClose: () => void; userId:
   const voiceChannel = useStore((s) => (voiceAt ? s.channels[voiceAt.channelId] : null));
   const myVoiceChannel = useVoice((s) => s.channelId);
   const inMyVoice = useVoice((s) => Object.values(s.remote).some((r) => r.userId === userId));
+  const blocked = useStore((s) => s.blocked.includes(userId));
   const [copied, setCopied] = useState(false);
 
   if (!user) return null;
@@ -54,9 +57,28 @@ export function ProfileModal({ onClose, userId }: { onClose: () => void; userId:
       Editar perfil
     </Button>
   ) : (
-    <IconButton label={copied ? 'Copiado' : `Copiar @${user.username}`} tipSide="bottom" onClick={copy}>
-      {copied ? <Check size={17} weight="bold" /> : <Copy size={17} weight="bold" />}
-    </IconButton>
+    <>
+      {blocked ? (
+        <Button size="sm" variant="ghost" icon={<Prohibit size={15} weight="bold" />} onClick={() => setBlocked(userId, false)}>
+          Desbloquear
+        </Button>
+      ) : (
+        <Button
+          size="sm"
+          variant="primary"
+          icon={<ChatCircleText size={15} weight="fill" />}
+          onClick={() => {
+            onClose();
+            startDm(userId);
+          }}
+        >
+          Mandar mensagem
+        </Button>
+      )}
+      <IconButton label={copied ? 'Copiado' : `Copiar @${user.username}`} tipSide="bottom" onClick={copy}>
+        {copied ? <Check size={17} weight="bold" /> : <Copy size={17} weight="bold" />}
+      </IconButton>
+    </>
   );
 
   return (
@@ -142,10 +164,23 @@ export function ProfileModal({ onClose, userId }: { onClose: () => void; userId:
         )}
 
         {user.createdAt ? (
-          <ProfileSection label="no elo desde">
+          <ProfileSection label="na sintonia desde">
             <p className="pcard-since">{fmtDate(user.createdAt)}</p>
           </ProfileSection>
         ) : null}
+
+        {!isMe && (
+          <div className="pcard-safety">
+            {!blocked && (
+              <button className="link-btn" onClick={() => askBlock(userId)}>
+                <Prohibit size={14} weight="bold" /> Bloquear
+              </button>
+            )}
+            <button className="link-btn" onClick={() => openModal({ kind: 'report', what: 'user', id: userId })}>
+              <Flag size={14} weight="bold" /> Denunciar
+            </button>
+          </div>
+        )}
       </ProfileCard>
     </Modal>
   );
