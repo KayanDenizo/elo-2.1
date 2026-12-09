@@ -8,6 +8,7 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { shift, themeColor } from '../../lib/theme.ts';
 
 class StadiumCurve extends THREE.Curve<THREE.Vector3> {
   readonly r: number;
@@ -106,6 +107,16 @@ export function LinkScene({ className = '', animate = true }: { className?: stri
     fill.position.set(4, -3, 2);
     scene.add(fill);
 
+    // o elo do meio e as luzes seguem o tema (Configurações > Aparência)
+    const paint = () => {
+      const brand = themeColor('--brand', '#8be04e');
+      brass.color.set(shift(brand, -0.035));
+      rim.color.set(brand);
+      fill.color.set(themeColor('--phosphor', '#45d4c8'));
+    };
+    paint();
+    window.addEventListener('sintonia:theme', paint);
+
     const resize = () => {
       const w = el.clientWidth || 1;
       const h = el.clientHeight || 1;
@@ -161,6 +172,7 @@ export function LinkScene({ className = '', animate = true }: { className?: stri
       cancelAnimationFrame(raf);
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('sintonia:theme', paint);
       ro.disconnect();
       geo.dispose();
       brass.dispose();

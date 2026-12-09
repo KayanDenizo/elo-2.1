@@ -290,6 +290,22 @@ function setupIpc() {
   ipcMain.on('elo:flash', () => {
     if (mainWindow && !mainWindow.isFocused()) mainWindow.flashFrame(true);
   });
+
+  // Tema escolhido em Aparência: os botões nativos da janela (minimizar,
+  // maximizar, fechar) e o fundo acompanham a barra de título.
+  ipcMain.on('elo:theme-colors', (_e, colors) => {
+    if (!mainWindow || !colors) return;
+    const hex = (c) => (typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c : null);
+    const bar = hex(colors.bar);
+    const symbol = hex(colors.symbol);
+    if (!bar) return;
+    mainWindow.setBackgroundColor(bar);
+    if (process.platform === 'win32' && symbol) {
+      try {
+        mainWindow.setTitleBarOverlay({ color: bar, symbolColor: symbol, height: 34 });
+      } catch {}
+    }
+  });
 }
 
 app.whenReady().then(() => {

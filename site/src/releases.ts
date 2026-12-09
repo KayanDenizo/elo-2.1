@@ -14,9 +14,22 @@ const dayShort = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'shor
 
 export const latestRelease = RELEASES[0];
 export const releaseDay = (at: number) => dayLong.format(at);
+export const releaseOf = (version: string) => RELEASES.find((r) => r.version === version);
 
-export function mountReleases(root: HTMLElement) {
-  const list = [...RELEASES].reverse(); // mais antiga à esquerda, como uma escala
+/** a é mais nova que b? (3.10.0 > 3.9.2) */
+function newer(a: string, b: string) {
+  const pa = a.split('.').map(Number);
+  const pb = b.split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
+  return false;
+}
+
+/**
+ * `upTo`: a versão que já dá para baixar (do latest.yml). Versão escrita no
+ * whatsNew.ts mas ainda não publicada não aparece no site.
+ */
+export function mountReleases(root: HTMLElement, upTo?: string) {
+  const list = RELEASES.filter((r) => !upTo || !newer(r.version, upTo)).reverse(); // mais antiga à esquerda, como uma escala
   const id = (v: string) => v.replace(/\./g, '-');
   const plural = (n: number) => (n === 1 ? '1 mudança' : `${n} mudanças`);
 
@@ -59,9 +72,12 @@ export function mountReleases(root: HTMLElement) {
   const needle = root.querySelector<HTMLElement>('.log-needle')!;
   let cur = tabs.length - 1;
 
+  const dial = root.querySelector<HTMLElement>('.log-dial')!;
   function place() {
     const t = tabs[cur];
     needle.style.transform = `translateX(${(t.offsetLeft + t.offsetWidth / 2).toFixed(1)}px)`;
+    // tela estreita: a escala rola de lado e a versão escolhida fica à vista
+    dial.scrollLeft = t.offsetLeft - (dial.clientWidth - t.offsetWidth) / 2;
   }
 
   function select(i: number, focus = false, byHand = false) {

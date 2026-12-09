@@ -16,7 +16,7 @@ function apply(file: string, version: string, size: number) {
   for (const el of document.querySelectorAll('.js-version-num')) el.textContent = version;
 }
 
-export function initDownloads() {
+export function initDownloads(onPublished?: (version: string) => void) {
   const file = document.querySelector('.js-file')?.textContent?.trim() ?? '';
   const version = /(\d+\.\d+\.\d+)/.exec(file)?.[1] ?? '';
   if (__SITE_INSTALLER_SIZE__) apply(file, version, __SITE_INSTALLER_SIZE__);
@@ -30,7 +30,10 @@ export function initDownloads() {
       const v = /^version:\s*['"]?([0-9][^\s'"]*)/m.exec(yml)?.[1];
       const p = /^path:\s*['"]?([^\s'"]+)/m.exec(yml)?.[1];
       const s = Number(/^\s+size:\s*(\d+)/m.exec(yml)?.[1] ?? 0);
-      if (v && p) apply(p, v, s);
+      if (v && p) {
+        apply(p, v, s);
+        onPublished?.(v);
+      }
     })
     .catch(() => {
       /* sem acesso ao latest.yml: fica a versão do build */

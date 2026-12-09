@@ -26,7 +26,7 @@
   isolation: isolate;
   pointer-events: none;
   /* a paleta inteira do portal, derivada da cor da pessoa */
-  --p: var(--portal-c, #8be04e);
+  --p: var(--portal-c, var(--brand));
   --p-deep: color-mix(in oklab, var(--p), black 52%);
   --p-dark: color-mix(in oklab, var(--p), black 28%);
   --p-mid: color-mix(in oklab, var(--p), black 10%);
@@ -420,7 +420,7 @@
 .fx-glow {
   position: absolute;
   inset: 0;
-  background: radial-gradient(60% 60% at 50% 50%, rgba(139, 224, 78, 0.22), transparent 70%);
+  background: radial-gradient(60% 60% at 50% 50%, color-mix(in srgb, var(--brand) 22%, transparent), transparent 70%);
   animation: fx-glow 2600ms ease-out forwards;
 }
 @keyframes fx-glow {
@@ -466,10 +466,10 @@
   translate: -50% 0;
   padding: 10px 22px;
   border-radius: var(--r-full);
-  background: rgba(10, 12, 11, 0.82);
+  background: color-mix(in srgb, var(--ink-0) 82%, transparent);
   box-shadow:
     inset 0 0 0 1px var(--brand-line),
-    0 0 40px rgba(139, 224, 78, 0.3);
+    0 0 40px color-mix(in srgb, var(--brand) 30%, transparent);
   color: var(--brand-2);
   font-size: var(--t-2xl);
   font-weight: 800;

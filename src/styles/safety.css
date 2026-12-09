@@ -143,7 +143,7 @@
   color: var(--paper-1);
 }
 .delete-plan .is-danger {
-  color: #ffb3ab;
+  color: var(--signal-soft);
 }
 .delete-plan svg {
   vertical-align: -2px;
@@ -198,7 +198,7 @@
   color: var(--paper-3);
 }
 .pcard-safety .link-btn:hover {
-  color: #ff8a80;
+  color: var(--signal-text);
 }
 
 /* ------------------------------------------------------- configurações -- */

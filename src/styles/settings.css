@@ -67,7 +67,7 @@
   box-shadow: inset 3px 0 0 var(--brand);
 }
 .settings-link.is-danger {
-  color: #ff8a80;
+  color: var(--signal-text);
 }
 .settings-version {
   margin-top: auto;
@@ -374,7 +374,7 @@
     inset 0 0 0 1px var(--signal-line);
 }
 .savebar.is-nudged .savebar-text {
-  color: #ff8a80;
+  color: var(--signal-text);
 }
 @keyframes savebar-in {
   from {
@@ -461,7 +461,7 @@
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: rgba(10, 12, 11, 0.6);
+  background: color-mix(in srgb, var(--ink-0) 60%, transparent);
   color: var(--paper-1);
   opacity: 0;
   transition: opacity var(--d-fast) var(--ease);
@@ -580,7 +580,7 @@
   padding: 10px 10px 10px 12px;
   border-radius: var(--r-md);
   background: var(--phosphor-wash);
-  box-shadow: inset 0 0 0 1px rgba(69, 212, 200, 0.18);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--phosphor) 18%, transparent);
   color: var(--phosphor);
 }
 .pcard-voice strong {
@@ -718,7 +718,7 @@
   min-height: 340px;
   overflow: hidden;
   border-bottom: 1px solid var(--hair);
-  background: radial-gradient(70% 90% at 80% 30%, rgba(139, 224, 78, 0.08), transparent 70%);
+  background: radial-gradient(70% 90% at 80% 30%, color-mix(in srgb, var(--brand) 8%, transparent), transparent 70%);
 }
 .home-scene {
   position: absolute;
@@ -890,7 +890,7 @@
   border-radius: 20px;
   display: grid;
   place-items: center;
-  background: rgba(10, 12, 11, 0.6);
+  background: color-mix(in srgb, var(--ink-0) 60%, transparent);
   opacity: 0;
   transition: opacity var(--d-fast) var(--ease);
 }
@@ -989,11 +989,11 @@
   margin-right: auto;
 }
 .btn.is-danger {
-  color: #ff8a80;
+  color: var(--signal-text);
 }
 .btn.is-danger:hover:not(:disabled) {
   background: var(--signal-wash);
-  color: #ffb3ab;
+  color: var(--signal-soft);
 }
 .member-admin {
   list-style: none;
@@ -1042,12 +1042,12 @@
 }
 .modal.profile .modal-close {
   margin: 0;
-  background: rgba(10, 12, 11, 0.42);
+  background: color-mix(in srgb, var(--ink-0) 42%, transparent);
   color: var(--paper-1);
   backdrop-filter: blur(6px);
 }
 .modal.profile .modal-close:hover {
-  background: rgba(10, 12, 11, 0.7);
+  background: color-mix(in srgb, var(--ink-0) 70%, transparent);
 }
 .modal.profile .modal-body {
   padding: 0;

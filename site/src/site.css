@@ -240,7 +240,7 @@ html:not(.is-scrolled) .topbar { background: rgba(13, 16, 14, 0.18); box-shadow:
 
 /* ------------------------------------------------------------------ novidades */
 .log { overflow: hidden; padding: 0; }
-.log-dial { position: relative; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 14px 24px 0; border-bottom: 1px solid var(--hair-2); }
+.log-dial { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(76px, 1fr); overflow-x: auto; scrollbar-width: none; padding: 14px 24px 0; border-bottom: 1px solid var(--hair-2); }
 .log-dial::after { content: ''; position: absolute; left: 24px; right: 24px; bottom: 0; height: 9px; background: repeating-linear-gradient(90deg, var(--paper-4) 0 1px, transparent 1px 14px); opacity: 0.7; pointer-events: none; }
 .log-tab { position: relative; display: grid; justify-items: center; gap: 2px; padding: 10px 0 24px; border: 0; background: none; color: var(--paper-3); font: 500 12.5px var(--font-ui); cursor: pointer; }
 .log-tab b { font: 500 15px var(--font-mono); color: var(--paper-2); letter-spacing: -0.02em; }

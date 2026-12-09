@@ -44,6 +44,7 @@ import { privacyUrl, termsUrl } from '../../lib/safety.ts';
 import { Avatar, Button, Field, Kbd, Segmented, Slider, Switch, VuMeter } from '../ui/index.tsx';
 import { AUDIO_OPTIONS, EchoDiagram } from '../voice/GoLiveModal.tsx';
 import { Block, Page } from './parts.tsx';
+import { ThemeBlock } from './ThemeBlock.tsx';
 
 const SECTIONS: { id: SettingsSection; label: string; icon: React.ReactNode; group: string }[] = [
   { id: 'account', label: 'Meu perfil', icon: <UserCircle size={18} weight="bold" />, group: 'Você' },
@@ -975,6 +976,7 @@ function AppearancePage() {
   const s = useSettings();
   return (
     <Page title="Aparência">
+      <ThemeBlock />
       <Block title="Mensagens">
         <div className="form-stack">
           <Segmented

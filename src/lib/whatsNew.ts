@@ -23,6 +23,27 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.7.0',
+    at: Date.parse('2026-12-09T19:00:00-03:00'),
+    items: [
+      {
+        kind: 'new',
+        title: 'Cores do seu jeito',
+        text: 'Em Configurações, Aparência, escolha um dos seis temas (tem um claro e um de alto contraste) ou monte o seu com cinco cores. O resto do app acompanha sozinho, inclusive a sobreposição no jogo.',
+      },
+      {
+        kind: 'new',
+        title: 'Passe seu tema para os amigos',
+        text: 'Cada tema vira um código. Copie, mande para a galera, e quem colar no mesmo lugar fica com as mesmas cores.',
+      },
+      {
+        kind: 'better',
+        title: 'Texto sempre legível',
+        text: 'Ao montar um tema, o app mostra o contraste do texto com o fundo e avisa quando alguma cor quase some.',
+      },
+    ],
+  },
+  {
     version: '3.6.3',
     at: Date.parse('2026-12-08T22:30:00-03:00'),
     items: [

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import type { ThemeColors } from './theme.ts';
 
 /**
  * De onde vem o som de uma transmissão:
@@ -50,6 +51,11 @@ export interface Settings {
   desktopNotifications: boolean;
   flashTaskbar: boolean;
 
+  /** tema de cor (lib/theme.ts): um dos prontos ou "custom" */
+  themeId: string;
+  /** as cinco cores do tema personalizado */
+  themeCustom: ThemeColors | null;
+
   density: 'cozy' | 'compact';
   chatFontSize: number;
   reduceMotion: boolean;
@@ -99,6 +105,9 @@ const DEFAULTS: Settings = {
   soundMessages: true,
   desktopNotifications: true,
   flashTaskbar: true,
+
+  themeId: 'portal',
+  themeCustom: null,
 
   density: 'cozy',
   chatFontSize: 15,

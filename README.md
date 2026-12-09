@@ -34,6 +34,11 @@ servidor próprio.
 - **Novidades**: cada versão nova abre uma caixa contando o que mudou
   (`src/lib/whatsNew.ts`).
 - **Perfil** com foto, cor, recado e bio. O editor mostra uma prévia ao vivo.
+- **Temas de cor** em Configurações > Aparência: seis prontos (Portal, Válvula,
+  Fósforo, Madrugada AM, Rádio de pilha e Alto contraste) ou um seu, a partir
+  de cinco cores. O resto da paleta é calculado em `src/lib/theme.ts`, que
+  confere o contraste do texto. Um código (`sintonia-tema:...`) passa o tema
+  para os amigos.
 - **Atualização automática**: você publica a versão nova no servidor e o app
   dos seus amigos oferece "Atualizar", baixa e reinicia sozinho.
 

@@ -7,7 +7,11 @@ import '../styles/overlay.css';
 
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { startTheme } from '../lib/theme.ts';
 import { OverlayApp } from './Overlay.tsx';
+
+// mesmo tema da janela principal (e muda junto quando ela salva)
+startTheme({ otherWindows: true });
 
 createRoot(document.getElementById('overlay')!).render(
   <StrictMode>

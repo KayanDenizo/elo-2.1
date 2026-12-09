@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('eloDesktop', {
   onRadioAudioChunk: (callback) => subscribe('elo:radio-audio-chunk', callback),
   onRadioAudioEnded: (callback) => subscribe('elo:radio-audio-ended', callback),
   flashFrame: () => ipcRenderer.send('elo:flash'),
+  themeColors: (colors) => ipcRenderer.send('elo:theme-colors', colors),
 
   // atualização automática (versões publicadas em <servidor>/updates)
   checkUpdate: (serverUrl) => ipcRenderer.invoke('elo:update-check', serverUrl),

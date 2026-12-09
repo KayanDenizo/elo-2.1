@@ -4,6 +4,9 @@
    levemente esverdeado, VERDE PORTAL como cor principal e um ciano de
    medidor para o que está "ok / ao vivo". Linhas finas no lugar de sombras
    pesadas; profundidade vem de camadas de tinta. O brilho fica para o portal.
+   Estes são os valores do tema padrão ("Portal"). Quem escolhe outro tema em
+   Configurações > Aparência ganha a paleta inteira calculada por
+   src/lib/theme.ts, escrita por cima destas variáveis no <html>.
    ========================================================================== */
 
 :root {
@@ -36,7 +39,13 @@
   --phosphor-wash: rgba(69, 212, 200, 0.13);
   --phosphor-line: rgba(69, 212, 200, 0.45);
 
+  --phosphor-ink: #03201d; /* texto em cima do ciano */
+
   --signal: #ff5a4e;
+  --signal-2: #ff7064; /* botão de perigo */
+  --signal-text: #ff8a80; /* texto de erro em cima do fundo */
+  --signal-soft: #ffb3ab;
+  --signal-ink: #1d0605; /* texto em cima do vermelho */
   --signal-wash: rgba(255, 90, 78, 0.13);
   --signal-line: rgba(255, 90, 78, 0.42);
 

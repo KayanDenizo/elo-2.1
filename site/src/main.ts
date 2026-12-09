@@ -9,7 +9,7 @@ import { crew, startScript, watchVisitor } from './crew.ts';
 import { mountDock } from './dock.ts';
 import { initDownloads } from './download.ts';
 import { mountRadio } from './radio.ts';
-import { latestRelease, mountReleases, releaseDay } from './releases.ts';
+import { latestRelease, mountReleases, releaseDay, releaseOf } from './releases.ts';
 import { createScene } from './scene.ts';
 import { detuneFor, FMAX, FMIN, MAIN, nearest, type Station } from './stations.ts';
 
@@ -160,9 +160,18 @@ sound.subscribe((on) => {
 const levels = { call: 0, radio: 0 };
 mountCall($('#stage'), (lv) => (levels.call = lv));
 mountRadio($('#radio'), (lv) => (levels.radio = lv));
+for (const el of document.querySelectorAll('.js-version')) el.textContent = `Versão ${latestRelease.version}`;
+const fine = document.querySelector('.fineprint');
+if (fine) fine.lastChild!.textContent = `, de ${releaseDay(latestRelease.at)}.`;
 mountReleases($('#log'));
 mountDock($('#dock'), $('#call'));
-initDownloads();
+initDownloads((published) => {
+  // servido pela Fly: vale a versão que dá para baixar, não a mais nova escrita
+  const r = releaseOf(published);
+  for (const el of document.querySelectorAll('.js-version')) el.textContent = `Versão ${published}`;
+  if (r && fine) fine.lastChild!.textContent = `, de ${releaseDay(r.at)}.`;
+  if (published !== latestRelease.version) mountReleases($('#log'), published);
+});
 startScript();
 
 // Quem já entrou pela versão web (mesmo endereço, mesmo localStorage): o
@@ -179,9 +188,6 @@ try {
 }
 watchVisitor();
 
-for (const el of document.querySelectorAll('.js-version')) el.textContent = `Versão ${latestRelease.version}`;
-const fine = document.querySelector('.fineprint');
-if (fine) fine.lastChild!.textContent = `, de ${releaseDay(latestRelease.at)}.`;
 
 // ===================================================================== rolagem: cor da seção, agulha do topo
 const sections = ['inicio', 'call', 'radio', 'novidades', 'baixar'].map((id) => $(`#${id}`));

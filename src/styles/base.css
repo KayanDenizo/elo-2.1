@@ -76,7 +76,7 @@ textarea {
 }
 
 ::selection {
-  background: rgba(139, 224, 78, 0.32);
+  background: color-mix(in srgb, var(--brand) 32%, transparent);
   color: var(--paper-1);
 }
 

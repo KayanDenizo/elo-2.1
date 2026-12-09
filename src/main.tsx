@@ -14,6 +14,7 @@ import './styles/social.css';
 import './styles/voicefx.css';
 import './styles/safety.css';
 import './styles/rps.css';
+import './styles/theme.css';
 
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -26,6 +27,7 @@ import { startOverlayBridge } from './lib/overlay.ts';
 import { startDj } from './lib/radioDj.ts';
 import { startRps } from './lib/rps.ts';
 import { startSpotifySync } from './lib/spotify.ts';
+import { startTheme } from './lib/theme.ts';
 import { startUpdates } from './lib/updates.ts';
 
 if (!window.eloDesktop) document.documentElement.style.setProperty('--titlebar', '0px');
@@ -36,6 +38,7 @@ if (import.meta.env.DEV) {
   import('./lib/voice/denoise.ts').then((m) => ((window as any).__eloDev = { denoiseOffline: m.denoiseOffline }));
 }
 
+startTheme();
 bootSession();
 startNotifications();
 startOverlayBridge();

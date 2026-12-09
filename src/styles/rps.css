@@ -245,7 +245,7 @@
 }
 .rps-pips i.is-on {
   background: var(--brand);
-  box-shadow: 0 0 10px rgba(139, 224, 78, 0.5);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--brand) 50%, transparent);
 }
 .rps-score {
   min-width: 62px;

@@ -64,6 +64,8 @@ interface EloDesktopBridge {
   onRadioAudioChunk(callback: (chunk: Uint8Array) => void): () => void;
   onRadioAudioEnded(callback: (info: { code: number | null; reason?: string }) => void): () => void;
   flashFrame(): void;
+  /** cores da barra de título (fundo e símbolos dos botões nativos), em #rrggbb */
+  themeColors?(colors: { bar: string; symbol: string }): void;
   overlayConfig(config: EloOverlayConfig): void;
   overlayState(state: EloOverlayState): void;
   overlayLevels(levels: Record<string, number>): void;

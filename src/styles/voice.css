@@ -4,7 +4,7 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: radial-gradient(120% 80% at 50% 0%, #1a1f1c 0%, var(--ink-2) 60%);
+  background: radial-gradient(120% 80% at 50% 0%, var(--ink-3) 0%, var(--ink-2) 60%);
   position: relative;
 }
 .stage-head {
@@ -180,7 +180,7 @@
   max-width: calc(100% - 20px);
   padding: 4px 9px;
   border-radius: var(--r-sm);
-  background: rgba(10, 12, 11, 0.72);
+  background: color-mix(in srgb, var(--ink-0) 72%, transparent);
   backdrop-filter: blur(6px);
   font-size: var(--t-sm);
   font-weight: 600;
@@ -215,7 +215,7 @@
   opacity: 0.9;
 }
 .tile-vu i {
-  background: rgba(228, 237, 229, 0.08);
+  background: color-mix(in srgb, var(--paper-1) 8%, transparent);
 }
 
 /* transmissão: sem moldura, a imagem vai até a borda do cartão */
@@ -240,12 +240,12 @@
 .live-tag.is-big {
   font-size: 9.5px;
   padding: 3px 7px;
-  box-shadow: 0 0 14px rgba(139, 224, 78, 0.45);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--brand) 45%, transparent);
 }
 .stream-who {
   padding: 3px 8px;
   border-radius: var(--r-xs);
-  background: rgba(10, 12, 11, 0.72);
+  background: color-mix(in srgb, var(--ink-0) 72%, transparent);
   font-size: var(--t-sm);
   font-weight: 600;
   white-space: nowrap;
@@ -255,14 +255,14 @@
 .stream-audio {
   padding: 3px 8px;
   border-radius: var(--r-xs);
-  background: rgba(69, 212, 200, 0.18);
+  background: color-mix(in srgb, var(--phosphor) 18%, transparent);
   color: var(--phosphor);
   font-size: var(--t-xs);
   font-weight: 600;
   white-space: nowrap;
 }
 .stream-audio.is-off {
-  background: rgba(228, 237, 229, 0.1);
+  background: color-mix(in srgb, var(--paper-1) 10%, transparent);
   color: var(--paper-3);
 }
 .stream-controls {
@@ -286,7 +286,7 @@
   width: 220px;
   padding: 2px 10px;
   border-radius: var(--r-sm);
-  background: rgba(10, 12, 11, 0.78);
+  background: color-mix(in srgb, var(--ink-0) 78%, transparent);
   color: var(--paper-2);
 }
 .stream-volume .slider {
@@ -301,7 +301,7 @@
   display: grid;
   place-items: center;
   border-radius: var(--r-sm);
-  background: rgba(10, 12, 11, 0.78);
+  background: color-mix(in srgb, var(--ink-0) 78%, transparent);
   color: var(--paper-1);
 }
 .stream-btn:hover {
@@ -367,7 +367,7 @@
   gap: 6px;
   padding: 8px;
   border-radius: var(--r-xl);
-  background: rgba(10, 12, 11, 0.88);
+  background: color-mix(in srgb, var(--ink-0) 88%, transparent);
   backdrop-filter: blur(14px);
   box-shadow: var(--lift), inset 0 0 0 1px var(--hair-2);
   z-index: 5;
@@ -413,10 +413,10 @@
 .dock-leave {
   width: 64px;
   background: var(--signal);
-  color: #1d0605;
+  color: var(--signal-ink);
 }
 .dock-leave:hover {
-  background: #ff7064;
+  background: var(--signal-2);
 }
 
 /* ------------------------------------------------------------ go live ---- */
@@ -695,7 +695,7 @@
   color: var(--paper-3);
 }
 .echo-diagram.is-echo .echo-caption {
-  color: #ff8a80;
+  color: var(--signal-text);
 }
 
 @media (max-width: 1100px) {

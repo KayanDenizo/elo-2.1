@@ -46,8 +46,8 @@ body.ov-body {
   height: 24px;
   padding: 0 10px 0 7px;
   border-radius: 999px;
-  background: rgba(10, 12, 11, 0.74);
-  box-shadow: inset 0 0 0 1px rgba(228, 237, 229, 0.08);
+  background: color-mix(in srgb, var(--ink-0) 74%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--paper-1) 8%, transparent);
   font-size: 11px;
   font-weight: 650;
   color: var(--paper-2);
@@ -105,8 +105,8 @@ body.ov-body {
   height: 26px;
   padding: 0 10px;
   border-radius: 8px;
-  background: rgba(10, 12, 11, 0.8);
-  box-shadow: inset 0 0 0 1px rgba(228, 237, 229, 0.08);
+  background: color-mix(in srgb, var(--ink-0) 80%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--paper-1) 8%, transparent);
   font-size: 13px;
   font-weight: 650;
   transition:
@@ -114,7 +114,7 @@ body.ov-body {
     background 140ms var(--ease);
 }
 .ov-row.is-speaking .ov-tag {
-  background: rgba(10, 12, 11, 0.9);
+  background: color-mix(in srgb, var(--ink-0) 90%, transparent);
   box-shadow: inset 0 0 0 1.5px var(--accent);
 }
 .ov-name {
@@ -148,10 +148,10 @@ body.ov-body {
   gap: 2px;
   padding: 8px 11px 9px 13px;
   border-radius: 10px;
-  background: rgba(10, 12, 11, 0.88);
+  background: color-mix(in srgb, var(--ink-0) 88%, transparent);
   box-shadow:
     inset 3px 0 0 var(--accent),
-    inset 0 0 0 1px rgba(228, 237, 229, 0.08);
+    inset 0 0 0 1px color-mix(in srgb, var(--paper-1) 8%, transparent);
   font-size: 12.5px;
   line-height: 1.35;
   animation: ov-msg-in 300ms var(--ease-out);
@@ -190,7 +190,7 @@ body.ov-body {
   cursor: grab;
   touch-action: none;
   border-radius: 14px;
-  background: rgba(10, 12, 11, 0.42);
+  background: color-mix(in srgb, var(--ink-0) 42%, transparent);
   outline: 2px dashed var(--brand);
   outline-offset: -2px;
 }
@@ -204,8 +204,8 @@ body.ov-body {
   gap: 7px;
   padding: 9px 10px;
   border-radius: 10px;
-  background: rgba(10, 12, 11, 0.92);
-  box-shadow: inset 0 0 0 1px rgba(228, 237, 229, 0.1);
+  background: color-mix(in srgb, var(--ink-0) 92%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--paper-1) 10%, transparent);
   font-size: 11.5px;
   font-weight: 600;
   color: var(--paper-2);
