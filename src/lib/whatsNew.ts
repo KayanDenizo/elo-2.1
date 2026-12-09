@@ -41,6 +41,11 @@ export const RELEASES: Release[] = [
         title: 'Texto sempre legível',
         text: 'Ao montar um tema, o app mostra o contraste do texto com o fundo e avisa quando alguma cor quase some.',
       },
+      {
+        kind: 'better',
+        title: 'Um rádio no lugar da corrente',
+        text: 'A corrente 3D da tela de entrada e do início virou um radinho: a agulha procura estação, o botão gira junto e a antena manda ondas, tudo na cor do seu tema.',
+      },
     ],
   },
   {

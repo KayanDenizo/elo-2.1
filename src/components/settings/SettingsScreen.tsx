@@ -995,7 +995,7 @@ function AppearancePage() {
       </Block>
       <Block title="Movimento">
         <Switch label="Reduzir movimento" description="Corta animações e transições." checked={s.reduceMotion} onChange={(v) => s.set({ reduceMotion: v })} />
-        <Switch label="Cena 3D" description="A corrente animada da tela de entrada e do início. Desligar economiza GPU." checked={s.scene3d} onChange={(v) => s.set({ scene3d: v })} />
+        <Switch label="Cena 3D" description="O rádio animado da tela de entrada e do início. Desligar economiza GPU." checked={s.scene3d} onChange={(v) => s.set({ scene3d: v })} />
       </Block>
     </Page>
   );

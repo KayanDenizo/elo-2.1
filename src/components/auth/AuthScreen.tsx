@@ -7,7 +7,7 @@ import { useSettings } from '../../lib/settings.ts';
 import { useStore } from '../../lib/store.ts';
 import { Button, Field, Segmented } from '../ui/index.tsx';
 import { PrivacyLink, TermsLink } from '../safety/TermsGate.tsx';
-import { LinkScene } from './LazyLinkScene.tsx';
+import { RadioScene } from './LazyRadioScene.tsx';
 
 type Mode = 'login' | 'register' | 'recover';
 
@@ -56,7 +56,7 @@ export function AuthScreen() {
     <div className="auth">
       <section className="auth-hero">
         <div className="auth-glow" aria-hidden="true" />
-        {scene3d && <LinkScene className="auth-scene" />}
+        {scene3d && <RadioScene className="auth-scene" zoom={1.25} />}
 
         <header className="auth-brand">
           <span className="wordmark display">sintonia</span>
