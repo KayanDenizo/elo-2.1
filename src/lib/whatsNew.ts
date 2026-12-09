@@ -23,6 +23,27 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.8.0',
+    at: Date.parse('2026-12-09T19:35:00-03:00'),
+    items: [
+      {
+        kind: 'new',
+        title: 'Página de Acessibilidade',
+        text: 'Nas Configurações tem uma página nova: letras pequenas maiores, links sublinhados, alto contraste com um clique, menos movimento e, no app baixado, o tamanho da interface inteira, de 80% a 150%.',
+      },
+      {
+        kind: 'better',
+        title: 'Texto mais fácil de ler',
+        text: 'Horários, dicas e contadores, que eram cinza-escuro demais, ficaram mais claros. Todo texto do app agora passa no teste de contraste para leitura.',
+      },
+      {
+        kind: 'better',
+        title: 'Leitor de tela e teclado',
+        text: 'O leitor de tela agora lê as mensagens novas e avisa quem entra e sai da sua sala. Os botões da barra lateral ganharam nome, e o Tab não escapa mais das janelas abertas.',
+      },
+    ],
+  },
+  {
     version: '3.7.0',
     at: Date.parse('2026-12-09T19:00:00-03:00'),
     items: [

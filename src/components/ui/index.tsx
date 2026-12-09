@@ -8,6 +8,7 @@ import {
   type ButtonHTMLAttributes,
   type CSSProperties,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import type { PresenceStatus, PublicUser } from '../../../shared/protocol.ts';
 import { initials } from '../../lib/format.ts';
@@ -328,6 +329,50 @@ export function Segmented<T extends string>({
 }
 
 // -------------------------------------------------------------- Modal -----
+// --------------------------------------------------------- foco preso -----
+// Com um diálogo aberto, o Tab dá a volta dentro dele (não escapa para o app
+// lá atrás) e, ao fechar, o foco volta para quem abriu. Diálogos empilhados:
+// só o de cima prende.
+const traps: RefObject<HTMLElement | null>[] = [];
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+export function useFocusTrap(ref: RefObject<HTMLElement | null>, active = true) {
+  useEffect(() => {
+    if (!active) return;
+    const opener = document.activeElement as HTMLElement | null;
+    traps.push(ref);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || traps[traps.length - 1] !== ref) return;
+      const box = ref.current;
+      if (!box) return;
+      const els = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.getClientRects().length > 0);
+      if (!els.length) {
+        e.preventDefault();
+        box.focus();
+        return;
+      }
+      const first = els[0];
+      const last = els[els.length - 1];
+      const at = document.activeElement;
+      const inside = box.contains(at);
+      if (e.shiftKey && (!inside || at === first || at === box)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (!inside || at === last)) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('keydown', onKey, true);
+      const i = traps.lastIndexOf(ref);
+      if (i >= 0) traps.splice(i, 1);
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, [active, ref]);
+}
+
 export function Modal({
   title,
   eyebrow,
@@ -348,6 +393,7 @@ export function Modal({
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const leaving = useLeaving();
+  useFocusTrap(ref);
   const close = useRef(onClose);
   close.current = onClose;
 

@@ -56,6 +56,14 @@ export interface Settings {
   /** as cinco cores do tema personalizado */
   themeCustom: ThemeColors | null;
 
+  /** acessibilidade */
+  uiScale: number; // 0.8..1.5 — zoom da janela (só no app desktop)
+  bigSmallText: boolean; // rótulos, horários e dicas com pelo menos 12px
+  underlineLinks: boolean;
+  announceVoice: boolean; // leitor de tela: avisa quem entra e sai da sala
+  /** tema de antes de ligar o "alto contraste" pelo atalho da Acessibilidade */
+  themeBeforeContrast: string | null;
+
   density: 'cozy' | 'compact';
   chatFontSize: number;
   reduceMotion: boolean;
@@ -108,6 +116,12 @@ const DEFAULTS: Settings = {
 
   themeId: 'portal',
   themeCustom: null,
+
+  uiScale: 1,
+  bigSmallText: false,
+  underlineLinks: false,
+  announceVoice: true,
+  themeBeforeContrast: null,
 
   density: 'cozy',
   chatFontSize: 15,

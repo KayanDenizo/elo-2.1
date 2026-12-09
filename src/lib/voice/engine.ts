@@ -18,6 +18,7 @@
 import { create } from 'zustand';
 import type { ID, RtcSignal, ServerEvent, VoiceState } from '../../../shared/protocol.ts';
 import { QUALITY, settings, USER_VOLUME_MAX, useSettings, type StreamAudioMode, type StreamQuality } from '../settings.ts';
+import { announce } from '../announce.ts';
 import { play } from '../sounds.ts';
 import { send } from '../socket.ts';
 import { get as getStore, onServerEvent, openChannel, toast, useStore } from '../store.ts';
@@ -1122,6 +1123,7 @@ class VoiceEngine {
         if (this.peers.has(e.sessionId)) {
           this.closePeer(e.sessionId);
           play('leave', this.effectOf(e.userId));
+          announce(`${this.nameOf(e.userId)} saiu da sala.`, 'voice');
         }
         break;
       case 'voice.kicked':
@@ -1161,6 +1163,7 @@ class VoiceEngine {
         this.joinedConfirmed = true;
         ui({ status: 'connected' });
         play('selfJoin', this.effectOf(v.userId));
+        announce(`Você entrou na sala ${getStore().channels[mine]?.name ?? ''}.`, 'voice');
         this.publish();
         for (const other of Object.values(getStore().voice)) {
           if (other.channelId === mine && other.sessionId !== me) this.ensurePeer(other.sessionId, other.userId);
@@ -1173,11 +1176,18 @@ class VoiceEngine {
       if (!this.peers.has(v.sessionId)) {
         this.ensurePeer(v.sessionId, v.userId);
         play('join', this.effectOf(v.userId));
+        announce(`${this.nameOf(v.userId)} entrou na sala.`, 'voice');
       }
     } else if (this.peers.has(v.sessionId)) {
       this.closePeer(v.sessionId);
       play('leave', this.effectOf(v.userId));
+      announce(`${this.nameOf(v.userId)} saiu da sala.`, 'voice');
     }
+  }
+
+  /** Nome para os avisos do leitor de tela. */
+  private nameOf(userId: ID | undefined) {
+    return (userId && getStore().users[userId]?.displayName) || 'Alguém';
   }
 
   /** O efeito de entrada/saída que a pessoa escolheu no perfil. */

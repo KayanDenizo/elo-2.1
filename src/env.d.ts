@@ -66,6 +66,8 @@ interface EloDesktopBridge {
   flashFrame(): void;
   /** cores da barra de título (fundo e símbolos dos botões nativos), em #rrggbb */
   themeColors?(colors: { bar: string; symbol: string }): void;
+  /** zoom da janela (Acessibilidade > Tamanho da interface) */
+  setZoom?(factor: number): void;
   overlayConfig(config: EloOverlayConfig): void;
   overlayState(state: EloOverlayState): void;
   overlayLevels(levels: Record<string, number>): void;

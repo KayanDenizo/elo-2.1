@@ -25,7 +25,7 @@ export function ServerRail() {
 
   return (
     <nav className="rail" aria-label="Servidores">
-      <button className={`rail-item rail-home${isHome ? ' is-active' : ''}`} onClick={goHome} data-tip="Início" data-tip-side="right">
+      <button className={`rail-item rail-home${isHome ? ' is-active' : ''}`} onClick={goHome} data-tip="Início" data-tip-side="right" aria-label="Início" aria-current={isHome ? 'page' : undefined}>
         <span className="rail-pip" />
         <span className="rail-home-tile">
           <BrandMark />
@@ -41,12 +41,12 @@ export function ServerRail() {
         {order.map((id) => (
           <RailServer key={id} id={id} />
         ))}
-        <button className="rail-item rail-action" onClick={() => openModal({ kind: 'create-server' })} data-tip="Criar servidor" data-tip-side="right">
+        <button className="rail-item rail-action" onClick={() => openModal({ kind: 'create-server' })} data-tip="Criar servidor" data-tip-side="right" aria-label="Criar servidor">
           <span className="rail-action-tile">
             <Plus size={20} weight="bold" />
           </span>
         </button>
-        <button className="rail-item rail-action" onClick={() => openModal({ kind: 'join-server' })} data-tip="Entrar com convite" data-tip-side="right">
+        <button className="rail-item rail-action" onClick={() => openModal({ kind: 'join-server' })} data-tip="Entrar com convite" data-tip-side="right" aria-label="Entrar com convite">
           <span className="rail-action-tile">
             <SignIn size={20} weight="bold" />
           </span>

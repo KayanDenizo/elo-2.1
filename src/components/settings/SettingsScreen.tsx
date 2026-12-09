@@ -1,5 +1,6 @@
 import {
   ArrowsOutCardinal,
+  PersonArmsSpread,
   Bell,
   Broadcast,
   Camera,
@@ -41,7 +42,8 @@ import { ModerationPage } from '../safety/ModerationPage.tsx';
 import { SecurityPage } from '../safety/SecurityPage.tsx';
 import { openWhatsNew } from '../shell/WhatsNew.tsx';
 import { privacyUrl, termsUrl } from '../../lib/safety.ts';
-import { Avatar, Button, Field, Kbd, Segmented, Slider, Switch, VuMeter } from '../ui/index.tsx';
+import { Avatar, Button, Field, Kbd, Segmented, Slider, Switch, useFocusTrap, VuMeter } from '../ui/index.tsx';
+import { AccessibilityPage } from './AccessibilityPage.tsx';
 import { AUDIO_OPTIONS, EchoDiagram } from '../voice/GoLiveModal.tsx';
 import { Block, Page } from './parts.tsx';
 import { ThemeBlock } from './ThemeBlock.tsx';
@@ -55,6 +57,7 @@ const SECTIONS: { id: SettingsSection; label: string; icon: React.ReactNode; gro
   { id: 'overlay', label: 'Sobreposição no jogo', icon: <GameController size={18} weight="bold" />, group: 'App' },
   { id: 'notifications', label: 'Notificações', icon: <Bell size={18} weight="bold" />, group: 'App' },
   { id: 'appearance', label: 'Aparência', icon: <PaintBrush size={18} weight="bold" />, group: 'App' },
+  { id: 'accessibility', label: 'Acessibilidade', icon: <PersonArmsSpread size={18} weight="bold" />, group: 'App' },
   { id: 'keys', label: 'Atalhos', icon: <Keyboard size={18} weight="bold" />, group: 'App' },
   { id: 'connection', label: 'Conexões e versão', icon: <PlugsConnected size={18} weight="bold" />, group: 'App' },
 ];
@@ -74,6 +77,8 @@ export function SettingsScreen() {
   const isAdmin = useStore((s) => Boolean(s.me?.isAdmin));
   const openReports = useStore((s) => s.openReports);
   const { item: section, leaving } = usePresence(open);
+  const dialog = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialog, Boolean(open));
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -87,7 +92,7 @@ export function SettingsScreen() {
   const go = (id: SettingsSection) => id !== section && tryLeave(() => setState({ settingsOpen: id }));
 
   return (
-    <div className={`settings${leaving ? ' is-leaving' : ''}`} role="dialog" aria-modal="true" aria-label="Configurações">
+    <div ref={dialog} className={`settings${leaving ? ' is-leaving' : ''}`} role="dialog" aria-modal="true" aria-label="Configurações">
       <nav className="settings-nav">
         <div className="settings-nav-inner">
           {['Você', 'App'].map((group) => (
@@ -132,6 +137,7 @@ export function SettingsScreen() {
           {section === 'overlay' && <OverlayPage />}
           {section === 'notifications' && <NotificationsPage />}
           {section === 'appearance' && <AppearancePage />}
+          {section === 'accessibility' && <AccessibilityPage />}
           {section === 'keys' && <KeysPage />}
           {section === 'connection' && <ConnectionPage />}
         </div>
@@ -989,7 +995,7 @@ function AppearancePage() {
             ]}
           />
           <Field label="Tamanho do texto">
-            <Slider label="Tamanho do texto" value={s.chatFontSize} min={13} max={19} step={1} onChange={(v) => s.set({ chatFontSize: v })} format={(v) => `${v}px`} />
+            <Slider label="Tamanho do texto" value={s.chatFontSize} min={13} max={22} step={1} onChange={(v) => s.set({ chatFontSize: v })} format={(v) => `${v}px`} />
           </Field>
         </div>
       </Block>

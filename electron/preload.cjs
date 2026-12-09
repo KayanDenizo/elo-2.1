@@ -3,7 +3,7 @@
 // Tudo aqui vira window.eloDesktop — e só existe no app instalado.
 // ============================================================================
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webFrame } = require('electron');
 
 function subscribe(channel, callback) {
   const handler = (_event, payload) => callback(payload);
@@ -29,6 +29,11 @@ contextBridge.exposeInMainWorld('eloDesktop', {
   onRadioAudioEnded: (callback) => subscribe('elo:radio-audio-ended', callback),
   flashFrame: () => ipcRenderer.send('elo:flash'),
   themeColors: (colors) => ipcRenderer.send('elo:theme-colors', colors),
+  /** tamanho da interface (Acessibilidade): 0.8 a 1.5, como o zoom do navegador */
+  setZoom: (factor) => {
+    const f = Number(factor);
+    if (Number.isFinite(f) && f >= 0.5 && f <= 2) webFrame.setZoomFactor(f);
+  },
 
   // atualização automática (versões publicadas em <servidor>/updates)
   checkUpdate: (serverUrl) => ipcRenderer.invoke('elo:update-check', serverUrl),

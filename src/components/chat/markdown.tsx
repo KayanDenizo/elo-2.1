@@ -8,8 +8,20 @@ const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(~~[^~\n]+~~)|(\|\|[
 function Spoiler({ children }: { children: ReactNode }) {
   const [shown, setShown] = useState(false);
   return (
-    <span className={`md-spoiler${shown ? ' is-shown' : ''}`} onClick={() => setShown(true)} role="button" tabIndex={0}>
-      {children}
+    <span
+      className={`md-spoiler${shown ? ' is-shown' : ''}`}
+      onClick={() => setShown(true)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          setShown(true);
+        }
+      }}
+      role={shown ? undefined : 'button'}
+      tabIndex={shown ? undefined : 0}
+      aria-label={shown ? undefined : 'Spoiler escondido. Aperte Enter para mostrar.'}
+    >
+      <span aria-hidden={!shown}>{children}</span>
     </span>
   );
 }

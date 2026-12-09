@@ -130,7 +130,8 @@ export function palette(t: ThemeColors): Record<string, string> {
   // camadas: barra de título, canais, área principal, campos, hover, pressionado
   const steps = dark ? [-0.055, -0.022, 0, 0.035, 0.075, 0.13] : [-0.055, -0.028, 0, 0.035, -0.045, -0.085];
   const ink = steps.map((d) => shift(t.bg, d));
-  const paper3 = readable(mix(t.text, t.bg, strong ? 0.3 : 0.46), t.bg, 4.6);
+  // todo texto, até o mais apagado, passa 4,5:1 (WCAG AA) no fundo principal
+  const paper3 = readable(mix(t.text, t.bg, strong ? 0.28 : 0.36), t.bg, strong ? 7 : 5.6);
   const brand2 = shift(t.brand, dark ? 0.075 : -0.07);
   const p: Record<string, string> = {
     '--ink-0': ink[0],
@@ -146,7 +147,7 @@ export function palette(t: ThemeColors): Record<string, string> {
     '--paper-1': readable(t.text, t.bg, 3.2),
     '--paper-2': mix(t.text, t.bg, strong ? 0.12 : 0.22),
     '--paper-3': paper3,
-    '--paper-4': readable(mix(t.text, t.bg, strong ? 0.45 : 0.64), t.bg, strong ? 4.5 : 2.4),
+    '--paper-4': readable(mix(t.text, t.bg, strong ? 0.4 : 0.5), t.bg, strong ? 5.5 : 4.6),
     '--brand': t.brand,
     '--brand-2': brand2,
     '--brand-ink': inkOn(t.brand),

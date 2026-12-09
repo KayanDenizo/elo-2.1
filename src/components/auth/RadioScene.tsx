@@ -11,6 +11,7 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { reducedMotion } from '../../lib/motion.ts';
 import { luminance, mix, shift, themeColor } from '../../lib/theme.ts';
 
 // corpo do rádio
@@ -310,7 +311,7 @@ export function RadioScene({ className = '', animate = true, zoom = 1 }: { class
     paint();
 
     // ----------------------------------------------------------- tamanho
-    const reduce = !animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const reduce = !animate || reducedMotion();
     const resize = () => {
       const w = el.clientWidth || 1;
       const h = el.clientHeight || 1;

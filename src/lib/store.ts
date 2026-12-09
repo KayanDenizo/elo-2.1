@@ -62,7 +62,7 @@ export type Modal =
   | { kind: 'whats-new'; releases: string[] }
   | { kind: 'confirm'; title: string; body: string; confirm: string; danger?: boolean; onConfirm: () => unknown };
 
-export type SettingsSection = 'account' | 'security' | 'moderation' | 'voice' | 'stream' | 'overlay' | 'notifications' | 'appearance' | 'keys' | 'connection';
+export type SettingsSection = 'account' | 'security' | 'moderation' | 'voice' | 'stream' | 'overlay' | 'notifications' | 'appearance' | 'accessibility' | 'keys' | 'connection';
 
 export interface Toast {
   id: number;

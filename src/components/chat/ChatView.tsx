@@ -183,7 +183,12 @@ export function MessageList({ channelId, marker, start }: { channelId: ID; marke
   return (
     <div className="messages-wrap">
       <div
+        key={channelId}
         className={`messages density-${density}`}
+        role="log"
+        aria-live="polite"
+        aria-relevant="additions"
+        aria-label={`Mensagens em ${channel?.type === 'voice' ? '' : '#'}${channel?.name ?? 'canal'}`}
         ref={scroller}
         onScroll={onScroll}
         style={{ '--msg-size': `${fontSize}px` } as React.CSSProperties}

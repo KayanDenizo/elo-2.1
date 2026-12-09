@@ -28,6 +28,7 @@ import { startDj } from './lib/radioDj.ts';
 import { startRps } from './lib/rps.ts';
 import { startSpotifySync } from './lib/spotify.ts';
 import { startTheme } from './lib/theme.ts';
+import { startA11y } from './lib/a11y.ts';
 import { startUpdates } from './lib/updates.ts';
 
 if (!window.eloDesktop) document.documentElement.style.setProperty('--titlebar', '0px');
@@ -39,6 +40,7 @@ if (import.meta.env.DEV) {
 }
 
 startTheme();
+startA11y();
 bootSession();
 startNotifications();
 startOverlayBridge();

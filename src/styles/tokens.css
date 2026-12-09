@@ -25,8 +25,8 @@
   /* papel — texto */
   --paper-1: #e4ede5;
   --paper-2: #b5beb6;
-  --paper-3: #7f897f;
-  --paper-4: #566058;
+  --paper-3: #959f96; /* 6,5:1 na área principal (era #7f897f) */
+  --paper-4: #838d84; /* 5,2:1 (era #566058, 2,7:1: sumia) */
 
   /* sinais */
   --brand: #8be04e; /* verde portal */
@@ -52,7 +52,7 @@
   --idle: #ffb020;
   --dnd: #ff5a4e;
   --online: #45d4c8;
-  --offline: #566058;
+  --offline: #6b756c;
 
   /* tipografia */
   --font-ui: 'Archivo Variable', 'Archivo', system-ui, -apple-system, 'Segoe UI', sans-serif;

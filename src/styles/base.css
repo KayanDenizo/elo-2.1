@@ -156,3 +156,26 @@ textarea {
     transition-duration: 1ms !important;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Acessibilidade (Configurações > Acessibilidade)
+   --------------------------------------------------------------------------- */
+/* Letras pequenas maiores: nenhum texto abaixo de 12px */
+html.a11y-big-text {
+  --t-micro: 12px;
+  --t-xs: 13px;
+  --t-sm: 13.5px;
+}
+html.a11y-big-text
+  :is(.msg-side-time, .composer-hint code, .field-hint code, .whatsnew-release em, .pcard-role, .rail-voice, .live-tag, .user-chip-swap > .mono, .crash-detail, .rail-badge, .audio-tag, .kbd) {
+  font-size: 12px;
+}
+html.a11y-big-text .label {
+  letter-spacing: 0.08em;
+}
+/* Sublinhar links: não depender só da cor para saber o que é clicável */
+html.a11y-underline-links :is(a, .link-btn) {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}

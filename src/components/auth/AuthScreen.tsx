@@ -27,6 +27,7 @@ export function AuthScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ field?: string; message: string } | null>(null);
   const scene3d = useSettings((s) => s.scene3d);
+  const reduceMotion = useSettings((s) => s.reduceMotion);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -56,7 +57,7 @@ export function AuthScreen() {
     <div className="auth">
       <section className="auth-hero">
         <div className="auth-glow" aria-hidden="true" />
-        {scene3d && <RadioScene className="auth-scene" zoom={1.25} />}
+        {scene3d && <RadioScene className="auth-scene" zoom={1.25} animate={!reduceMotion} />}
 
         <header className="auth-brand">
           <span className="wordmark display">sintonia</span>

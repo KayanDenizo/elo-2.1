@@ -12,11 +12,12 @@ export function HomeView() {
   const me = useStore((s) => s.me);
   const order = useStore((s) => s.serverOrder);
   const scene3d = useSettings((s) => s.scene3d);
+  const reduceMotion = useSettings((s) => s.reduceMotion);
 
   return (
     <div className="home">
       <header className="home-hero">
-        {scene3d && <RadioScene className="home-scene" />}
+        {scene3d && <RadioScene className="home-scene" animate={!reduceMotion} />}
         <p className="label">início</p>
         <h1 className="display">{greeting(me?.displayName ?? '')}</h1>
         <p className="home-sub">
