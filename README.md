@@ -10,14 +10,29 @@ servidor próprio.
   marcador de mensagens novas e notificações.
 - **Voz e vídeo** ponto a ponto (malha WebRTC, até 8 pessoas por sala), com
   câmera e medidor de nível. Quem está falando ganha um **balãozinho de fala**
-  na própria cor, com barrinhas que seguem o volume da voz.
+  na própria cor, com barrinhas que seguem o volume da voz. Volume de cada
+  pessoa **até 200%** (acima de 100% a voz passa por um ganho do Web Audio).
+  Ligação empacada em "conectando" se refaz sozinha: primeiro procura outra
+  rota e, se não der, os dois lados recomeçam do zero (`rtc.reset`; o app
+  antigo vê a pessoa sair e voltar).
 - **Transmissão de tela até 1080p60**. O som da transmissão é **só o do
   jogo**: um helper nativo captura o áudio por processo (API do Windows), então
-  a voz dos amigos não volta para eles.
+  a voz dos amigos não volta para eles. No instalador, janela transmitida sai
+  **sem a moldura amarela** do Windows 11 (`elo-capture-access.exe` pede a
+  autorização "Borderless"). Na Store a moldura continua: com a capacidade
+  `graphicsCaptureWithoutBorder` o envio travou na validação da Microsoft.
+- **Sobreposição no jogo** com quem está na call. `Shift` + a tecla à esquerda
+  do 1 (`"` no ABNT2) solta ela para arrastar; o lugar fica salvo.
 - **Rádio da sala**: fila compartilhada do Spotify, com tocar a seguir,
   repetir e pular. Uma pessoa com Premium pode **ser o DJ**: o Spotify dela
   toca a fila e só o som dele vai pela chamada, para todo mundo (sem Premium).
-  Sem DJ, cada pessoa com Premium ouve no próprio Spotify, sincronizado.
+  Quem dá play numa sala sem DJ vira o DJ sozinho, se puder. Sem DJ, cada
+  pessoa com Premium ouve no próprio Spotify, sincronizado.
+- **Pedra, papel e tesoura** na chamada: desafie alguém da sala (rodada única,
+  melhor de 3 ou de 5). O servidor é o juiz e só mostra as jogadas quando as
+  duas chegam; o resto da sala assiste.
+- **Novidades**: cada versão nova abre uma caixa contando o que mudou
+  (`src/lib/whatsNew.ts`).
 - **Perfil** com foto, cor, recado e bio. O editor mostra uma prévia ao vivo.
 - **Atualização automática**: você publica a versão nova no servidor e o app
   dos seus amigos oferece "Atualizar", baixa e reinicia sozinho.
@@ -68,7 +83,13 @@ npm install
 npm run dev        # servidor :3000 + Vite :5173 + Electron
 npm test           # testes de ponta a ponta do servidor
 npm run typecheck
+npm run dev:site   # o site (landing page) em :5174
 ```
+
+O **site** fica em `site/`: um projeto Vite à parte, com three.js, que usa as
+cores de `src/styles/tokens.css` e as notas de `src/lib/whatsNew.ts`. O
+servidor serve o site na raiz (`site-dist/`, de `npm run build:site`) e a
+versão web do app em `/app/`. Sem o site buildado, o app web continua na raiz.
 
 Para pôr no ar, ligar o Spotify e publicar atualizações, veja o
 **[DEPLOY.md](DEPLOY.md)**.

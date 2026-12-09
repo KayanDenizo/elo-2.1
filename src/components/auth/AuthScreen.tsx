@@ -132,7 +132,6 @@ export function AuthScreen() {
               maxLength={LIMITS.usernameMax}
               value={username}
               onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/\s/g, ''))}
-              placeholder="kayan"
               autoFocus
             />
           </Field>
@@ -146,7 +145,6 @@ export function AuthScreen() {
                   maxLength={LIMITS.displayNameMax}
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="Kayan"
                 />
               </Field>
             </div>

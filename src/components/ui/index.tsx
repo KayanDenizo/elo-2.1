@@ -11,6 +11,7 @@ import {
 } from 'react';
 import type { PresenceStatus, PublicUser } from '../../../shared/protocol.ts';
 import { initials } from '../../lib/format.ts';
+import { USER_VOLUME_MAX } from '../../lib/settings.ts';
 import { useLeaving } from '../../lib/motion.ts';
 import { subscribeLevel } from '../../lib/voice/levels.ts';
 
@@ -248,6 +249,22 @@ export function Slider({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Volume de uma pessoa, de 0 a 200%. O 100% tem um risquinho e "gruda" quando
+ * o controle passa perto dele, para voltar ao normal sem caçar o ponto.
+ */
+export function UserVolumeSlider({ name, value, onChange }: { name: string; value: number; onChange: (v: number) => void }) {
+  return (
+    <Slider
+      label={`Volume de ${name}`}
+      value={value}
+      max={USER_VOLUME_MAX}
+      marks={[1]}
+      onChange={(v) => onChange(Math.abs(v - 1) < 0.05 ? 1 : v)}
+    />
   );
 }
 

@@ -30,7 +30,7 @@ import { flushSync } from 'react-dom';
 import { useShallow } from 'zustand/react/shallow';
 import type { ID, MusicAction, MusicState, QueueItem, RepeatMode, Track } from '../../../shared/protocol.ts';
 import { useCapabilities, useSpeaking } from '../../lib/hooks.ts';
-import { becomeDj, stopDj } from '../../lib/radioDj.ts';
+import { autoDj, becomeDj, stopDj } from '../../lib/radioDj.ts';
 import { useSettings } from '../../lib/settings.ts';
 import { send } from '../../lib/socket.ts';
 import { connectSpotify, resync, searchTracks, trackByUri, trackUriFromText, useCanSearch, useSpotify, type SyncStatus } from '../../lib/spotify.ts';
@@ -38,8 +38,16 @@ import { musicPosition, openModal, toast, useStore } from '../../lib/store.ts';
 import { useVoice } from '../../lib/voice/engine.ts';
 import { Avatar, Button, IconButton, Slider, Switch } from '../ui/index.tsx';
 
-const control = (channelId: ID, a: MusicAction) => send({ op: 'music.control', channelId, ...a });
-const addTrack = (channelId: ID, track: Track, next = false) => send({ op: 'music.add', channelId, track, next });
+/** Ações que fazem tocar: numa sala sem DJ, quem aperta vira o DJ antes (se puder). */
+const PLAYS = new Set<MusicAction['action']>(['play', 'jump', 'next', 'prev']);
+const control = (channelId: ID, a: MusicAction) => {
+  const go = () => send({ op: 'music.control', channelId, ...a });
+  if (PLAYS.has(a.action)) void autoDj(channelId).finally(go);
+  else go();
+};
+const addTrack = (channelId: ID, track: Track, next = false) => {
+  void autoDj(channelId).finally(() => send({ op: 'music.add', channelId, track, next }));
+};
 
 export function fmtDuration(ms: number) {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -326,8 +334,8 @@ function ListenAlong({ channelId }: { channelId: ID }) {
         <p>
           {window.eloDesktop?.store ? (
             <>
-              Qualquer um põe música na fila da sala. O som sai do <b>seu</b> Spotify Premium, sincronizado com a galera. A conexão está em
-              teste e só funciona em contas liberadas.
+              Qualquer um põe música na fila. Quem conecta o Spotify Premium e dá play vira o <b>DJ</b>: o som vai pela chamada para
+              todo mundo. A conexão está em teste e só funciona em contas liberadas.
             </>
           ) : searchViaServer ? (
             <>
@@ -383,7 +391,7 @@ function ListenAlong({ channelId }: { channelId: ID }) {
           )}
         </p>
       )}
-      {!window.eloDesktop?.store && <DjOffer channelId={channelId} premium={profile?.premium ?? null} />}
+      <DjOffer channelId={channelId} premium={profile?.premium ?? null} />
     </div>
   );
 }

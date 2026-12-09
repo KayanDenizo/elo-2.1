@@ -13,11 +13,18 @@ import { get, onServerEvent, useStore, voiceIn } from './store.ts';
 import { useVoice } from './voice/engine.ts';
 import { levelOf } from './voice/levels.ts';
 
-const CONFIG_KEYS: (keyof Settings)[] = ['overlay', 'overlayWhen', 'overlayCorner', 'overlayOnlySpeaking', 'overlayChat'];
+const CONFIG_KEYS: (keyof Settings)[] = ['overlay', 'overlayWhen', 'overlayCorner', 'overlayPos', 'overlayOnlySpeaking', 'overlayChat'];
 
 function config(): EloOverlayConfig {
   const s = settings();
-  return { enabled: s.overlay, when: s.overlayWhen, corner: s.overlayCorner, onlySpeaking: s.overlayOnlySpeaking, chat: s.overlayChat };
+  return {
+    enabled: s.overlay,
+    when: s.overlayWhen,
+    corner: s.overlayCorner,
+    pos: s.overlayPos,
+    onlySpeaking: s.overlayOnlySpeaking,
+    chat: s.overlayChat,
+  };
 }
 
 function currentState(): EloOverlayState {
@@ -54,6 +61,8 @@ export function startOverlayBridge() {
   useSettings.subscribe((s, prev) => {
     if (CONFIG_KEYS.some((k) => s[k] !== prev[k])) bridge.overlayConfig(config());
   });
+  // Arrastou a sobreposição (ou voltou ao canto): guarda para a próxima vez.
+  bridge.onOverlayMoved?.((pos) => useSettings.getState().set({ overlayPos: pos }));
 
   let state: EloOverlayState = { channel: null, server: null, participants: [] };
 
@@ -123,4 +132,9 @@ export function startOverlayBridge() {
 /** Mostra a sobreposição por alguns segundos, para ver como fica sem abrir um jogo. */
 export function previewOverlay() {
   window.eloDesktop?.overlayPreview();
+}
+
+/** Liga/desliga o modo de mover (o mesmo que Shift+" com a sobreposição na tela). */
+export function editOverlay() {
+  window.eloDesktop?.overlayEdit?.();
 }

@@ -10,7 +10,7 @@ import { useSpeaking } from '../lib/hooks.ts';
 import { pushLevel } from '../lib/voice/levels.ts';
 import { Avatar } from '../components/ui/index.tsx';
 
-type Config = EloOverlayConfig & { preview?: boolean };
+type Config = EloOverlayConfig & { preview?: boolean; editing?: boolean; custom?: boolean };
 
 const DEFAULT_CONFIG: Config = { enabled: true, when: 'fullscreen', corner: 'tl', onlySpeaking: false, chat: true };
 const EMPTY: EloOverlayState = { channel: null, server: null, participants: [] };
@@ -48,7 +48,9 @@ export function OverlayApp() {
     return () => offs.forEach((off) => off());
   }, []);
 
-  const demo = Boolean(config.preview) && state.participants.length === 0;
+  const editing = Boolean(config.editing);
+  const drag = useDrag(editing);
+  const demo = (Boolean(config.preview) || editing) && state.participants.length === 0;
   const people = demo ? DEMO : state.participants;
   useDemoVoices(demo);
 
@@ -57,7 +59,25 @@ export function OverlayApp() {
   const bottom = config.corner.startsWith('b');
 
   return (
-    <div className={`ov${right ? ' is-right' : ''}${bottom ? ' is-bottom' : ''}`}>
+    <div className={`ov${right ? ' is-right' : ''}${bottom ? ' is-bottom' : ''}${editing ? ' is-editing' : ''}`} {...drag}>
+      {editing && (
+        // Modo de mover: a caixa toda arrasta; os botões não.
+        <div className="ov-edit">
+          <span>
+            Arraste para mover · <kbd>Shift</kbd> + <kbd>"</kbd> fixa
+          </span>
+          <span className="ov-edit-actions">
+            {config.custom && (
+              <button type="button" onClick={() => window.eloDesktop?.overlayResetPos?.()}>
+                Voltar ao canto
+              </button>
+            )}
+            <button type="button" className="is-primary" onClick={() => window.eloDesktop?.overlayDone?.()}>
+              Pronto
+            </button>
+          </span>
+        </div>
+      )}
       <header className="ov-head">
         <svg width="16" height="16" viewBox="0 0 32 32" fill="none" aria-hidden="true">
           <rect x="3" y="9.5" width="26" height="13" rx="6.5" stroke="var(--paper-1)" strokeWidth="2.6" />
@@ -97,6 +117,45 @@ function Row({ person: p, onlySpeaking }: { person: EloOverlayPerson; onlySpeaki
       </span>
     </li>
   );
+}
+
+/**
+ * Modo de mover: arrastar a caixa move a janela. A conta é feita aqui (posição
+ * do mouse na tela desde o clique) e o processo principal move a janela — mais
+ * confiável que a alça nativa numa janela que não pega foco.
+ */
+function useDrag(editing: boolean) {
+  const from = useRef<{ x: number; y: number; id: number } | null>(null);
+  useEffect(() => {
+    if (!editing) from.current = null;
+  }, [editing]);
+  if (!editing) return {};
+  const bridge = window.eloDesktop;
+  return {
+    onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
+      if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      from.current = { x: e.screenX, y: e.screenY, id: e.pointerId };
+      bridge?.overlayDrag?.('start', 0, 0);
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => {
+      const f = from.current;
+      if (!f || f.id !== e.pointerId) return;
+      bridge?.overlayDrag?.('move', e.screenX - f.x, e.screenY - f.y);
+    },
+    onPointerUp: (e: React.PointerEvent<HTMLDivElement>) => {
+      const f = from.current;
+      if (!f || f.id !== e.pointerId) return;
+      from.current = null;
+      bridge?.overlayDrag?.('move', e.screenX - f.x, e.screenY - f.y);
+      bridge?.overlayDrag?.('end', 0, 0);
+    },
+    onPointerCancel: () => {
+      if (!from.current) return;
+      from.current = null;
+      bridge?.overlayDrag?.('end', 0, 0);
+    },
+  };
 }
 
 /** Na prévia, "você" e o Pedro falam em turnos, para dar para ver o balão. */

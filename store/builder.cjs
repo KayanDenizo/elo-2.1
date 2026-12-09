@@ -38,6 +38,9 @@ module.exports = {
     // Captura de áudio por programa existe a partir do Windows 10 2004.
     minVersion: '10.0.19041.0',
     maxVersionTested: '10.0.26100.0',
+    // Sem graphicsCaptureWithoutBorder (transmitir sem a moldura amarela): com
+    // ela, a validação do envio no Partner Center ficou "Running" para sempre
+    // (2026-12-05). Na Store a moldura continua.
     capabilities: ['runFullTrust', 'internetClient', 'privateNetworkClientServer', 'microphone', 'webcam'],
     artifactName: TEST ? 'Sintonia-Store-TESTE-${version}.${ext}' : 'Sintonia-Store-${version}.${ext}',
   },

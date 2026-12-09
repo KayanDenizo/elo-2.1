@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sintonia</title>
+    <meta name="description" content="App de voz e chat pra sua turma: servidores, salas de voz, rádio da sala e transmissão de jogo sem eco. Grátis pra Windows." />
+    <meta name="theme-color" content="#0a0c0b" />
+    <meta property="og:title" content="Sintonia" />
+    <meta property="og:description" content="Servidor pra sua turma, com call de voz, chat, rádio da sala e transmissão de jogo sem eco." />
+    <meta property="og:type" content="website" />
+    <link rel="icon" type="image/svg+xml" href="../electron/icons/icon-small.svg" />
+  </head>
+  <body>
+    <svg class="sprite" aria-hidden="true" focusable="false">
+      <symbol id="i-logo" viewBox="0 0 256 256">
+        <rect x="12" y="12" width="232" height="232" rx="54" fill="#151917" />
+        <rect x="13" y="13" width="230" height="230" rx="53" fill="none" stroke="#e4ede5" stroke-opacity=".14" stroke-width="2" />
+        <rect x="50" y="89" width="156" height="78" rx="39" fill="#090b0a" />
+        <rect x="50" y="89" width="156" height="78" rx="39" fill="none" stroke="#e4ede5" stroke-width="15.6" />
+        <path d="M83 116v24M107 120.5v15M131 116v24M180 120.5v15" stroke="#7f897f" stroke-width="9.6" stroke-linecap="round" />
+        <rect x="143" y="56" width="18" height="144" rx="9" fill="#8be04e" />
+      </symbol>
+      <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" /></symbol>
+      <symbol id="i-mic-off" viewBox="0 0 24 24"><path d="M15 9.5V6a3 3 0 0 0-5.6-1.5M9 9v2a3 3 0 0 0 4.6 2.5M5.5 11a6.5 6.5 0 0 0 10.4 5.2M18.4 12.5c.07-.5.1-1 .1-1.5M12 17.5V21M4 4l16 16" /></symbol>
+      <symbol id="i-phones" viewBox="0 0 24 24"><path d="M4 15v-3a8 8 0 0 1 16 0v3" /><rect x="3.5" y="14" width="4" height="6.5" rx="1.6" /><rect x="16.5" y="14" width="4" height="6.5" rx="1.6" /></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="5.5" cy="12" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="18.5" cy="12" r="1.7" /></g></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" /></symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5.5v13M15.5 5.5v13" /></symbol>
+      <symbol id="i-skip" viewBox="0 0 24 24"><path d="M6 6v12l8.5-6z" fill="currentColor" /><path d="M18 6v12" /></symbol>
+      <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M4 11V9.5A3.5 3.5 0 0 1 7.5 6H19l-3-3M20 13v1.5a3.5 3.5 0 0 1-3.5 3.5H5l3 3" /></symbol>
+      <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" /></symbol>
+      <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" /><path d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11" /></symbol>
+      <symbol id="i-sound-off" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" /><path d="M16 10l5 5M21 10l-5 5" /></symbol>
+      <symbol id="i-win" viewBox="0 0 24 24"><path d="M3.5 5.8 10.5 4.8v6.7h-7zM12 4.6 20.5 3.5v8H12zM3.5 13h7v6.7l-7-1zM12 13h8.5v7.5L12 19.4z" /></symbol>
+      <symbol id="i-bag" viewBox="0 0 24 24"><path d="M4.5 8h15l-1 12h-13zM8.5 8V6.5a3.5 3.5 0 0 1 7 0V8" /></symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><path d="M3.5 12h17M12 3.5c2.4 2.4 3.5 5.2 3.5 8.5s-1.1 6.1-3.5 8.5c-2.4-2.4-3.5-5.2-3.5-8.5s1.1-6.1 3.5-8.5z" /></symbol>
+      <symbol id="i-rock" viewBox="0 0 48 48"><path d="M8 31 12.5 18 22 11.5l11 2.5 7 10-2 11-11 4.5-13-1.5z" /><path d="M22 11.5 24.5 24 12.5 18M24.5 24 38 35M24.5 24 14 38.5" /></symbol>
+      <symbol id="i-paper" viewBox="0 0 48 48"><path d="M13 8h16l7 7v25H13z" /><path d="M29 8v7h7M18 21h13M18 26h13M18 31h9" /></symbol>
+      <symbol id="i-scissors" viewBox="0 0 48 48"><circle cx="14" cy="34" r="5.5" /><circle cx="34" cy="34" r="5.5" /><path d="M18 30 33 8M30 30 15 8" /></symbol>
+    </svg>
+
+    <canvas id="scene" aria-hidden="true"></canvas>
+
+    <header class="topbar">
+      <a class="brand" href="#inicio" aria-label="Sintonia, início">
+        <svg class="brand-mark"><use href="#i-logo" /></svg>
+        <span>Sintonia</span>
+      </a>
+      <nav class="band-dial" aria-label="Seções da página">
+        <ol>
+          <li><a href="#inicio">Início</a></li>
+          <li><a href="#call">Na call</a></li>
+          <li><a href="#radio">Rádio</a></li>
+          <li><a href="#novidades">Novidades</a></li>
+          <li><a href="#baixar">Baixar</a></li>
+        </ol>
+        <i class="band-needle" aria-hidden="true"></i>
+      </nav>
+      <div class="top-actions">
+        <button class="icon-btn" id="soundToggle" type="button" aria-pressed="false" title="Som da página">
+          <svg class="ic"><use href="#i-sound-off" /></svg>
+          <span class="sr-only">Som da página</span>
+        </button>
+        <a class="btn btn-small" href="#baixar">Baixar</a>
+      </div>
+    </header>
+
+    <main>
+      <!-- ============================================================ início -->
+      <section class="hero" id="inicio" aria-labelledby="hero-title">
+        <h1 class="hero-title" id="hero-title">Sintonia</h1>
+
+        <label class="tuner" id="tuner">
+          <span class="sr-only">Sintonizar o rádio (cada estação conta uma coisa da Sintonia)</span>
+          <input id="tunerInput" type="range" min="87.5" max="108" step="0.1" value="103.6" />
+        </label>
+        <p class="needle-tag" id="needleTag" aria-hidden="true"><b>me arrasta</b> tem 5 estações escondidas</p>
+
+        <div class="hero-foot">
+          <div class="readout glass" id="readout">
+            <div class="readout-top">
+              <p class="readout-freq"><b id="roFreq">103.6</b><span>FM</span></p>
+              <p class="readout-signal" aria-hidden="true"><i></i><i></i><i></i><i></i></p>
+            </div>
+            <p class="readout-station" id="roStation">Sintonia</p>
+            <p class="readout-line" id="roLine">Estação certa. Voz, chat e rádio da sala pra sua turma, e transmissão de jogo sem eco.</p>
+          </div>
+
+          <div class="hero-pitch">
+            <p class="lede">Cria o servidor, chama a turma e entra na sala. A voz vai direto de um PC pro outro.</p>
+            <div class="hero-actions">
+              <a class="btn btn-primary js-installer" href="{{server}}/updates/Sintonia-Setup-{{version}}.exe" download>
+                <svg class="ic"><use href="#i-win" /></svg>
+                <span>Baixar pra Windows</span>
+              </a>
+              <a class="btn btn-ghost" href="#call">Ver a call rolando</a>
+            </div>
+            <p class="fineprint">Grátis. <span class="js-version">Versão {{version}}</span>, de 8 de dezembro.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================================================ na call -->
+      <section class="band call" id="call" aria-labelledby="call-title">
+        <div class="sec-head">
+          <h2 id="call-title">A call já começou. Puxa uma cadeira.</h2>
+          <p>Até 8 pessoas por sala, com a voz indo direto entre os PCs, sem servidor de mídia no meio. Clica com o botão direito em alguém (ou nos três pontinhos) pra mexer no volume ou chamar pra um jogo.</p>
+        </div>
+        <div class="stage" id="stage">
+          <!-- montado pelo call.ts -->
+        </div>
+        <p class="sample-note">A Bia, o Téo e a Duda são de mentira. O seu microfone, se você ligar, fica só no seu navegador: nada é gravado nem enviado.</p>
+      </section>
+
+      <!-- ============================================================ rádio -->
+      <section class="band radio" id="radio" aria-labelledby="radio-title">
+        <div class="radio-copy">
+          <h2 id="radio-title">Uma pessoa vira DJ. A sala inteira ouve.</h2>
+          <p>A fila é da sala: qualquer um põe música, manda tocar a seguir, repete ou pula. O som do DJ vai pela chamada, então usa fone, senão o seu microfone pega a música junto.</p>
+          <p class="muted">Só quem é DJ precisa de assinatura do serviço de música. O resto ouve pela call.</p>
+        </div>
+
+        <div class="deck glass" id="deck">
+          <div class="deck-top">
+            <div class="vu" data-ch="L"><div class="vu-face"><i class="vu-needle"></i></div><span>L</span></div>
+            <div class="vu" data-ch="R"><div class="vu-face"><i class="vu-needle"></i></div><span>R</span></div>
+            <div class="grille" aria-hidden="true"></div>
+          </div>
+          <div class="deck-now">
+            <p class="deck-dj"><i></i> DJ: Bia</p>
+            <p class="deck-track" id="deckTrack">Interferência</p>
+            <p class="deck-artist" id="deckArtist">Quarto 7</p>
+            <div class="deck-bar"><i id="deckProgress"></i></div>
+          </div>
+          <div class="deck-controls">
+            <button class="round-btn" id="deckRepeat" type="button" aria-pressed="false" title="Repetir"><svg class="ic"><use href="#i-repeat" /></svg><span class="sr-only">Repetir</span></button>
+            <button class="round-btn is-big" id="deckPlay" type="button" aria-pressed="false" title="Tocar"><svg class="ic"><use href="#i-play" /></svg><span class="sr-only">Tocar</span></button>
+            <button class="round-btn" id="deckSkip" type="button" title="Pular"><svg class="ic"><use href="#i-skip" /></svg><span class="sr-only">Pular</span></button>
+          </div>
+          <ol class="queue" id="queue" aria-label="Fila da sala"></ol>
+          <p class="deck-note">Músicas inventadas, tocadas pelo seu navegador.</p>
+        </div>
+      </section>
+
+      <!-- ============================================================ novidades -->
+      <section class="band news" id="novidades" aria-labelledby="news-title">
+        <div class="sec-head">
+          <h2 id="news-title">O que mudou</h2>
+          <p>Toda versão nova abre uma caixinha no app contando o que mudou. O histórico inteiro fica aqui.</p>
+        </div>
+        <div class="log glass" id="log">
+          <!-- montado pelo releases.ts -->
+        </div>
+      </section>
+
+      <!-- ============================================================ baixar -->
+      <section class="band get" id="baixar" aria-labelledby="get-title">
+        <div class="sec-head">
+          <h2 id="get-title">Escolhe a estação e entra.</h2>
+          <p>Funciona no Windows 10 e 11. Quando sai versão nova, o app avisa e se atualiza sozinho.</p>
+        </div>
+        <div class="presets">
+          <a class="preset is-main js-installer" href="{{server}}/updates/Sintonia-Setup-{{version}}.exe" download>
+            <span class="preset-key">1</span>
+            <svg class="ic preset-ic"><use href="#i-win" /></svg>
+            <strong>Instalador pra Windows</strong>
+            <span class="preset-file js-file">Sintonia-Setup-{{version}}.exe</span>
+            <span class="preset-text">O jeito completo: transmite janela de jogo sem a moldura amarela do Windows.</span>
+          </a>
+          <a class="preset" href="{{store}}" target="_blank" rel="noopener">
+            <span class="preset-key">2</span>
+            <svg class="ic preset-ic"><use href="#i-bag" /></svg>
+            <strong>Microsoft Store</strong>
+            <span class="preset-file">mesma Sintonia, outra porta</span>
+            <span class="preset-text">Se o Windows barrar o instalador (o Smart App Control faz isso), vai por aqui.</span>
+          </a>
+          <a class="preset" href="{{server}}/app/" target="_blank" rel="noopener">
+            <span class="preset-key">3</span>
+            <svg class="ic preset-ic"><use href="#i-globe" /></svg>
+            <strong>No navegador</strong>
+            <span class="preset-file">sem instalar nada</span>
+            <span class="preset-text">Bom pra conversar. Transmitir jogo com só o som do jogo é coisa do app.</span>
+          </a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <div class="foot-row">
+        <a class="brand" href="#inicio"><svg class="brand-mark"><use href="#i-logo" /></svg><span>Sintonia <span class="js-version-num">{{version}}</span></span></a>
+        <nav class="foot-links" aria-label="Rodapé">
+          <a href="{{server}}/termos">Regras de uso</a>
+          <a href="{{server}}/privacidade">Privacidade</a>
+        </nav>
+        <p class="foot-where">Servidor em São Paulo. A voz não passa por ele.</p>
+        <a class="foot-top" href="#inicio"><svg class="ic"><use href="#i-up" /></svg> Voltar pro 103.6</a>
+      </div>
+    </footer>
+
+    <aside class="dock glass" id="dock" aria-label="Quem está na call" hidden></aside>
+    <div class="sr-only" id="live" aria-live="polite"></div>
+
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

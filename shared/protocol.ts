@@ -79,6 +79,12 @@ export const PORTAL_COLORS = [
 ] as const;
 export const DEFAULT_PORTAL_COLOR = PORTAL_COLORS[0];
 
+/** Selo "Primeira turma": quem criou a conta até o fim de 2026, quando a Sintonia estava começando. */
+export const FIRST_WAVE_UNTIL = Date.parse('2027-01-01T00:00:00-03:00');
+export function isFirstWave(createdAt?: number) {
+  return typeof createdAt === 'number' && createdAt > 0 && createdAt < FIRST_WAVE_UNTIL;
+}
+
 export type PresenceStatus = 'online' | 'idle' | 'dnd' | 'offline';
 export type ChannelType = 'text' | 'voice';
 export type Role = 'owner' | 'admin' | 'member';
@@ -241,7 +247,49 @@ export interface VoiceState {
   camera: boolean;
   streaming: boolean;
   joinedAt: number;
+  /** o app desta pessoa sabe jogar pedra, papel e tesoura (apps antigos não mandam isto) */
+  rps?: true;
 }
+
+// ------------------------------------------- pedra, papel e tesoura -----
+// Duelo entre duas pessoas da MESMA sala de voz. O servidor é o juiz: guarda
+// as jogadas e só mostra quando as duas chegaram (ou o tempo acabou).
+
+export const RPS_MOVES = ['rock', 'paper', 'scissors'] as const;
+export type RpsMove = (typeof RPS_MOVES)[number];
+/** rodada única, melhor de 3 ou melhor de 5 */
+export const RPS_FORMATS = [1, 3, 5] as const;
+export type RpsFormat = (typeof RPS_FORMATS)[number];
+/** quanto dura cada fase (ms) */
+export const RPS_TIMES = { invite: 30_000, pick: 15_000, reveal: 3800, over: 25_000 } as const;
+
+export interface RpsGame {
+  id: ID;
+  serverId: ID;
+  channelId: ID;
+  /** [quem desafiou, quem foi desafiado] */
+  players: [ID, ID];
+  bestOf: RpsFormat;
+  /** esperando aceitar → escolhendo → mostrando a rodada → acabou (dá para pedir revanche) */
+  phase: 'invite' | 'pick' | 'reveal' | 'over';
+  round: number;
+  /** muda a cada vez que se escolhe de novo (o round volta a 1 na revanche; este não) */
+  turn: number;
+  score: [number, number];
+  /** quem já escolheu, sem dizer o quê */
+  ready: [boolean, boolean];
+  /** as jogadas: só em reveal e over. null = não jogou a tempo */
+  picks: [RpsMove | null, RpsMove | null] | null;
+  /** quem levou a rodada (reveal) ou a partida (over); null = empate */
+  winner: 0 | 1 | null;
+  /** quem pediu revanche */
+  again: [boolean, boolean];
+  /** fim da fase, no relógio do servidor */
+  until: number;
+}
+
+/** declined: não quis · cancelled: quem chamou desistiu · expired: não respondeu · left: saiu no meio · idle: ninguém jogou · closed: já tinha acabado */
+export type RpsEnd = 'declined' | 'cancelled' | 'expired' | 'left' | 'idle' | 'closed';
 
 // ------------------------------------------------------------- rádio -----
 // Música na sala de voz: a FILA é compartilhada (vive no servidor do Elo). O
@@ -321,7 +369,8 @@ export interface ApiError {
 
 /** O que o app manda para o servidor. */
 export type ClientOp =
-  | { op: 'auth'; token: string }
+  /** features: o que este app sabe fazer (o servidor não oferece o resto a quem não sabe) */
+  | { op: 'auth'; token: string; features?: string[] }
   | { op: 'ping' }
   | { op: 'presence'; status: Exclude<PresenceStatus, 'offline'> }
   | { op: 'typing'; channelId: ID }
@@ -331,15 +380,24 @@ export type ClientOp =
   /** Mover alguém (ou eu mesmo, em outra janela) para outra sala de voz do mesmo servidor. */
   | { op: 'voice.move'; sessionId: ID; channelId: ID }
   | { op: 'rtc.signal'; to: ID; data: RtcSignal }
+  /** A conexão com essa pessoa travou: os dois lados jogam fora e ligam de novo. */
+  | { op: 'rtc.reset'; to: ID }
   | { op: 'music.add'; channelId: ID; track: Track; next?: boolean }
   | ({ op: 'music.control'; channelId: ID } & MusicAction)
-  | { op: 'music.dj'; channelId: ID; on: boolean };
+  | { op: 'music.dj'; channelId: ID; on: boolean }
+  | { op: 'rps.challenge'; to: ID; bestOf: RpsFormat }
+  | { op: 'rps.answer'; id: ID; accept: boolean }
+  | { op: 'rps.pick'; id: ID; move: RpsMove }
+  | { op: 'rps.again'; id: ID }
+  | { op: 'rps.quit'; id: ID };
 
 /** Mensagens de sinalização WebRTC — o servidor só repassa. */
 export type RtcSignal =
   | { kind: 'description'; description: { type: 'offer' | 'answer' | 'pranswer' | 'rollback'; sdp?: string } }
   | { kind: 'candidate'; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } }
-  | { kind: 'media'; voice: string | null; screen: string | null; radio?: string | null };
+  | { kind: 'media'; voice: string | null; screen: string | null; radio?: string | null }
+  /** quem mandou travou e recomeçou do zero: faça o mesmo */
+  | { kind: 'reset' };
 
 /** O que o servidor manda para o app. */
 export type ServerEvent =
@@ -403,4 +461,6 @@ export type ServerEvent =
   | { t: 'blocks.update'; blocked: ID[] }
   /** Conta apagada: some com a pessoa, as mensagens e as conversas dela. */
   | { t: 'user.delete'; userId: ID }
-  | { t: 'reports.update'; open: number };
+  | { t: 'reports.update'; open: number }
+  | { t: 'rps.state'; game: RpsGame }
+  | { t: 'rps.end'; id: ID; channelId: ID; players: [ID, ID]; reason: RpsEnd; by: ID | null };

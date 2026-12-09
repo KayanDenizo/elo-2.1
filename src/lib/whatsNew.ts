@@ -1,0 +1,138 @@
+// Novidades: toda versão nova da Sintonia conta aqui o que mudou, em português
+// simples e do ponto de vista de quem usa. Aparece uma vez por versão, e só
+// para quem já usava antes (conta nova não precisa saber o que mudou).
+//
+// Versão nova = um item no TOPO desta lista, no mesmo trabalho que sobe o
+// "version" do package.json. Sem nome de marca de outra empresa: o mesmo texto
+// vai para a edição da Microsoft Store.
+import type { Me } from '../../shared/protocol.ts';
+import { newer } from './updates.ts';
+
+export interface ReleaseItem {
+  kind: 'new' | 'better' | 'fix';
+  title: string;
+  text: string;
+}
+
+export interface Release {
+  version: string;
+  /** quando saiu: quem criou a conta depois disso já chegou com ela */
+  at: number;
+  items: ReleaseItem[];
+}
+
+export const RELEASES: Release[] = [
+  {
+    version: '3.6.3',
+    at: Date.parse('2026-12-08T22:30:00-03:00'),
+    items: [
+      {
+        kind: 'new',
+        title: 'Selo da Primeira turma',
+        text: 'Quem criou a conta até o fim de 2026 ganhou um selo no perfil, por ter chegado quando a Sintonia estava começando.',
+      },
+      {
+        kind: 'fix',
+        title: 'Transmitir jogo',
+        text: 'Escolher a janela de um jogo para transmitir ficou mais firme. Se não der certo, o app avisa em vez de não fazer nada. E se a imagem chegar preta, ele explica o que fazer, como deixar o jogo em modo janela.',
+      },
+      {
+        kind: 'new',
+        title: 'Apagar canal pelo botão direito',
+        text: 'Donos e admins agora apagam um canal clicando nele com o botão direito. Antes só dava pela tela de editar.',
+      },
+      {
+        kind: 'better',
+        title: 'Som novo ao mutar',
+        text: 'Mutar e desmutar agora soam como o botão de um rádio, com um chiadinho quando você muta.',
+      },
+      {
+        kind: 'better',
+        title: 'Cadastro sem nome de exemplo',
+        text: 'A tela de criar conta não mostra mais um nome pronto dentro dos campos, que parecia já preenchido.',
+      },
+    ],
+  },
+  {
+    version: '3.6.2',
+    at: Date.parse('2026-12-05T01:00:00-03:00'),
+    items: [
+      {
+        kind: 'fix',
+        title: 'A música da rádio toca para todo mundo',
+        text: 'Antes, dar play na rádio tocava só para você. Agora quem dá play numa sala sem DJ vira o DJ sozinho, e a música vai pela chamada para a sala inteira. Use fone, senão o microfone pega a música também.',
+      },
+      {
+        kind: 'new',
+        title: 'Chat da sala sem entrar na call',
+        text: 'Passe o mouse numa sala de voz na lista: aparecem os botões de abrir o chat dela e de convidar. Dá para ler e escrever sem entrar na voz.',
+      },
+      {
+        kind: 'new',
+        title: 'Arraste a sobreposição do jogo',
+        text: 'Com a sobreposição na tela, aperte Shift + " (a tecla do lado do 1) e arraste para onde quiser. Aperte de novo para fixar. Também dá pelo botão Mover em Configurações, Sobreposição no jogo.',
+      },
+      {
+        kind: 'better',
+        title: 'Transmissão sem moldura',
+        text: 'O cartão da transmissão na chamada perdeu o contorno colorido. No app baixado pelo site, transmitir uma janela também não desenha mais a borda amarela em volta dela.',
+      },
+    ],
+  },
+  {
+    version: '3.6.1',
+    at: Date.parse('2026-12-04T22:00:00-03:00'),
+    items: [
+      {
+        kind: 'fix',
+        title: 'Chamada presa em "conectando"',
+        text: 'Às vezes uma pessoa da sala ficava conectando para sempre e só saindo e entrando resolvia. Agora o app percebe e refaz a ligação sozinho em poucos segundos.',
+      },
+      {
+        kind: 'new',
+        title: 'Volume de alguém até 200%',
+        text: 'Amigo falando baixinho? Clique com o botão direito nele na chamada (ou abra o perfil) e aumente a voz até o dobro. O risquinho marca os 100%.',
+      },
+    ],
+  },
+  {
+    version: '3.6.0',
+    at: Date.parse('2026-12-03T23:59:00-03:00'),
+    items: [
+      {
+        kind: 'new',
+        title: 'Pedra, papel e tesoura na chamada',
+        text: 'Numa sala de voz, clique na mãozinha e escolha com quem jogar. Vale rodada única, melhor de 3 ou melhor de 5, tem revanche, e quem está na sala assiste.',
+      },
+      {
+        kind: 'new',
+        title: 'Novidades a cada atualização',
+        text: 'Quando a Sintonia mudar, esta caixa conta o quê. Para ver de novo, abra as Configurações e clique em "novidades", lá embaixo.',
+      },
+      {
+        kind: 'fix',
+        title: 'Cartões da chamada',
+        text: 'Com várias pessoas na sala e a rádio ou o chat abertos, um cartão cobria o outro. Agora todos aparecem inteiros.',
+      },
+    ],
+  },
+  {
+    version: '3.5.0',
+    at: Date.parse('2026-12-02T12:00:00-03:00'),
+    items: [
+      { kind: 'new', title: 'Bloquear e denunciar', text: 'Clique com o botão direito numa pessoa, mensagem ou servidor. Donos e admins também podem banir.' },
+      { kind: 'new', title: 'Recuperar a senha', text: 'Crie um código de recuperação em Configurações, Conta e segurança, e guarde ele fora do app.' },
+      { kind: 'new', title: 'Seus dados são seus', text: 'Dá para baixar tudo o que é seu ou apagar a conta, também em Conta e segurança.' },
+    ],
+  },
+];
+
+const KEY = 'sintonia.seenVersion';
+
+/** O que esta pessoa ainda não viu (vazio = nada a mostrar). */
+export function pendingReleases(me: Me): Release[] {
+  const seen = localStorage.getItem(KEY);
+  return RELEASES.filter((r) => !newer(r.version, __APP_VERSION__) && r.at > me.createdAt && (!seen || newer(r.version, seen)));
+}
+
+export const markReleasesSeen = () => localStorage.setItem(KEY, __APP_VERSION__);

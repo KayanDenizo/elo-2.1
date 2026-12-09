@@ -1,6 +1,6 @@
 {
   "name": "sintonia",
-  "version": "3.5.0",
+  "version": "3.6.3",
   "installGuid": "e5be0cf5-14e0-5dc8-a123-7ffff259a0b9",
   "description": "Servidores, canais de texto e voz, rádio do Spotify e transmissão de jogo sem eco. Desktop (Electron) + servidor próprio.",
   "author": "Kayan",
@@ -17,6 +17,9 @@
     "dev:app": "node scripts/build-audio-helper.mjs && node scripts/wait-for.mjs http://localhost:5173 && cross-env ELO_DEV_URL=http://localhost:5173 electron .",
     "server": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning server/src/index.ts",
     "build:web": "vite build",
+    "dev:site": "vite --config site/vite.config.ts",
+    "build:site": "vite build --config site/vite.config.ts",
+    "preview:site": "vite preview --config site/vite.config.ts --port 5175",
     "build:native": "node scripts/build-audio-helper.mjs",
     "icons": "electron scripts/make-icons.cjs",
     "icons:store": "electron scripts/make-store-icons.cjs",

@@ -3,6 +3,7 @@ import {
   ArrowsOut,
   ChatCircleDots,
   CornersOut,
+  HandPeace,
   Headphones,
   Microphone,
   MicrophoneSlash,
@@ -21,10 +22,12 @@ import { useSpeaking } from '../../lib/hooks.ts';
 import { useExiting, usePresence } from '../../lib/motion.ts';
 import { useSettings } from '../../lib/settings.ts';
 import { get as getStore, isUnread, openMenu, openModal, setRadioPanel, setVoiceChat, useStore, voiceIn } from '../../lib/store.ts';
+import { myRpsGame, rpsSupported, useRpsActive } from '../../lib/rps.ts';
 import { useVoice, voice } from '../../lib/voice/engine.ts';
 import { StageFx, TileFx } from '../fx/VoiceFx.tsx';
 import { Avatar, Button, Slider, SpeechBubble, VuMeter } from '../ui/index.tsx';
 import { Equalizer, RadioPanel } from './RadioPanel.tsx';
+import { RpsSpectator, RpsStage } from './Rps.tsx';
 import { VoiceChatPanel } from './VoiceChat.tsx';
 
 export const AUDIO_LABEL = {
@@ -43,6 +46,8 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
   const mySession = useStore((s) => s.sessionId);
   const myPortal = useStore((s) => s.me?.portalColor);
   const myEffect = useStore((s) => s.me?.voiceEffect ?? 'portal');
+  const duel = useRpsActive();
+  const chatOpen = useStore((s) => s.voiceChatOpen);
   // Quem sai da sala é sugado pelo portal antes de o cartão sumir.
   const tiles = useExiting(occupants, (o) => o.sessionId, TILE_LEAVE_MS);
   // Eu saí desta sala agora: um portal abre e fecha na tela da sala.
@@ -58,22 +63,31 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
   if (!mine) {
     return (
       <div className="stage is-preview">
-        {leftAt > 0 && <StageFx key={leftAt} effect={myEffect} phase="out" color={myPortal} />}
-        <div className="stage-preview">
-          <p className="label">{server?.name}</p>
-          <h1 className="display">{channel.name}</h1>
-          <div className="preview-people">
-            {occupants.length === 0 ? (
-              <p className="preview-empty">Ninguém nesta dimensão ainda. Entra e espera a galera.</p>
-            ) : (
-              occupants.map((o) => <PreviewPerson key={o.sessionId} userId={o.userId} streaming={o.streaming} />)
-            )}
+        <div className="stage-main">
+          {leftAt > 0 && <StageFx key={leftAt} effect={myEffect} phase="out" color={myPortal} />}
+          <div className="stage-preview">
+            <p className="label">{server?.name}</p>
+            <h1 className="display">{channel.name}</h1>
+            <div className="preview-people">
+              {occupants.length === 0 ? (
+                <p className="preview-empty">Ninguém nesta dimensão ainda. Entra e espera a galera.</p>
+              ) : (
+                occupants.map((o) => <PreviewPerson key={o.sessionId} userId={o.userId} streaming={o.streaming} />)
+              )}
+            </div>
+            <NowPlayingChip channelId={channelId} />
+            <div className="preview-actions">
+              <Button variant="primary" size="lg" icon={<SpeakerHigh size={20} weight="fill" />} onClick={() => voice.join(channelId)}>
+                Entrar na voz
+              </Button>
+              {/* Dá para ler e escrever no chat da sala sem entrar na call. */}
+              <Button size="lg" icon={<ChatCircleDots size={20} weight={chatOpen ? 'fill' : 'bold'} />} onClick={() => setVoiceChat(!chatOpen)}>
+                {chatOpen ? 'Fechar chat' : 'Chat da sala'}
+              </Button>
+            </div>
           </div>
-          <NowPlayingChip channelId={channelId} />
-          <Button variant="primary" size="lg" icon={<SpeakerHigh size={20} weight="fill" />} onClick={() => voice.join(channelId)}>
-            Entrar na voz
-          </Button>
         </div>
+        <VoiceChat channelId={channelId} />
       </div>
     );
   }
@@ -82,7 +96,7 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
   const focused = focus ? occupants.find((o) => o.sessionId === focus && o.streaming) : null;
 
   return (
-    <div className={`stage${focused ? ' is-focus' : ''}`}>
+    <div className={`stage${focused ? ' is-focus' : ''}${duel ? ' has-rps' : ''}`}>
       <div className="stage-main">
       <header className="stage-head">
         <SpeakerHigh size={20} weight="fill" className="stage-head-icon" />
@@ -116,6 +130,8 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
         </div>
       )}
 
+      <RpsSpectator channelId={channelId} />
+      <RpsStage />
       <Dock />
       <JoinPortal key={channelId} channelId={channelId} />
       </div>
@@ -320,6 +336,8 @@ function Dock() {
     return Boolean(ch && !s.voiceChatOpen && isUnread(s, ch));
   });
   const radioPlaying = useStore((s) => Boolean(myChannel && s.music[myChannel]?.playing));
+  const rps = useStore(rpsSupported);
+  const playing = useStore((s) => Boolean(myRpsGame(s, true)));
   return (
     <div className="dock" role="toolbar" aria-label="Controles da voz">
       <DockBtn label={muted ? 'Ligar microfone' : 'Silenciar'} off={muted} onClick={() => voice.setMuted(!muted)} hint={micError ?? 'Ctrl+Shift+M'}>
@@ -344,6 +362,15 @@ function Dock() {
       <DockBtn label={radioOpen ? 'Esconder a rádio' : 'Rádio da sala'} on={radioOpen} onClick={() => setRadioPanel(!radioOpen)}>
         {radioPlaying && !radioOpen ? <Equalizer on small /> : <MusicNotes size={22} weight={radioOpen ? 'fill' : 'bold'} />}
       </DockBtn>
+      {rps && (
+        <DockBtn
+          label={playing ? 'Você já está jogando' : 'Pedra, papel e tesoura'}
+          on={playing}
+          onClick={() => !playing && openModal({ kind: 'rps' })}
+        >
+          <HandPeace size={22} weight={playing ? 'fill' : 'bold'} />
+        </DockBtn>
+      )}
       <i className="dock-sep" />
       <button className="dock-leave" onClick={() => voice.leave()} aria-label="Sair da voz" data-tip="Sair da voz">
         <PhoneDisconnect size={22} weight="fill" />

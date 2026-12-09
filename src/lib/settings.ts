@@ -19,6 +19,9 @@ export type StreamQuality = '720p30' | '1080p30' | '1080p60' | 'source60';
  */
 export type NoiseMode = 'ai' | 'standard' | 'off';
 
+/** Volume de uma pessoa vai até 200% (acima de 100% o app amplifica a voz). */
+export const USER_VOLUME_MAX = 2;
+
 export const QUALITY: Record<StreamQuality, { label: string; height: number | null; fps: number; bitrate: number }> = {
   '720p30': { label: '720p · 30', height: 720, fps: 30, bitrate: 2_500_000 },
   '1080p30': { label: '1080p · 30', height: 1080, fps: 30, bitrate: 4_500_000 },
@@ -52,7 +55,7 @@ export interface Settings {
   reduceMotion: boolean;
   scene3d: boolean;
 
-  userVolumes: Record<string, number>; // userId → 0..1
+  userVolumes: Record<string, number>; // userId → 0..2 (acima de 1 = amplificado)
   locallyMuted: Record<string, boolean>;
 
   /** Status que a pessoa escolheu. Sobrevive a reconexões e a fechar o app. */
@@ -68,6 +71,8 @@ export interface Settings {
   /** "fullscreen": só com um jogo em tela cheia na frente; "unfocused": sempre que a Sintonia não estiver em foco. */
   overlayWhen: 'fullscreen' | 'unfocused';
   overlayCorner: 'tl' | 'tr' | 'bl' | 'br';
+  /** Onde a pessoa arrastou a sobreposição (Shift+" no jogo). null = no canto escolhido. */
+  overlayPos: EloOverlayPos | null;
   /** Mostra só quem está falando (o resto some). */
   overlayOnlySpeaking: boolean;
   /** Mensagens do chat da sala aparecem por uns segundos na sobreposição. */
@@ -111,6 +116,7 @@ const DEFAULTS: Settings = {
   overlay: true,
   overlayWhen: 'fullscreen',
   overlayCorner: 'tl',
+  overlayPos: null,
   overlayOnlySpeaking: false,
   overlayChat: true,
 };

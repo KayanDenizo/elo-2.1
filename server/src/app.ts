@@ -3,7 +3,8 @@
 //
 //   /api/*   REST (contas, servidores, canais, mensagens, convites)
 //   /ws      WebSocket (presença, digitação, voz, sinalização WebRTC)
-//   /*       a versão web do app (web-dist/), se tiver sido buildada
+//   /app/*   a versão web do app (web-dist/), se tiver sido buildada
+//   /*       o site (site-dist/), se tiver sido buildado; sem ele, o app web
 // ============================================================================
 
 import { existsSync } from 'node:fs';
@@ -17,11 +18,12 @@ import { config } from './config.ts';
 import { Store } from './db.ts';
 import { Hub } from './hub.ts';
 import { privacyPage, termsPage } from './legal.ts';
+import type { RpsTimes } from './rps.ts';
 import { Uploads } from './uploads.ts';
 
 export function createEloServer(
   store = new Store(config.dataDir),
-  opts: { watchUpdates?: boolean; uploadsDir?: string; uploadsMaxBytes?: number } = {},
+  opts: { watchUpdates?: boolean; uploadsDir?: string; uploadsMaxBytes?: number; rpsTimes?: Partial<RpsTimes> } = {},
 ) {
   const hub = new Hub(store, opts);
   const uploads = new Uploads(store, opts.uploadsDir ?? config.uploadsDir, opts.uploadsMaxBytes ?? config.uploadsMaxBytes);
@@ -61,8 +63,26 @@ export function createEloServer(
   );
   app.get('/updates/*', (c) => c.text('Nenhuma versão publicada aqui.', 404));
 
+  // A versão web do app mora em /app/ (caminhos relativos: o build usa
+  // base './'). Sem a barra no fim, ./assets resolveria para /assets: redireciona.
   const hasWeb = existsSync(join(config.webDir, 'index.html'));
+  const hasSite = existsSync(join(config.siteDir, 'index.html'));
   if (hasWeb) {
+    app.get('/app', (c) => c.redirect('/app/', 301));
+    app.use('/app/*', serveStatic({ root: config.webDir, rewriteRequestPath: (p) => p.replace(/^\/app/, '') }));
+    app.get('/app/*', serveStatic({ root: config.webDir, path: 'index.html' }));
+  }
+
+  if (hasSite) {
+    // O site na raiz. Os arquivos de assets/ têm hash no nome: cache longo.
+    app.use('/assets/*', async (c, next) => {
+      await next();
+      if (c.res.status === 200) c.header('cache-control', 'public, max-age=31536000, immutable');
+    });
+    app.use('/*', serveStatic({ root: config.siteDir }));
+    app.get('*', serveStatic({ root: config.siteDir, path: 'index.html' }));
+  } else if (hasWeb) {
+    // sem o site buildado: o app web também atende na raiz, como antes
     app.use('/*', serveStatic({ root: config.webDir }));
     app.get('*', serveStatic({ root: config.webDir, path: 'index.html' }));
   } else {
@@ -78,5 +98,5 @@ export function createEloServer(
     hub.wss.handleUpgrade(req, socket, head, (ws) => hub.wss.emit('connection', ws, req));
   });
 
-  return { server, hub, store, hasWeb, uploads };
+  return { server, hub, store, hasWeb, hasSite, uploads };
 }

@@ -20,6 +20,7 @@ import {
   type ClientOp,
   type ID,
   type PresenceStatus,
+  type RpsGame,
   type ServerEvent,
   type VoiceState,
 } from '../../shared/protocol.ts';
@@ -28,6 +29,7 @@ import { config, iceConfig } from './config.ts';
 import { isAdmin, toMe, type Store } from './db.ts';
 import { newId } from './ids.ts';
 import { cleanTrack, Radio } from './music.ts';
+import { Rps, type RpsTimes } from './rps.ts';
 import { catalogAvailable } from './spotify.ts';
 import { readLatestVersion, watchLatest } from './updates.ts';
 
@@ -37,6 +39,10 @@ interface Session {
   userId: ID;
   alive: boolean;
   lastTyping: Map<ID, number>;
+  /** este app sabe jogar pedra, papel e tesoura */
+  rps: boolean;
+  /** este app refaz a conexão de voz quando recebe um pedido (sem fingir saída) */
+  rtcReset: boolean;
 }
 
 const AUTH_TIMEOUT_MS = 8000;
@@ -50,11 +56,12 @@ export class Hub {
   private voice = new Map<ID, VoiceState>(); // sessionId → estado
   readonly wss: WebSocketServer;
   readonly radio: Radio;
+  readonly rps: Rps;
   private store: Store;
   private latestApp: string | null;
   private stopWatching: () => void;
 
-  constructor(store: Store, opts: { watchUpdates?: boolean } = {}) {
+  constructor(store: Store, opts: { watchUpdates?: boolean; rpsTimes?: Partial<RpsTimes> } = {}) {
     this.store = store;
     this.wss = new WebSocketServer({ noServer: true, maxPayload: 512 * 1024 });
     this.wss.on('connection', (ws, req) => this.onConnection(ws, req));
@@ -63,6 +70,12 @@ export class Hub {
     this.radio = new Radio(
       (state, by, did) => this.toServer(state.serverId, { t: 'music.state', state, now: Date.now(), by, did }),
       (serverId, channelId) => this.toServer(serverId, { t: 'music.clear', channelId }),
+    );
+
+    this.rps = new Rps(
+      (game) => this.toRoom(game, { t: 'rps.state', game }),
+      (game, reason, by) => this.toRoom(game, { t: 'rps.end', id: game.id, channelId: game.channelId, players: game.players, reason, by }),
+      opts.rpsTimes,
     );
 
     // Versão nova publicada em /updates: avisa todo mundo que está com o app aberto.
@@ -151,6 +164,9 @@ export class Hub {
         if (!user) return ws.close(4003, 'invalid-token');
         clearTimeout(authTimer);
         session = this.register(ws, user.id);
+        const features: unknown[] = Array.isArray(op.features) ? op.features : [];
+        session.rps = features.includes('rps');
+        session.rtcReset = features.includes('rtc-reset');
         this.sendReady(session);
         return;
       }
@@ -174,7 +190,7 @@ export class Hub {
   }
 
   private register(ws: WebSocket, userId: ID): Session {
-    const s: Session = { id: newId(), ws, userId, alive: true, lastTyping: new Map() };
+    const s: Session = { id: newId(), ws, userId, alive: true, lastTyping: new Map(), rps: false, rtcReset: false };
     // Uma conta não ocupa todas as conexões do servidor: sai a janela mais antiga.
     const open = this.byUser.get(userId);
     if (open && open.size >= MAX_SESSIONS_PER_USER) this.sessions.get([...open][0])?.ws.close(4000, 'too-many-sessions');
@@ -249,6 +265,44 @@ export class Hub {
     return null;
   }
 
+  /**
+   * Quem acompanha um duelo: os dois jogadores e quem está na sala (só apps que
+   * conhecem o jogo). Convite é só entre os dois; a sala vê a partida.
+   */
+  private toRoom(game: RpsGame, event: ServerEvent) {
+    const payload = JSON.stringify(event);
+    for (const s of this.sessions.values()) {
+      if (!s.rps || s.ws.readyState !== WebSocket.OPEN) continue;
+      const player = game.players.includes(s.userId);
+      // O fim vai para todas as janelas dos jogadores: quem saiu da sala também precisa saber.
+      const here = this.voice.get(s.id)?.channelId === game.channelId;
+      if (player ? here || event.t === 'rps.end' : here && game.phase !== 'invite') s.ws.send(payload);
+    }
+  }
+
+  /** Estado de voz de alguém numa sala, se o app dessa pessoa sabe jogar. */
+  private rpsSeat(userId: ID, channelId: ID) {
+    const v = this.inVoiceChannel(userId, channelId);
+    return v?.rps ? v : null;
+  }
+
+  private challenge(s: Session, to: ID, bestOf: unknown) {
+    const fail = (message: string) => this.send(s.ws, { t: 'error', message });
+    const mine = this.voice.get(s.id);
+    if (!mine) return fail('Entre na sala de voz para jogar.');
+    if (typeof to !== 'string' || to === s.userId) return;
+    if (!allow(`rps:${s.userId}`, 6, 0.2)) return fail('Calma! Muitos desafios de uma vez.');
+    const name = this.store.userById(to)?.display_name ?? 'Essa pessoa';
+    if (!this.inVoiceChannel(to, mine.channelId)) return fail(`${name} não está nesta sala.`);
+    if (!this.rpsSeat(to, mine.channelId)) return fail(`O app de ${name} ainda não tem o jogo.`);
+    // Quem foi bloqueado recebe a mesma resposta de quem só não pode agora: o bloqueio não aparece.
+    if (this.store.isBlocking(s.userId, to) || this.store.isBlocking(to, s.userId)) return fail(`Não deu para desafiar ${name} agora.`);
+    const err = this.rps.challenge(mine.serverId, mine.channelId, s.userId, to, bestOf);
+    if (err === 'me') return fail('Termine a sua partida antes de chamar outra pessoa.');
+    if (err === 'busy') return fail(`${name} já está numa partida.`);
+    if (err === 'cooldown') return fail(`${name} recusou agora há pouco. Espere um pouquinho.`);
+  }
+
   // ------------------------------------------------------- operações ------
   private onOp(s: Session, op: ClientOp) {
     switch (op.op) {
@@ -308,6 +362,26 @@ export class Hub {
         return;
       }
 
+      case 'rtc.reset': {
+        // A ligação entre duas pessoas travou em "conectando". O app de quem
+        // pediu já jogou a dele fora; o outro lado tem que fazer o mesmo.
+        const from = this.voice.get(s.id);
+        const to = this.voice.get(op.to);
+        if (!from || !to || op.to === s.id || from.channelId !== to.channelId) return;
+        if (!allow(`rtc-reset:${s.id}`, 10, 0.5)) return;
+        const target = this.sessions.get(op.to);
+        if (!target) return;
+        if (target.rtcReset) {
+          this.send(target.ws, { t: 'rtc.signal', from: s.id, fromUser: s.userId, data: { kind: 'reset' } });
+        } else {
+          // App antigo não conhece o pedido: para ele, a pessoa saiu e voltou,
+          // e ele refaz a conexão do zero (é o que sair e entrar resolvia).
+          this.send(target.ws, { t: 'voice.leave', sessionId: s.id, userId: s.userId, channelId: from.channelId });
+          this.send(target.ws, { t: 'voice.state', state: from });
+        }
+        return;
+      }
+
       case 'music.add': {
         const v = this.inVoiceChannel(s.userId, op.channelId);
         if (!v) return this.send(s.ws, { t: 'error', message: 'Entre na sala de voz para pôr música.' });
@@ -347,6 +421,26 @@ export class Hub {
         }
         return;
       }
+
+      case 'rps.challenge':
+        return this.challenge(s, op.to, op.bestOf);
+
+      // O resto só vale da janela que está na sala: o jogo confere quem é quem.
+      case 'rps.answer':
+        if (this.voice.has(s.id)) this.rps.answer(op.id, s.userId, Boolean(op.accept));
+        return;
+
+      case 'rps.pick':
+        if (this.voice.has(s.id)) this.rps.pick(op.id, s.userId, op.move);
+        return;
+
+      case 'rps.again':
+        if (this.voice.has(s.id)) this.rps.again(op.id, s.userId);
+        return;
+
+      case 'rps.quit':
+        if (this.voice.has(s.id)) this.rps.quit(op.id, s.userId);
+        return;
     }
   }
 
@@ -378,6 +472,7 @@ export class Hub {
       camera: false,
       streaming: false,
       joinedAt: Date.now(),
+      ...(s.rps ? { rps: true as const } : {}),
     };
     // Registra a sessão nova ANTES de tirar as outras: senão a sala fica vazia
     // por um instante e a rádio dela seria apagada.
@@ -391,6 +486,8 @@ export class Hub {
       }
     }
     this.toServer(ch.serverId, { t: 'voice.state', state });
+    // Chegou no meio de um duelo: acompanha a partida que está rolando.
+    if (s.rps) for (const game of this.rps.playingIn(channelId)) this.send(s.ws, { t: 'rps.state', game });
   }
 
   /**
@@ -424,6 +521,7 @@ export class Hub {
     const v = this.voice.get(sessionId);
     if (!v) return;
     this.voice.delete(sessionId);
+    this.rps.leave(v.userId);
     this.toServer(v.serverId, { t: 'voice.leave', sessionId, userId: v.userId, channelId: v.channelId });
     // Último a sair apaga a luz: a rádio da sala acaba junto.
     if (![...this.voice.values()].some((o) => o.channelId === v.channelId)) this.radio.clear(v.channelId);
@@ -458,6 +556,7 @@ export class Hub {
     for (const [sid, v] of this.voice) {
       if (v.serverId === serverId) {
         this.voice.delete(sid);
+        this.rps.leave(v.userId);
         const s = this.sessions.get(sid);
         if (s) this.send(s.ws, { t: 'voice.kicked', reason: 'removed' });
       }

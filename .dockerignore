@@ -2,6 +2,7 @@ node_modules
 release
 dist
 web-dist
+site-dist
 native/bin
 server/data
 server/updates

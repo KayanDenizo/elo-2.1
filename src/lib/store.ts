@@ -11,6 +11,7 @@ import type {
   PresenceStatus,
   PublicUser,
   ReportKind,
+  RpsGame,
   Server,
   ServerEvent,
   VoiceState,
@@ -57,6 +58,8 @@ export type Modal =
   | { kind: 'recovery'; code: string }
   | { kind: 'new-recovery' }
   | { kind: 'delete-account' }
+  | { kind: 'rps' }
+  | { kind: 'whats-new'; releases: string[] }
   | { kind: 'confirm'; title: string; body: string; confirm: string; danger?: boolean; onConfirm: () => unknown };
 
 export type SettingsSection = 'account' | 'security' | 'moderation' | 'voice' | 'stream' | 'overlay' | 'notifications' | 'appearance' | 'keys' | 'connection';
@@ -109,6 +112,8 @@ interface State {
   lightbox: LightboxState | null;
   /** rádio de cada sala de voz (channelId → estado) */
   music: Record<ID, MusicState>;
+  /** partidas de pedra, papel e tesoura da minha sala de voz */
+  rps: Record<ID, RpsGame>;
   /** relógio do servidor − relógio daqui (ms) */
   clockOffset: number;
   spotifyClientId: string | null;
@@ -189,6 +194,7 @@ export const useStore = create<State>(() => ({
   openReports: 0,
   lightbox: null,
   music: {},
+  rps: {},
   clockOffset: 0,
   spotifyClientId: null,
   spotifySearch: false,
@@ -390,6 +396,7 @@ export function signOutLocal() {
     typing: {},
     voice: {},
     music: {},
+    rps: {},
     dms: {},
     pins: [],
     blocked: [],
@@ -554,6 +561,8 @@ export function applyEvent(e: ServerEvent) {
         presence: e.presence,
         voice,
         music,
+        // caí da sala: a partida acabou junto
+        rps: {},
         clockOffset: typeof e.now === 'number' ? e.now - Date.now() : 0,
         spotifyClientId: e.spotify?.clientId ?? null,
         spotifySearch: Boolean(e.spotify?.search),
@@ -674,7 +683,22 @@ export function applyEvent(e: ServerEvent) {
       set((s) => {
         const voice = { ...s.voice };
         delete voice[e.sessionId];
-        return { voice };
+        // Saí da sala: as partidas dela não são mais comigo.
+        return e.sessionId === s.sessionId ? { voice, rps: {} } : { voice };
+      });
+      break;
+    case 'voice.kicked':
+      set({ rps: {} });
+      break;
+    case 'rps.state':
+      set((s) => ({ rps: { ...s.rps, [e.game.id]: e.game } }));
+      break;
+    case 'rps.end':
+      set((s) => {
+        if (!s.rps[e.id]) return {};
+        const rps = { ...s.rps };
+        delete rps[e.id];
+        return { rps };
       });
       break;
     case 'music.state':

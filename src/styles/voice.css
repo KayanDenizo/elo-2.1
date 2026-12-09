@@ -36,8 +36,11 @@
   padding: 18px 18px 104px;
   display: grid;
   gap: 12px;
-  align-content: center;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  /* safe: com gente demais a lista rola, em vez de cortar em cima */
+  align-content: safe center;
+  /* sem isto as linhas encolhem para caber e um cartão cobre o outro */
+  grid-auto-rows: max-content;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
 }
 .stage-focus {
   flex: 1;
@@ -215,10 +218,10 @@
   background: rgba(228, 237, 229, 0.08);
 }
 
-/* transmissão */
+/* transmissão: sem moldura, a imagem vai até a borda do cartão */
 .tile.is-stream {
   background: #060807;
-  box-shadow: inset 0 0 0 1px var(--brand-line);
+  box-shadow: none;
 }
 .tile.is-stream:hover .stream-controls {
   opacity: 1;
@@ -312,9 +315,16 @@
 }
 
 /* ----------------------------------------------------------- preview ---- */
-.stage.is-preview {
-  display: grid;
-  place-items: center;
+/* Fora da call: o convite no meio e, se aberto, o chat da sala ao lado. */
+.stage.is-preview > .stage-main {
+  align-items: center;
+  justify-content: center;
+}
+.preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
 }
 .stage-preview {
   display: flex;

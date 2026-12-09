@@ -3,7 +3,7 @@
    =========================================================================== */
 
 /* o palco vira duas colunas: a sala (com o dock) e a rádio ao lado */
-.stage:not(.is-preview) {
+.stage {
   flex-direction: row;
 }
 .stage-main {
@@ -835,7 +835,7 @@ body.is-dragging-track * {
       var(--lift),
       inset 1px 0 0 var(--hair-2);
   }
-  .stage:not(.is-preview) {
+  .stage {
     position: relative;
   }
 }

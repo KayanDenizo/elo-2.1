@@ -492,6 +492,26 @@
   color: var(--paper-3);
   font-variation-settings: 'wdth' 87.5;
 }
+/* selos ("Primeira turma") */
+.pcard-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.pcard-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px 3px 7px;
+  border-radius: 999px;
+  font-size: var(--t-xs);
+  font-weight: 700;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent);
+  cursor: default;
+}
 /* recado — um balão de fala, que sai do avatar */
 .pcard-note {
   display: flex;
@@ -1131,4 +1151,23 @@
 }
 .noise-status.is-fallback::before {
   background: var(--idle);
+}
+
+/* Sobreposição: os quatro cantos e, ao lado, o botão de mover (Shift+" no jogo). */
+.overlay-place {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+.overlay-place-move {
+  flex: 1;
+  min-width: 200px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.overlay-place-move .field-hint {
+  margin: 0;
 }

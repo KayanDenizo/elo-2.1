@@ -681,6 +681,11 @@
   overflow: hidden;
   outline: none;
 }
+/* o foco vai para o próprio diálogo ao abrir: sem anel (o base.css chega depois no pacote) */
+.modal:focus-visible {
+  outline: none;
+  border-radius: var(--r-lg);
+}
 .modal-backdrop.is-leaving {
   pointer-events: none;
   animation: fade-out var(--d-exit) var(--ease-in) forwards;

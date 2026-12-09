@@ -9,19 +9,34 @@
 //   · "tela cheia": a janela da frente é um jogo cobrindo o monitor; ou
 //   · "fora da Sintonia": qualquer janela que não seja a da Sintonia.
 //
+// Mover: Shift+" (a tecla à esquerda do 1) com ela na tela por cima do jogo,
+// ou o botão em Configurações. Ela passa a pegar clique, dá para arrastar, e o
+// mesmo atalho (ou "Pronto") fixa de novo. A posição fica salva nas
+// configurações como fração da tela, presa à borda mais próxima.
+//
 // Limite honesto: jogo em tela cheia EXCLUSIVA (o modo antigo do DirectX)
 // desenha por cima de tudo, e nenhuma janela aparece por cima dele. O Discord
 // contorna isso injetando código no jogo; aqui não. Em "tela cheia sem bordas"
 // / "janela sem bordas" — o padrão da maioria dos jogos hoje — funciona.
 // ============================================================================
 
-const { app, BrowserWindow, ipcMain, screen } = require('electron');
+const { app, BrowserWindow, globalShortcut, ipcMain, screen } = require('electron');
 const { ForegroundWatcher } = require('./foreground.cjs');
 
 const WIDTH = 320;
 const ROW = 50;
 const MARGIN = 18;
 const PREVIEW_MS = 8000;
+/** Shift + a tecla à esquerda do 1 (` no teclado americano, ' " no ABNT2). */
+const EDIT_SHORTCUT = 'Shift+`';
+
+/** Posição vinda da página: só números de 0 a 1 e dois sim/não. */
+function sanitizePos(pos) {
+  if (!pos || typeof pos !== 'object') return null;
+  const ok = (n) => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1;
+  if (!ok(pos.x) || !ok(pos.y)) return null;
+  return { x: pos.x, y: pos.y, right: Boolean(pos.right), bottom: Boolean(pos.bottom) };
+}
 
 class GameOverlay {
   /**
@@ -31,13 +46,20 @@ class GameOverlay {
     this.opts = opts;
     this.win = null;
     this.ready = false;
-    this.config = { enabled: false, when: 'fullscreen', corner: 'tl', onlySpeaking: false, chat: true };
+    this.config = { enabled: false, when: 'fullscreen', corner: 'tl', onlySpeaking: false, chat: true, pos: null };
     this.state = { participants: [] };
     this.lastLevels = {};
     this.fg = { fs: false };
     this.previewUntil = 0;
     this.previewTimer = null;
     this.stopped = false;
+    /** Modo de mover: a janela pega clique e dá para arrastar. */
+    this.editing = false;
+    this.dragFrom = null;
+    this.visible = false;
+    this.shortcut = false;
+    /** Canto para onde o conteúdo encosta (vem da posição salva ou do canto escolhido). */
+    this.align = 'tl';
     this.watcher = new ForegroundWatcher(app, (info) => {
       this.fg = info;
       this.evaluate();
@@ -49,11 +71,50 @@ class GameOverlay {
       const main = this.opts.mainWindow();
       return main && !main.isDestroyed() && event.sender === main.webContents;
     };
+    const fromOverlay = (event) => this.win && !this.win.isDestroyed() && event.sender === this.win.webContents;
     ipcMain.on('elo:overlay-config', (event, config) => {
       if (!fromMain(event)) return;
-      this.config = { ...this.config, ...config };
-      this.forward('elo:overlay-config', this.config);
+      const before = JSON.stringify([this.config.corner, this.config.pos]);
+      this.config = { ...this.config, ...config, pos: sanitizePos(config?.pos) };
+      // Mudou o canto/posição nas configurações: reposiciona mesmo mexendo.
+      if (JSON.stringify([this.config.corner, this.config.pos]) !== before && this.win && !this.win.isDestroyed() && this.visible) {
+        this.place(this.win);
+      }
+      this.sendConfig();
       this.evaluate();
+    });
+    // Botão "Mover" nas configurações (liga/desliga o modo de mover).
+    ipcMain.on('elo:overlay-edit', (event) => {
+      if (!fromMain(event)) return;
+      this.setEditing(!this.editing);
+    });
+    // Botões na própria sobreposição, no modo de mover.
+    ipcMain.on('elo:overlay-done', (event) => {
+      if (fromOverlay(event)) this.setEditing(false);
+    });
+    // Arrasto feito pela página da sobreposição (deslocamento desde o clique).
+    ipcMain.on('elo:overlay-drag', (event, msg) => {
+      if (!fromOverlay(event) || !this.editing || !msg) return;
+      const win = this.win;
+      if (msg.phase === 'start') this.dragFrom = win.getBounds();
+      else if (msg.phase === 'move' && this.dragFrom) {
+        const dx = Number(msg.dx);
+        const dy = Number(msg.dy);
+        if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+        const b = this.dragFrom;
+        win.setBounds({ x: Math.round(b.x + dx), y: Math.round(b.y + dy), width: b.width, height: b.height });
+      } else if (msg.phase === 'end' && this.dragFrom) {
+        this.dragFrom = null;
+        this.savePosition(win);
+        this.sendConfig();
+      }
+    });
+    ipcMain.on('elo:overlay-reset-pos', (event) => {
+      if (!fromOverlay(event) && !fromMain(event)) return;
+      this.config.pos = null;
+      this.tellMain(null);
+      if (this.win && !this.win.isDestroyed()) this.place(this.win);
+      this.sendConfig();
     });
     ipcMain.on('elo:overlay-state', (event, state) => {
       if (!fromMain(event)) return;
@@ -92,6 +153,86 @@ class GameOverlay {
     return Date.now() < this.previewUntil;
   }
 
+  /** O que a janela da sobreposição precisa saber para se desenhar. */
+  sendConfig() {
+    this.forward('elo:overlay-config', {
+      ...this.config,
+      corner: this.align,
+      preview: this.previewing,
+      editing: this.editing,
+      custom: Boolean(this.config.pos),
+    });
+  }
+
+  /** Avisa a página principal da posição nova, para salvar nas configurações. */
+  tellMain(pos) {
+    const main = this.opts.mainWindow();
+    if (main && !main.isDestroyed()) main.webContents.send('elo:overlay-moved', pos);
+  }
+
+  setEditing(on) {
+    if (this.stopped || this.editing === on) return;
+    this.editing = on;
+    const win = on ? this.ensureWindow() : this.win;
+    if (win && !win.isDestroyed()) {
+      if (on) this.place(win);
+      win.setIgnoreMouseEvents(!on);
+      this.dragFrom = null;
+      if (!on && this.config.pos) this.savePosition(win);
+    }
+    this.sendConfig();
+    this.evaluate();
+  }
+
+  /** Área da tela onde a sobreposição fica (o monitor do jogo, se houver). */
+  areaFor(win) {
+    let display = screen.getPrimaryDisplay();
+    if (win) display = screen.getDisplayMatching(win.getBounds());
+    else if (this.fg.fs && typeof this.fg.x === 'number') {
+      try {
+        const p = process.platform === 'win32' ? screen.screenToDipPoint({ x: this.fg.x + 2, y: this.fg.y + 2 }) : { x: this.fg.x, y: this.fg.y };
+        display = screen.getDisplayNearestPoint(p);
+      } catch {}
+    }
+    // Em tela cheia a barra de tarefas some: usa o monitor todo.
+    return this.fg.fs ? display.bounds : display.workArea;
+  }
+
+  /** Guarda onde a pessoa largou: fração da tela, presa à borda mais próxima. */
+  savePosition(win) {
+    const b = win.getBounds();
+    const area = this.areaFor(win);
+    if (!area.width || !area.height) return;
+    const right = b.x + b.width / 2 > area.x + area.width / 2;
+    const bottom = b.y + b.height / 2 > area.y + area.height / 2;
+    const clamp = (n) => Math.min(1, Math.max(0, n));
+    const pos = {
+      x: clamp(((right ? b.x + b.width : b.x) - area.x) / area.width),
+      y: clamp(((bottom ? b.y + b.height : b.y) - area.y) / area.height),
+      right,
+      bottom,
+    };
+    this.config.pos = pos;
+    this.align = `${bottom ? 'b' : 't'}${right ? 'r' : 'l'}`;
+    this.tellMain(pos);
+  }
+
+  /** Shift+" só fica com a sobreposição enquanto ela está por cima de um jogo (ou mexendo). */
+  syncShortcut() {
+    const want = !this.stopped && (this.editing || (this.visible && (Boolean(this.fg.fs) || this.previewing)));
+    if (want === this.shortcut) return;
+    if (want) {
+      try {
+        this.shortcut = globalShortcut.register(EDIT_SHORTCUT, () => this.setEditing(!this.editing));
+      } catch {
+        this.shortcut = false;
+      }
+    } else {
+      if (globalShortcut.isRegistered(EDIT_SHORTCUT)) globalShortcut.unregister(EDIT_SHORTCUT);
+      this.shortcut = false;
+    }
+  }
+
   evaluate() {
     // App fechando: o vai e vem de foco ainda chega aqui, e recriar a janela no
     // meio do fechamento derruba o processo.
@@ -106,11 +247,12 @@ class GameOverlay {
     if (!needWatcher && this.watcher.running) this.watcher.stop();
 
     let show = false;
-    if (this.previewing) show = true;
+    if (this.editing || this.previewing) show = true;
     else if (enabled && this.inVoice && !mainFocused) show = when === 'unfocused' ? true : Boolean(this.fg.fs);
 
     if (show) this.show();
     else this.hide();
+    this.syncShortcut();
   }
 
   forward(channel, payload) {
@@ -152,7 +294,7 @@ class GameOverlay {
     win.setContentProtection(true);
     win.webContents.once('did-finish-load', () => {
       this.ready = true;
-      win.webContents.send('elo:overlay-config', { ...this.config, preview: this.previewing });
+      this.sendConfig();
       win.webContents.send('elo:overlay-state', this.state);
       win.webContents.send('elo:overlay-levels', this.lastLevels);
     });
@@ -166,32 +308,39 @@ class GameOverlay {
 
   place(win) {
     // Monitor do jogo (se o detector achou um), senão o principal.
-    let display = screen.getPrimaryDisplay();
-    if (this.fg.fs && typeof this.fg.x === 'number') {
-      try {
-        const p = process.platform === 'win32' ? screen.screenToDipPoint({ x: this.fg.x + 2, y: this.fg.y + 2 }) : { x: this.fg.x, y: this.fg.y };
-        display = screen.getDisplayNearestPoint(p);
-      } catch {}
-    }
-    // Em tela cheia a barra de tarefas some: usa o monitor todo.
-    const area = this.fg.fs ? display.bounds : display.workArea;
+    const area = this.areaFor(null);
     const rows = Math.max(3, Math.min(9, (this.state.participants || []).length || 3));
     const height = 56 + rows * ROW + 96; // cabeçalho + linhas + espaço para a mensagem do chat
-    const { corner } = this.config;
-    const x = corner.endsWith('r') ? area.x + area.width - WIDTH - MARGIN : area.x + MARGIN;
-    const y = corner.startsWith('b') ? area.y + area.height - height - MARGIN : area.y + MARGIN;
+    const { corner, pos } = this.config;
+    let x;
+    let y;
+    if (pos) {
+      // Onde a pessoa arrastou, presa à borda mais próxima (cresce para dentro da tela).
+      x = pos.right ? area.x + pos.x * area.width - WIDTH : area.x + pos.x * area.width;
+      y = pos.bottom ? area.y + pos.y * area.height - height : area.y + pos.y * area.height;
+      x = Math.min(Math.max(x, area.x), area.x + area.width - WIDTH);
+      y = Math.min(Math.max(y, area.y), area.y + area.height - height);
+      this.align = `${pos.bottom ? 'b' : 't'}${pos.right ? 'r' : 'l'}`;
+    } else {
+      x = corner.endsWith('r') ? area.x + area.width - WIDTH - MARGIN : area.x + MARGIN;
+      y = corner.startsWith('b') ? area.y + area.height - height - MARGIN : area.y + MARGIN;
+      this.align = corner;
+    }
     win.setBounds({ x: Math.round(x), y: Math.round(y), width: WIDTH, height });
   }
 
   show() {
     const win = this.ensureWindow();
-    this.place(win);
-    this.forward('elo:overlay-config', { ...this.config, preview: this.previewing });
+    // Mexendo: não reposiciona (brigaria com o arrasto).
+    if (!this.editing || !win.isVisible()) this.place(win);
+    this.sendConfig();
     if (!win.isVisible()) win.showInactive();
     win.setAlwaysOnTop(true, 'screen-saver');
+    this.visible = true;
   }
 
   hide() {
+    this.visible = false;
     if (this.win && !this.win.isDestroyed() && this.win.isVisible()) this.win.hide();
   }
 
@@ -202,6 +351,9 @@ class GameOverlay {
 
   destroy() {
     this.stopped = true;
+    this.editing = false;
+    this.visible = false;
+    this.syncShortcut();
     this.watcher.stop();
     clearTimeout(this.previewTimer);
     const win = this.win;

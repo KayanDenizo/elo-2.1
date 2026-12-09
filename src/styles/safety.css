@@ -215,7 +215,8 @@
 }
 .settings-legal {
   display: flex;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 4px 12px;
   margin-top: 8px;
 }
 .settings-legal a {

@@ -8,9 +8,14 @@
 // Tudo reage ao estado do servidor: se ele tirar o DJ (saí da sala, caí), a
 // captura desliga sozinha. Se a conexão cair e voltar, o servidor esqueceu
 // quem era o DJ — o app pede de volta uma vez.
+//
+// DJ automático: quem dá play numa sala SEM DJ e pode ser o DJ (app desktop,
+// Spotify Premium conectado) vira o DJ sozinho. Sem isso, cada um ouvia só no
+// próprio Spotify — e quem não tem Premium não ouvia nada.
 // ============================================================================
 
 import type { ID } from '../../shared/protocol.ts';
+import { settings } from './settings.ts';
 import { send } from './socket.ts';
 import { useSpotify } from './spotify.ts';
 import { get as getStore, toast, useStore } from './store.ts';
@@ -30,7 +35,7 @@ function forget() {
 /** Confere tudo o que dá para conferir antes de pedir para ser o DJ. */
 export async function becomeDj(channelId: ID) {
   const bridge = window.eloDesktop;
-  if (!bridge?.startRadioAudio || bridge.store) return toast('Ser o DJ funciona no app desktop da Sintonia (Windows).', 'error');
+  if (!bridge?.startRadioAudio) return toast('Ser o DJ funciona no app desktop da Sintonia (Windows).', 'error');
   const caps = await bridge.capabilities();
   if (!caps.appAudio) return toast('Ser o DJ precisa do Windows 10 (versão 2004) ou mais novo.', 'error');
   const sp = useSpotify.getState();
@@ -41,6 +46,33 @@ export async function becomeDj(channelId: ID) {
   wantDj = channelId;
   confirmed = false;
   send({ op: 'music.dj', channelId, on: true });
+}
+
+/**
+ * Dei play (ou pus música) numa sala sem DJ: viro o DJ sem perguntar, se der,
+ * para todo mundo ouvir pela chamada. Se não der, nada muda (cada um no seu
+ * Spotify, como antes). Chamar ANTES de mandar o play.
+ */
+export async function autoDj(channelId: ID) {
+  const s = getStore();
+  if (s.music[channelId]?.dj || wantDj === channelId) return;
+  const v = useVoice.getState();
+  if (v.status !== 'connected' || v.channelId !== channelId) return;
+  const bridge = window.eloDesktop;
+  if (!bridge?.startRadioAudio || !settings().spotifyListen) return;
+  const sp = useSpotify.getState();
+  if (!sp.tokens || sp.profile?.premium === false) return;
+  try {
+    if (!(await bridge.capabilities()).appAudio) return;
+  } catch {
+    return;
+  }
+  // Pode ter mudado enquanto perguntava ao Windows.
+  if (getStore().music[channelId]?.dj || useVoice.getState().channelId !== channelId) return;
+  wantDj = channelId;
+  confirmed = false;
+  send({ op: 'music.dj', channelId, on: true });
+  toast('Você virou o DJ: o som do seu Spotify vai pela chamada para todo mundo. Use fone.');
 }
 
 export function stopDj(channelId: ID) {

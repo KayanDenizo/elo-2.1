@@ -54,7 +54,7 @@ interface EloDesktopBridge {
     state: string,
   ): Promise<{ ok: true; code: string; redirectUri: string } | { ok: false; reason: string }>;
   getSources(): Promise<EloSource[]>;
-  selectSource(id: string, systemLoopback: boolean): Promise<boolean>;
+  selectSource(id: string, systemLoopback: boolean, name?: string): Promise<boolean>;
   startAppAudio(sourceId: string, mode: 'app' | 'system'): Promise<EloAppAudioStart>;
   stopAppAudio(): Promise<boolean>;
   onAppAudioChunk(callback: (chunk: Uint8Array) => void): () => void;
@@ -69,7 +69,15 @@ interface EloDesktopBridge {
   overlayLevels(levels: Record<string, number>): void;
   overlayMessage(message: EloOverlayMessage): void;
   overlayPreview(): void;
-  onOverlayConfig(callback: (config: EloOverlayConfig & { preview?: boolean }) => void): () => void;
+  /** Liga/desliga o modo de mover a sobreposição (o mesmo que Shift+" no jogo). */
+  overlayEdit?(): void;
+  /** Da própria sobreposição: "Pronto" e "Voltar ao canto". */
+  overlayDone?(): void;
+  overlayResetPos?(): void;
+  overlayDrag?(phase: 'start' | 'move' | 'end', dx: number, dy: number): void;
+  /** A pessoa arrastou a sobreposição (ou voltou ao canto: null). */
+  onOverlayMoved?(callback: (pos: EloOverlayPos | null) => void): () => void;
+  onOverlayConfig(callback: (config: EloOverlayConfig & { preview?: boolean; editing?: boolean; custom?: boolean }) => void): () => void;
   onOverlayState(callback: (state: EloOverlayState) => void): () => void;
   onOverlayLevels(callback: (levels: Record<string, number>) => void): () => void;
   onOverlayMessage(callback: (message: EloOverlayMessage) => void): () => void;
@@ -82,6 +90,16 @@ interface EloOverlayConfig {
   corner: 'tl' | 'tr' | 'bl' | 'br';
   onlySpeaking: boolean;
   chat: boolean;
+  /** Onde a pessoa arrastou; null = no canto escolhido. */
+  pos?: EloOverlayPos | null;
+}
+
+/** Posição arrastada: fração da tela (0..1), presa à borda mais próxima. */
+interface EloOverlayPos {
+  x: number;
+  y: number;
+  right: boolean;
+  bottom: boolean;
 }
 
 interface EloOverlayPerson {

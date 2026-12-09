@@ -163,6 +163,21 @@ export function deleteChannel(id: ID) {
   return api('DELETE', `/channels/${id}`);
 }
 
+/** Pergunta antes de apagar: usado no botão do "Editar canal" e no botão direito. */
+export function askDeleteChannel(ch: Pick<Channel, 'id' | 'name' | 'type'>, after?: () => void) {
+  openModal({
+    kind: 'confirm',
+    title: `Apagar ${ch.type === 'text' ? '#' : ''}${ch.name}?`,
+    body: ch.type === 'text' ? 'Todas as mensagens desse canal somem junto. Não tem volta.' : 'Quem estiver na sala é desconectado.',
+    confirm: 'Apagar canal',
+    danger: true,
+    onConfirm: async () => {
+      await deleteChannel(ch.id);
+      after?.();
+    },
+  });
+}
+
 // ----------------------------------------------------------- messages ----
 /** Canal de servidor ou conversa privada: muda só o endereço na API. */
 function messagesPath(channelId: ID) {

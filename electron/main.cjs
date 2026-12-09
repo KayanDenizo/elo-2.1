@@ -30,6 +30,7 @@ const { IS_STORE } = require('./edition.cjs');
 const { setupUpdater } = require('./updater.cjs');
 const { setupSpotifyAuth } = require('./spotify-auth.cjs');
 const { GameOverlay } = require('./overlay.cjs');
+const { disableCaptureBorder, requestBorderless } = require('./capture-border.cjs');
 
 const DEV_URL = process.env.ELO_DEV_URL || '';
 const WEB_ROOT = path.join(__dirname, '..', 'web-dist');
@@ -47,6 +48,9 @@ protocol.registerSchemesAsPrivileged([
 // Windows redireciona o AppData, e misturar com a pasta do app instalado
 // corromperia o banco do Chromium das duas.
 if (process.windowsStore) app.setPath('userData', path.join(app.getPath('appData'), 'Sintonia Store'));
+
+// Transmitir janela sem a moldura amarela do Windows 11.
+disableCaptureBorder(app);
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -66,7 +70,7 @@ const overlay = new GameOverlay({
 });
 
 /** Fonte escolhida no seletor do app, esperando o getDisplayMedia() da página. */
-let pendingSource = null; // { id, systemLoopback }
+let pendingSource = null; // { id, name, systemLoopback }
 
 function createWindow() {
   const isWin = process.platform === 'win32';
@@ -159,17 +163,18 @@ function setupPermissions() {
   s.setPermissionCheckHandler((_wc, permission) => allowed.has(permission));
 
   // getDisplayMedia() da página cai aqui. A pessoa já escolheu a fonte no
-  // seletor do Elo (elo:select-source), então só devolvemos ela.
+  // seletor do Elo (elo:select-source), então só devolvemos ela, pelo id.
+  // Não listar as janelas de novo: o Windows deixa de fora da lista quem demora
+  // a responder, e jogo (Minecraft Java) às vezes engasga bem nessa hora. A
+  // transmissão falhava calada.
   s.setDisplayMediaRequestHandler(
-    async (request, callback) => {
+    (request, callback) => {
       try {
-        const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } });
         const wanted = pendingSource;
         pendingSource = null;
-        const source = (wanted && sources.find((src) => src.id === wanted.id)) || null;
-        if (!source) return callback({});
+        if (!wanted) return callback({});
         const loopback = wanted.systemLoopback && request.audioRequested && process.platform === 'win32';
-        callback({ video: source, audio: loopback ? 'loopback' : undefined });
+        callback({ video: { id: wanted.id, name: wanted.name || 'Transmissão' }, audio: loopback ? 'loopback' : undefined });
       } catch (err) {
         console.error('[elo] display media', err);
         callback({});
@@ -211,8 +216,13 @@ function setupIpc() {
       }));
   });
 
-  ipcMain.handle('elo:select-source', (_e, { id, systemLoopback }) => {
-    pendingSource = { id: String(id), systemLoopback: Boolean(systemLoopback) };
+  ipcMain.handle('elo:select-source', async (_e, { id, systemLoopback, name }) => {
+    pendingSource = { id: String(id), name: String(name || '').slice(0, 200), systemLoopback: Boolean(systemLoopback) };
+    // Só janela usa a captura do Windows que desenha a moldura amarela. Espera
+    // um pouco a autorização para a primeira transmissão já sair sem ela.
+    if (String(id).startsWith('window:')) {
+      await Promise.race([requestBorderless(app), new Promise((r) => setTimeout(r, 1500))]);
+    }
     return true;
   });
 
@@ -250,8 +260,7 @@ function setupIpc() {
 
   // DJ: só o som do app do Spotify (e dos processos filhos dele).
   ipcMain.handle('elo:radio-audio-start', async (event) => {
-    // Retransmitir o som do Spotify fica fora da edição da Store.
-    if (IS_STORE || !isSupported(app)) return { ok: false, reason: 'unsupported' };
+    if (!isSupported(app)) return { ok: false, reason: 'unsupported' };
     const sender = event.sender;
     try {
       const info = await radioAudio.start(

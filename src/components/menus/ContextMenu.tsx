@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { deleteMessage, kickMember, leaveServer, setMemberRole, startDm, togglePin } from '../../lib/actions.ts';
+import { askDeleteChannel, deleteMessage, kickMember, leaveServer, setMemberRole, startDm, togglePin } from '../../lib/actions.ts';
 import { askBlock, setBlocked } from '../../lib/safety.ts';
+import { challenge, myRpsGame, rpsSeats } from '../../lib/rps.ts';
 import { settings, useSettings } from '../../lib/settings.ts';
 import { usePresence } from '../../lib/motion.ts';
 import { get, markRead, openMenu, openModal, setState, toast, useStore, channelsOf } from '../../lib/store.ts';
 import { useVoice } from '../../lib/voice/engine.ts';
-import { Slider } from '../ui/index.tsx';
+import { UserVolumeSlider } from '../ui/index.tsx';
 
 export function ContextMenu() {
   const current = useStore((s) => s.menu);
@@ -103,6 +104,8 @@ function UserMenu({ userId, serverId, done }: { userId: string; serverId?: strin
   const muted = useSettings((s) => Boolean(s.locallyMuted[userId]));
   const inMyVoice = useVoice((s) => Object.values(s.remote).some((r) => r.userId === userId));
   const blocked = useStore((s) => s.blocked.includes(userId));
+  // Está na minha sala, o app dela tem o jogo e eu não estou no meio de uma partida.
+  const canDuel = useStore((s) => !myRpsGame(s, true) && rpsSeats(s).some((v) => v.userId === userId && v.rps));
   const isMe = me?.id === userId;
   if (!user) return null;
   const canRemove = serverId && target && !isMe && target.role !== 'owner' && (myRole === 'owner' || (myRole === 'admin' && target.role === 'member'));
@@ -114,12 +117,13 @@ function UserMenu({ userId, serverId, done }: { userId: string; serverId?: strin
     <>
       <Item onClick={() => (done(), openModal({ kind: 'profile', userId }))}>Ver perfil</Item>
       {!isMe && !blocked && <Item onClick={() => (done(), startDm(userId))}>Mandar mensagem</Item>}
+      {!isMe && !blocked && canDuel && <Item onClick={() => (done(), challenge(userId))}>Chamar para pedra, papel e tesoura</Item>}
       {!isMe && inMyVoice && (
         <>
           <div className="menu-sep" />
           <div className="menu-block">
             <span className="label">volume de {user.displayName}</span>
-            <Slider label={`Volume de ${user.displayName}`} value={volume} onChange={setVolume} />
+            <UserVolumeSlider name={user.displayName} value={volume} onChange={setVolume} />
           </div>
           <Item onClick={toggleMute}>{muted ? 'Voltar a ouvir' : 'Silenciar só para mim'}</Item>
         </>
@@ -253,6 +257,10 @@ function ChannelMenu({ channelId, done }: { channelId: string; done: () => void 
         <>
           <Item onClick={() => (done(), openModal({ kind: 'edit-channel', channelId }))}>Editar canal</Item>
           <Item onClick={() => (done(), openModal({ kind: 'create-channel', serverId: ch.serverId, type: ch.type }))}>Criar canal parecido</Item>
+          <div className="menu-sep" />
+          <Item danger onClick={() => (done(), askDeleteChannel(ch))}>
+            Apagar canal
+          </Item>
         </>
       )}
     </>

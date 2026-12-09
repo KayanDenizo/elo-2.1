@@ -1,12 +1,13 @@
 // Cartão de perfil — o mesmo desenho no modal de perfil e na prévia ao vivo
 // da tela "Minha conta". O que você vê enquanto edita é o que os outros veem.
-import { Camera, ChatCircleDots } from '@phosphor-icons/react';
+import { Camera, ChatCircleDots, Radio } from '@phosphor-icons/react';
 import type { CSSProperties, ReactNode } from 'react';
-import type { PresenceStatus, PublicUser } from '../../../shared/protocol.ts';
+import { isFirstWave, type PresenceStatus, type PublicUser } from '../../../shared/protocol.ts';
 import { Avatar } from '../ui/index.tsx';
 
 type CardUser = Pick<PublicUser, 'displayName' | 'username' | 'accent' | 'avatar'> & {
   statusText?: string;
+  createdAt?: number;
 };
 
 export function ProfileCard({
@@ -46,6 +47,14 @@ export function ProfileCard({
       <div className="pcard-id">
         <h2 className="pcard-name">{user.displayName || '…'}</h2>
         <p className="pcard-handle mono">@{user.username}</p>
+        {isFirstWave(user.createdAt) && (
+          <p className="pcard-badges">
+            <span className="pcard-badge" title="Criou a conta em 2026, quando a Sintonia estava começando.">
+              <Radio size={13} weight="fill" />
+              Primeira turma
+            </span>
+          </p>
+        )}
       </div>
       {user.statusText ? (
         <p className="pcard-note" key={user.statusText}>

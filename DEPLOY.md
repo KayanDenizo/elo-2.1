@@ -61,10 +61,11 @@ em São Paulo, com 1 GB de disco) cabe nisso.
    Crie a conta **antes** de pôr o nome em `ADMIN_USERS`: depois disso ele fica
    reservado. `CONTACT_EMAIL` e `OPERATOR_NAME` aparecem para todo mundo.
 
-Pronto: `https://sintonia-b8a44a.fly.dev/api/health` responde `{"ok":true,...}`
-e o próprio endereço já abre a **versão web** (dá para usar a voz pelo
-navegador). Para atualizar o servidor depois: `fly deploy --ha=false`. Logs:
-`fly logs`.
+Pronto: `https://sintonia-b8a44a.fly.dev/api/health` responde `{"ok":true,...}`.
+O próprio endereço abre o **site** (a landing page de `site/`) e a **versão
+web** do app fica em `/app/` (dá para usar a voz pelo navegador). A imagem
+Docker builda os dois. Para atualizar o servidor depois (o site junto):
+`fly deploy --ha=false`. Logs: `fly logs`.
 
 ### Numa VPS
 
@@ -107,10 +108,12 @@ servidor, que as entrega a quem estiver logado.
 A fila é da sala e vive no servidor da Sintonia. O som sai de um destes dois
 jeitos:
 
-- **DJ:** uma pessoa com Premium clica em **Ser o DJ**. O Spotify do PC dela
+- **DJ:** uma pessoa com Premium clica em **Ser o DJ**, ou só dá play numa
+  sala sem DJ (aí ela vira o DJ sozinha, se puder). O Spotify do PC dela
   toca a fila, e a Sintonia manda **só o som do Spotify** pela chamada, numa
   trilha própria (cada um ajusta o volume da rádio separado das vozes). Os
   outros não precisam de Premium nem de Spotify, e não ocupam vaga no painel.
+  Vale no instalador e na versão da Microsoft Store.
 - **Ouvir junto:** sem DJ, cada pessoa com Premium ouve no próprio Spotify,
   sincronizado. A Sintonia só manda o Spotify de cada um tocar a mesma faixa,
   no mesmo ponto.
@@ -141,7 +144,7 @@ jeitos:
 
 Depois, numa sala de voz, clique no botão **♪ Rádio**:
 
-- **Para ser o DJ:** **Conectar Spotify** → **Ser o DJ**. Precisa de Premium,
+- **Para ser o DJ:** **Conectar Spotify** → dar play (ou **Ser o DJ**). Precisa de Premium,
   do app desktop no Windows e do **app do Spotify aberto no PC** (não serve o
   site, nem o celular). Use fone: no alto-falante, o seu microfone também pega
   a música.

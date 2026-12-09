@@ -13,6 +13,7 @@ import './styles/fx.css';
 import './styles/social.css';
 import './styles/voicefx.css';
 import './styles/safety.css';
+import './styles/rps.css';
 
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -23,6 +24,7 @@ import { startFx } from './lib/fx.ts';
 import { startNotifications } from './lib/notify.ts';
 import { startOverlayBridge } from './lib/overlay.ts';
 import { startDj } from './lib/radioDj.ts';
+import { startRps } from './lib/rps.ts';
 import { startSpotifySync } from './lib/spotify.ts';
 import { startUpdates } from './lib/updates.ts';
 
@@ -41,6 +43,7 @@ startUpdates();
 startSpotifySync();
 startDj();
 startFx();
+startRps();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

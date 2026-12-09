@@ -1,4 +1,5 @@
 import {
+  ArrowsOutCardinal,
   Bell,
   Broadcast,
   Camera,
@@ -25,7 +26,7 @@ import { usePresence } from '../../lib/motion.ts';
 import { QUALITY, useSettings, type NoiseMode, type StreamQuality } from '../../lib/settings.ts';
 import { play } from '../../lib/sounds.ts';
 import { setState, toast, useStore, type SettingsSection } from '../../lib/store.ts';
-import { previewOverlay } from '../../lib/overlay.ts';
+import { editOverlay, previewOverlay } from '../../lib/overlay.ts';
 import { createDenoiser, DENOISE_SAMPLE_RATE, type Denoiser } from '../../lib/voice/denoise.ts';
 import { meter, unmeter } from '../../lib/voice/levels.ts';
 import { useVoice } from '../../lib/voice/engine.ts';
@@ -38,6 +39,7 @@ import { Swatches } from '../modals/Modals.tsx';
 import { ProfileCard, ProfileSection } from '../profile/ProfileCard.tsx';
 import { ModerationPage } from '../safety/ModerationPage.tsx';
 import { SecurityPage } from '../safety/SecurityPage.tsx';
+import { openWhatsNew } from '../shell/WhatsNew.tsx';
 import { privacyUrl, termsUrl } from '../../lib/safety.ts';
 import { Avatar, Button, Field, Kbd, Segmented, Slider, Switch, VuMeter } from '../ui/index.tsx';
 import { AUDIO_OPTIONS, EchoDiagram } from '../voice/GoLiveModal.tsx';
@@ -108,6 +110,7 @@ export function SettingsScreen() {
           <p className="settings-version mono">
             sintonia {__APP_VERSION__} · {window.eloDesktop ? (window.eloDesktop.store ? 'store' : 'desktop') : 'web'}
             <span className="settings-legal">
+              <button onClick={openWhatsNew}>novidades</button>
               <a href={termsUrl()} target="_blank" rel="noreferrer">
                 regras
               </a>
@@ -889,21 +892,36 @@ function OverlayPage() {
               ]}
             />
           </Field>
-          <Field label="Canto da tela">
-            <div className="corner-pick" role="radiogroup" aria-label="Canto da tela">
-              {CORNERS.map((c) => (
-                <button
-                  key={c.value}
-                  role="radio"
-                  aria-checked={s.overlayCorner === c.value}
-                  aria-label={c.label}
-                  data-tip={c.label}
-                  className={`corner-cell corner-${c.value}${s.overlayCorner === c.value ? ' is-on' : ''}`}
-                  onClick={() => s.set({ overlayCorner: c.value })}
-                >
-                  <i />
-                </button>
-              ))}
+          <Field label="Lugar na tela">
+            <div className="overlay-place">
+              <div className="corner-pick" role="radiogroup" aria-label="Canto da tela">
+                {CORNERS.map((c) => {
+                  const on = !s.overlayPos && s.overlayCorner === c.value;
+                  return (
+                    <button
+                      key={c.value}
+                      role="radio"
+                      aria-checked={on}
+                      aria-label={c.label}
+                      data-tip={c.label}
+                      className={`corner-cell corner-${c.value}${on ? ' is-on' : ''}`}
+                      // Escolher um canto desfaz o lugar arrastado.
+                      onClick={() => s.set({ overlayCorner: c.value, overlayPos: null })}
+                    >
+                      <i />
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="overlay-place-move">
+                <Button variant="ghost" size="sm" icon={<ArrowsOutCardinal size={16} weight="bold" />} onClick={() => editOverlay()} disabled={!s.overlay}>
+                  Mover
+                </Button>
+                <p className="field-hint">
+                  {s.overlayPos ? 'Num lugar que você escolheu. ' : ''}
+                  No jogo, aperte <Kbd>Shift</Kbd> + <Kbd>"</Kbd> com a sobreposição na tela para arrastar; aperte de novo para fixar.
+                </p>
+              </div>
             </div>
           </Field>
           <Switch label="Só quem está falando" description="Quem está calado some; aparece de volta quando abrir a boca." checked={s.overlayOnlySpeaking} onChange={(v) => s.set({ overlayOnlySpeaking: v })} />

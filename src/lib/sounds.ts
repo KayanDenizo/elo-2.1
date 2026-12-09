@@ -73,7 +73,9 @@ function whoosh(c: AudioContext, at: number, dur: number, from: number, to: numb
   lfo.stop(at + dur + 0.02);
 }
 
-export type Sound = 'join' | 'leave' | 'selfJoin' | 'selfLeave' | 'mute' | 'unmute' | 'message' | 'live' | 'liveEnd' | 'portal';
+export type Sound = 'join' | 'leave' | 'selfJoin' | 'selfLeave' | 'mute' | 'unmute' | 'message' | 'live' | 'liveEnd' | 'portal' | RpsSound;
+/** Pedra, papel e tesoura. */
+export type RpsSound = 'rpsInvite' | 'rpsPick' | 'rpsShake' | 'rpsWin' | 'rpsLose' | 'rpsDraw' | 'rpsChampion' | 'rpsDefeat';
 
 /** Ruído branco (para whoosh, lâmina, poeira). */
 function noise(c: AudioContext, dur: number) {
@@ -92,6 +94,30 @@ function env(c: AudioContext, at: number, attack: number, dur: number, peak: num
   g.gain.linearRampToValueAtTime(peak, at + attack);
   g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
   return g;
+}
+
+/** Mutar/desmutar com cara de rádio: o clique do botão, duas notas (descendo ao mutar,
+ *  subindo ao voltar) e, ao mutar, o chiado curto de rádio desligando. */
+function radioSwitch(c: AudioContext, t: number, on: boolean) {
+  const click = noise(c, 0.02);
+  const hp = c.createBiquadFilter();
+  hp.type = 'highpass';
+  hp.frequency.value = 2500;
+  click.connect(hp).connect(env(c, t, 0.001, 0.018, 0.16)).connect(c.destination);
+  click.start(t);
+  click.stop(t + 0.02);
+  const [a, b] = on ? [523, 784] : [659, 440];
+  blip(c, t + 0.025, a, 0.06, 0.07, 'sine');
+  blip(c, t + 0.085, b, on ? 0.11 : 0.09, 0.07, 'sine');
+  if (on) return;
+  const hiss = noise(c, 0.09);
+  const bp = c.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.frequency.value = 1800;
+  bp.Q.value = 0.8;
+  hiss.connect(bp).connect(env(c, t + 0.16, 0.005, 0.08, 0.035)).connect(c.destination);
+  hiss.start(t + 0.16);
+  hiss.stop(t + 0.25);
 }
 
 /** Sandevistan: o tempo "freia" (tom despencando), brilho metálico e uma batida. */
@@ -234,10 +260,10 @@ export function play(sound: Sound, effect: VoiceEffect = 'portal') {
       whoosh(c, t + 0.9, 0.9, 3000, 200, 0.1);
       break;
     case 'mute':
-      blip(c, t, 330, 0.07, 0.1, 'triangle');
+      radioSwitch(c, t, false);
       break;
     case 'unmute':
-      blip(c, t, 494, 0.07, 0.1, 'triangle');
+      radioSwitch(c, t, true);
       break;
     case 'message':
       blip(c, t, 1175, 0.05, 0.05);
@@ -251,6 +277,47 @@ export function play(sound: Sound, effect: VoiceEffect = 'portal') {
     case 'liveEnd':
       blip(c, t, 660, 0.06, 0.08, 'square');
       blip(c, t + 0.08, 330, 0.12, 0.08, 'square');
+      break;
+    case 'rpsInvite':
+      blip(c, t, 523, 0.09, 0.09, 'triangle');
+      blip(c, t + 0.1, 659, 0.09, 0.09, 'triangle');
+      blip(c, t + 0.2, 784, 0.18, 0.1, 'triangle');
+      break;
+    case 'rpsPick':
+      blip(c, t, 988, 0.05, 0.06, 'triangle');
+      break;
+    // "pedra… papel… tesoura!": três batidas do punho na palma (junto com o balanço da tela)
+    case 'rpsShake':
+      for (const i of [0, 1, 2]) {
+        const at = t + 0.14 + i * 0.3;
+        blip(c, at, 150 + i * 22, 0.11, 0.2, 'triangle');
+        const n = noise(c, 0.05);
+        const bp = c.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = 900;
+        n.connect(bp).connect(env(c, at, 0.003, 0.05, 0.12)).connect(c.destination);
+        n.start(at);
+        n.stop(at + 0.06);
+      }
+      break;
+    case 'rpsWin':
+      blip(c, t, 659, 0.1, 0.1, 'triangle');
+      blip(c, t + 0.09, 988, 0.2, 0.1, 'triangle');
+      break;
+    case 'rpsLose':
+      blip(c, t, 392, 0.12, 0.1, 'triangle');
+      blip(c, t + 0.11, 294, 0.24, 0.1, 'triangle');
+      break;
+    case 'rpsDraw':
+      blip(c, t, 494, 0.08, 0.09, 'triangle');
+      blip(c, t + 0.12, 494, 0.12, 0.09, 'triangle');
+      break;
+    case 'rpsChampion':
+      [523, 659, 784, 1047].forEach((f, i) => blip(c, t + i * 0.1, f, i === 3 ? 0.5 : 0.12, 0.11, 'triangle'));
+      blip(c, t + 0.3, 1568, 0.5, 0.04);
+      break;
+    case 'rpsDefeat':
+      [392, 349, 311, 262].forEach((f, i) => blip(c, t + i * 0.14, f, i === 3 ? 0.5 : 0.16, 0.09, 'triangle'));
       break;
   }
 }

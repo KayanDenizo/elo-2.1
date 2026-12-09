@@ -17,7 +17,7 @@
 
 import { create } from 'zustand';
 import type { ID, RtcSignal, ServerEvent, VoiceState } from '../../../shared/protocol.ts';
-import { QUALITY, settings, useSettings, type StreamAudioMode, type StreamQuality } from '../settings.ts';
+import { QUALITY, settings, USER_VOLUME_MAX, useSettings, type StreamAudioMode, type StreamQuality } from '../settings.ts';
 import { play } from '../sounds.ts';
 import { send } from '../socket.ts';
 import { get as getStore, onServerEvent, openChannel, toast, useStore } from '../store.ts';
@@ -93,6 +93,61 @@ const state = useVoice.getState;
 // ----------------------------------------------------------------- par ----
 /** Quanto o lado que espera aguarda a primeira oferta antes de ligar ele mesmo. */
 const FIRST_OFFER_WAIT = 1500;
+/**
+ * Vigia de conexão. Às vezes a ligação entre duas pessoas empaca em
+ * "conectando" (as duas ligaram juntas, a rede piscou, a busca de rota parou)
+ * e só sair e entrar resolvia. Agora o app faz isso sozinho, só com aquela
+ * pessoa: primeiro tenta outra rota, depois joga a conexão fora e liga de novo.
+ */
+const WATCH = {
+  /** sem conectar há tanto tempo: o lado educado procura outra rota */
+  iceRestart: 6000,
+  /** ainda nada: o lado educado recomeça do zero (o outro faz junto) */
+  reset: 12_000,
+  /** o lado que espera só recomeça se o educado não fez (app antigo) */
+  resetLate: 20_000,
+  /** cada tentativa seguida espera mais um pouco */
+  backoff: 15_000,
+  /** depois disso desiste; sair e entrar ainda funciona */
+  maxResets: 6,
+};
+
+const GAME_HINT = 'Se for um jogo em tela cheia, deixe ele em modo janela (ou janela sem bordas) ou transmita a tela inteira.';
+
+/** Janela que só chega preta (jogo em tela cheia exclusiva, minimizado…): avisa o que fazer.
+ *  Olha uma imagem pequena a cada 2 s; basta um quadro com imagem para parar de olhar. */
+function warnIfBlack(track: MediaStreamTrack, name: string) {
+  const video = document.createElement('video');
+  video.muted = true;
+  video.srcObject = new MediaStream([track]);
+  video.play().catch(() => {});
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 36;
+  const g = canvas.getContext('2d', { willReadFrequently: true });
+  let dark = 0;
+  let timer = 0;
+  const done = () => {
+    clearTimeout(timer);
+    video.srcObject = null;
+  };
+  const check = () => {
+    if (track.readyState !== 'live' || !g) return done();
+    if (video.videoWidth) {
+      g.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const d = g.getImageData(0, 0, canvas.width, canvas.height).data;
+      let max = 0;
+      for (let i = 0; i < d.length; i += 4) max = Math.max(max, d[i], d[i + 1], d[i + 2]);
+      if (max > 12) return done();
+    }
+    if (++dark >= 3) {
+      toast(`A transmissão de "${name}" está chegando preta. ${GAME_HINT}`, 'error');
+      return done();
+    }
+    timer = window.setTimeout(check, 2000);
+  };
+  timer = window.setTimeout(check, 2500);
+}
 
 class Peer {
   pc: RTCPeerConnection;
@@ -116,6 +171,15 @@ class Peer {
   voiceEl = new Audio();
   screenEl = new Audio();
   radioEl = new Audio();
+  /** a voz com volume acima de 100% (passa pelo ganho; voiceEl fica mudo) */
+  boostEl = new Audio();
+  boost: { stream: MediaStream; src: MediaStreamAudioSourceNode; gain: GainNode } | null = null;
+  /** desde quando está sem conectar (0 = conectado) */
+  since = Date.now();
+  iceRestarted = false;
+  /** quantas vezes seguidas recomecei esta ligação, e quando foi a última */
+  resets = 0;
+  resetAt = 0;
   private readonly config: RTCConfiguration;
 
   constructor(sessionId: ID, userId: ID, polite: boolean, ice: RTCConfiguration) {
@@ -124,7 +188,7 @@ class Peer {
     this.polite = polite;
     this.config = { ...ice, bundlePolicy: 'max-bundle' };
     this.pc = new RTCPeerConnection(this.config);
-    for (const el of [this.voiceEl, this.screenEl, this.radioEl]) {
+    for (const el of [this.voiceEl, this.screenEl, this.radioEl, this.boostEl]) {
       el.autoplay = true;
       el.style.display = 'none';
       document.body.appendChild(el);
@@ -147,12 +211,21 @@ class Peer {
     this.startTimer = null;
   }
 
+  dropBoost() {
+    if (!this.boost) return;
+    this.boost.src.disconnect();
+    this.boost.gain.disconnect();
+    this.boost = null;
+    this.boostEl.srcObject = null;
+  }
+
   close() {
     this.cancelStart();
+    this.dropBoost();
     try {
       this.pc.close();
     } catch {}
-    for (const el of [this.voiceEl, this.screenEl, this.radioEl]) {
+    for (const el of [this.voiceEl, this.screenEl, this.radioEl, this.boostEl]) {
       el.srcObject = null;
       el.remove();
     }
@@ -178,6 +251,8 @@ class VoiceEngine {
   /** de quem (sessão) está vindo a rádio que eu ouço — só existe um DJ por sala */
   private radioFrom: ID | null = null;
   private statsTimer: ReturnType<typeof setInterval> | null = null;
+  /** só existe se alguém estiver acima de 100% */
+  private boostCtx: AudioContext | null = null;
   private wasMutedBeforeDeafen = false;
   private joinedConfirmed = false;
 
@@ -222,7 +297,10 @@ class VoiceEngine {
     if (state().channelId !== channelId) return; // saiu enquanto pedia o mic
     this.joinedConfirmed = false;
     send({ op: 'voice.join', channelId });
-    this.statsTimer = setInterval(() => this.collectStats(), 2000);
+    this.statsTimer = setInterval(() => {
+      this.watchdog();
+      void this.collectStats();
+    }, 2000);
   }
 
   leave(withSound = true) {
@@ -232,6 +310,8 @@ class VoiceEngine {
     this.stopRadio(false);
     this.stopCamera(false);
     for (const p of this.peers.values()) this.closePeer(p.sessionId);
+    this.boostCtx?.close().catch(() => {});
+    this.boostCtx = null;
     this.stopMic();
     if (this.statsTimer) clearInterval(this.statsTimer);
     this.statsTimer = null;
@@ -467,7 +547,7 @@ class VoiceEngine {
     let display: MediaStream;
     try {
       if (desktop && opts.sourceId) {
-        await desktop.selectSource(opts.sourceId, opts.audio === 'loopback');
+        await desktop.selectSource(opts.sourceId, opts.audio === 'loopback', opts.sourceName);
         display = await navigator.mediaDevices.getDisplayMedia({ video, audio: opts.audio === 'loopback' });
       } else {
         // No navegador: o próprio Chrome mostra o seletor. Aba + "compartilhar
@@ -483,10 +563,14 @@ class VoiceEngine {
         } as DisplayMediaStreamOptions);
       }
     } catch {
-      return; // cancelou o seletor
+      // No app a pessoa já escolheu no nosso seletor: aqui só chega falha de verdade.
+      // No navegador é o seletor do Chrome que foi cancelado.
+      if (desktop && opts.sourceId) toast(`Não deu para transmitir "${opts.sourceName}". ${GAME_HINT}`, 'error');
+      return;
     }
 
     const videoTrack = display.getVideoTracks()[0];
+    if (opts.sourceId?.startsWith('window:')) warnIfBlack(videoTrack, opts.sourceName);
     videoTrack.contentHint = q.fps >= 60 ? 'motion' : 'detail';
     let audioTrack: MediaStreamTrack | null = display.getAudioTracks()[0] ?? null;
     if (audioTrack) audioTrack.contentHint = 'music';
@@ -734,6 +818,16 @@ class VoiceEngine {
     };
 
     pc.onconnectionstatechange = () => {
+      if (p.pc !== pc) return;
+      if (pc.connectionState === 'connected') {
+        p.since = 0;
+        p.resets = 0;
+        p.iceRestarted = false;
+      } else if (!p.since) {
+        // Estava conectado e caiu: o vigia começa a contar de agora.
+        p.since = Date.now();
+        p.iceRestarted = false;
+      }
       ui((s) => ({ peerState: { ...s.peerState, [p.sessionId]: pc.connectionState } }));
     };
 
@@ -808,6 +902,15 @@ class VoiceEngine {
 
   private onSignal(from: ID, fromUser: ID, data: RtcSignal) {
     if (!state().channelId) return;
+    if (data.kind === 'reset') {
+      // Na hora, fora da fila: a oferta nova que vem logo atrás já tem que
+      // encontrar a conexão nova.
+      const old = this.peers.get(from);
+      // Os dois recomeçaram juntos: fica valendo o recomeço do lado educado.
+      if (old?.polite && Date.now() - old.resetAt < 5000) return;
+      this.resetPeer(from, fromUser, false);
+      return;
+    }
     const p = this.ensurePeer(from, fromUser);
     p.queue = p.queue.then(async () => {
       if (this.peers.get(from) !== p) return; // saiu enquanto a mensagem esperava na fila
@@ -866,12 +969,46 @@ class VoiceEngine {
       // Quem eu bloqueei não fala, não transmite som e não é DJ para mim.
       const hushed = deafened || blocked.includes(p.userId);
       const muted = hushed || s.locallyMuted[p.userId];
-      p.voiceEl.muted = Boolean(muted);
-      p.voiceEl.volume = Math.max(0, Math.min(1, s.userVolumes[p.userId] ?? 1));
+      const volume = Math.max(0, Math.min(USER_VOLUME_MAX, s.userVolumes[p.userId] ?? 1));
+      // Acima de 100% o <audio> não vai: a voz passa por um ganho e sai por outro.
+      const boosted = !muted && volume > 1 && this.boostVoice(p, volume);
+      if (!boosted) p.dropBoost();
+      p.voiceEl.muted = Boolean(muted) || boosted;
+      p.voiceEl.volume = Math.min(1, volume);
       p.screenEl.muted = hushed;
       p.screenEl.volume = Math.max(0, Math.min(1, streamVolumes[p.sessionId] ?? s.watchVolume));
       p.radioEl.muted = hushed;
       p.radioEl.volume = Math.max(0, Math.min(1, s.radioVolume));
+    }
+  }
+
+  /** Liga (ou ajusta) o ganho da voz de alguém. Falso = não deu, fica no <audio>. */
+  private boostVoice(p: Peer, volume: number) {
+    const voice = p.voiceEl.srcObject as MediaStream | null;
+    if (!voice?.getAudioTracks().length) return false;
+    try {
+      if (p.boost?.stream !== voice) {
+        p.dropBoost();
+        if (!this.boostCtx || this.boostCtx.state === 'closed') this.boostCtx = new AudioContext({ latencyHint: 'interactive' });
+        const ctx = this.boostCtx;
+        // O voiceEl continua com o stream (mudo): sem isso o Chromium entrega
+        // silêncio de um stream remoto para o Web Audio.
+        const src = ctx.createMediaStreamSource(voice);
+        const gain = ctx.createGain();
+        const out = ctx.createMediaStreamDestination();
+        src.connect(gain).connect(out);
+        p.boost = { stream: voice, src, gain };
+        p.boostEl.srcObject = out.stream;
+        p.boostEl.play().catch(() => {});
+        this.applyOutput();
+      }
+      if (this.boostCtx?.state === 'suspended') this.boostCtx.resume().catch(() => {});
+      p.boost!.gain.gain.value = volume;
+      return true;
+    } catch (err) {
+      console.warn('[voz] ganho falhou', err);
+      p.dropBoost();
+      return false;
     }
   }
 
@@ -884,7 +1021,7 @@ class VoiceEngine {
     const id = settings().outputDeviceId;
     const sink = id === 'default' ? '' : id;
     for (const p of this.peers.values()) {
-      for (const el of [p.voiceEl, p.screenEl, p.radioEl] as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> })[]) {
+      for (const el of [p.voiceEl, p.screenEl, p.radioEl, p.boostEl] as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> })[]) {
         if (el.setSinkId && (el as any).sinkId !== sink) el.setSinkId(sink).catch(() => {});
       }
     }
@@ -899,6 +1036,43 @@ class VoiceEngine {
     const s = state();
     if (!s.channelId) return;
     send({ op: 'voice.update', muted: s.muted, deafened: s.deafened, camera: s.camera, streaming: s.streaming });
+  }
+
+  /** Ligações empacadas: tenta outra rota e, se não der, recomeça do zero. */
+  private watchdog() {
+    if (!this.joinedConfirmed) return;
+    const now = Date.now();
+    for (const p of [...this.peers.values()]) {
+      if (p.pc.connectionState === 'connected') continue;
+      if (!p.since) p.since = now;
+      const stuck = now - p.since;
+      // Só o educado tenta outra rota: os dois juntos colidem e a busca para.
+      if (p.polite && !p.iceRestarted && stuck > WATCH.iceRestart && p.pc.remoteDescription && p.pc.signalingState === 'stable') {
+        p.iceRestarted = true;
+        p.pc.restartIce();
+      }
+      if (p.resets >= WATCH.maxResets) continue;
+      const limit = (p.polite ? WATCH.reset : WATCH.resetLate) + p.resets * WATCH.backoff;
+      if (stuck > limit) this.resetPeer(p.sessionId, p.userId, true);
+    }
+  }
+
+  /**
+   * Joga fora a ligação com uma pessoa e começa outra, como se ela tivesse
+   * saído e voltado. mine = fui eu que percebi (aviso o outro lado).
+   */
+  private resetPeer(sessionId: ID, userId: ID, mine: boolean) {
+    const old = this.peers.get(sessionId);
+    if (mine) {
+      console.info('[voz] ligação empacada, recomeçando', sessionId);
+      send({ op: 'rtc.reset', to: sessionId });
+    }
+    const { focus } = state();
+    this.closePeer(sessionId);
+    const p = this.ensurePeer(sessionId, userId);
+    p.resets = (old?.resets ?? 0) + (mine ? 1 : 0);
+    if (mine) p.resetAt = Date.now();
+    if (focus === sessionId) ui({ focus });
   }
 
   private async collectStats() {

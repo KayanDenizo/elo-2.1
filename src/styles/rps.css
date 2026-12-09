@@ -1,0 +1,588 @@
+/* ===========================================================================
+   Pedra, papel e tesoura — convite, duelo e quem assiste.
+   E a caixa de novidades, no fim.
+   =========================================================================== */
+
+/* ------------------------------------------------------ com quem jogar --- */
+.rps-people {
+  list-style: none;
+  max-height: 340px;
+  overflow-y: auto;
+  margin: 0 -8px;
+}
+.rps-people li:not(.dm-pick-empty) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border-radius: var(--r-sm);
+}
+.rps-people li:not(.dm-pick-empty):hover {
+  background: var(--ink-3);
+}
+.rps-people strong,
+.rps-people small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rps-people small {
+  font-size: var(--t-xs);
+  color: var(--paper-3);
+}
+
+/* --------------------------------------------------------------- tempo --- */
+.rps-time {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  overflow: hidden;
+  background: var(--hair);
+}
+.rps-time i {
+  display: block;
+  height: 100%;
+  background: var(--brand);
+  transform-origin: left;
+  transition: transform 200ms linear;
+}
+.rps-time.is-low i {
+  background: var(--signal);
+}
+
+/* ------------------------------------------------------------- convite --- */
+.rps-invite {
+  position: fixed;
+  top: calc(var(--titlebar) + 14px);
+  left: 50%;
+  z-index: 160;
+  width: max-content;
+  max-width: min(560px, calc(100vw - 24px));
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px 14px;
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  background: var(--ink-3);
+  box-shadow:
+    var(--lift),
+    inset 0 0 0 1px var(--brand-line);
+  transform: translateX(-50%);
+  animation: rps-drop 420ms var(--ease-spring);
+}
+.rps-invite.is-leaving {
+  pointer-events: none;
+  animation: rps-lift var(--d-exit) var(--ease-in) forwards;
+}
+@keyframes rps-drop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -26px) scale(0.94);
+  }
+}
+@keyframes rps-lift {
+  to {
+    opacity: 0;
+    transform: translate(-50%, -14px) scale(0.97);
+  }
+}
+.rps-invite-text {
+  flex: 1;
+  min-width: 0;
+}
+.rps-invite-text strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rps-invite-text small {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  font-size: var(--t-xs);
+  color: var(--paper-3);
+}
+.rps-invite-art {
+  flex: none;
+  display: inline-flex;
+  gap: 3px;
+  color: var(--brand);
+}
+.rps-invite-actions {
+  flex: none;
+  display: flex;
+  gap: 8px;
+}
+
+/* --------------------------------------------------------------- duelo --- */
+.rps {
+  --left: var(--brand);
+  --right: var(--phosphor);
+  position: absolute;
+  left: 50%;
+  bottom: 98px;
+  z-index: 5;
+  width: min(540px, calc(100% - 24px));
+  padding: 12px 16px 16px;
+  border-radius: var(--r-xl);
+  overflow: hidden;
+  background: rgba(12, 15, 13, 0.94);
+  backdrop-filter: blur(14px);
+  box-shadow:
+    var(--lift),
+    inset 0 0 0 1px var(--hair-2);
+  transform: translateX(-50%);
+  animation: rps-rise 420ms var(--ease-out);
+  container-type: inline-size;
+}
+.rps.is-leaving {
+  pointer-events: none;
+  animation: rps-sink var(--d-exit) var(--ease-in) forwards;
+}
+/* fora da sala: um cartão no canto, acima da caixa de mensagem */
+.rps.is-float {
+  position: fixed;
+  left: auto;
+  right: 20px;
+  bottom: 92px;
+  z-index: 95;
+  width: min(400px, calc(100vw - 24px));
+  transform: none;
+  animation-name: rps-pop;
+}
+@keyframes rps-rise {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 22px) scale(0.96);
+  }
+}
+@keyframes rps-sink {
+  to {
+    opacity: 0;
+    transform: translate(-50%, 12px) scale(0.98);
+  }
+}
+@keyframes rps-pop {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.96);
+  }
+}
+/* as pessoas sobem um pouco para o duelo não cobrir ninguém */
+@media (min-height: 760px) {
+  .stage-grid {
+    transition: padding-bottom var(--d-slow) var(--ease-out);
+  }
+  .stage.has-rps .stage-grid {
+    padding-bottom: 376px;
+  }
+}
+
+.rps-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 26px;
+}
+.rps-close {
+  width: 26px;
+  height: 26px;
+  margin-right: -6px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-sm);
+  color: var(--paper-3);
+}
+.rps-close:hover {
+  background: var(--ink-4);
+  color: var(--paper-1);
+}
+
+.rps-board {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0 4px;
+}
+.rps-side {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  transition: opacity var(--d-mid) var(--ease);
+}
+.rps-side.is-loser {
+  opacity: 0.55;
+}
+.rps-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-sm);
+  font-weight: 650;
+}
+.rps-pips {
+  display: flex;
+  gap: 4px;
+}
+.rps-pips i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--paper-4);
+  transition:
+    background var(--d-mid) var(--ease),
+    box-shadow var(--d-mid) var(--ease);
+}
+.rps-pips i.is-on {
+  background: var(--brand);
+  box-shadow: 0 0 10px rgba(139, 224, 78, 0.5);
+}
+.rps-score {
+  min-width: 62px;
+  text-align: center;
+  font-size: 28px;
+  font-weight: 800;
+  font-variation-settings: 'wdth' 115;
+  font-variant-numeric: tabular-nums;
+}
+.rps-score i {
+  font-style: normal;
+  font-size: 0.6em;
+  color: var(--paper-4);
+}
+
+/* a mão: um disco na cor da pessoa, inclinada para o meio */
+.rps-hand {
+  --c: var(--left);
+  --flip: 1;
+  position: relative;
+  width: 84px;
+  height: 84px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--c);
+  background: color-mix(in oklab, var(--c) 14%, var(--ink-2));
+  box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--c) 30%, transparent);
+  transition:
+    box-shadow var(--d-mid) var(--ease),
+    opacity var(--d-mid) var(--ease),
+    filter var(--d-mid) var(--ease);
+}
+.rps-hand.is-right {
+  --c: var(--right);
+  --flip: -1;
+}
+.rps-hand-icon {
+  display: grid;
+  place-items: center;
+  transform: scaleX(var(--flip)) rotate(10deg);
+}
+.rps-hand.is-open .rps-hand-icon {
+  animation: rps-open 360ms var(--ease-spring);
+}
+@keyframes rps-open {
+  from {
+    transform: scaleX(var(--flip)) rotate(10deg) scale(0.5);
+  }
+}
+.rps-hand.is-thinking .rps-hand-icon {
+  animation: rps-think 1.5s var(--ease) infinite alternate;
+}
+@keyframes rps-think {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 0.75;
+  }
+}
+/* três balançadas: tem que bater com SHAKE_MS (lib/rps.ts) */
+.rps-hand.is-shaking {
+  animation: rps-shake 300ms var(--ease) 3;
+}
+@keyframes rps-shake {
+  0%,
+  100% {
+    transform: none;
+  }
+  45% {
+    transform: translateY(-13px) rotate(calc(var(--flip) * -10deg));
+  }
+}
+.rps-hand.is-winner {
+  background: color-mix(in oklab, var(--c) 26%, var(--ink-2));
+  box-shadow:
+    inset 0 0 0 2px var(--c),
+    0 0 34px color-mix(in oklab, var(--c) 45%, transparent);
+  animation: rps-win 520ms var(--ease-spring);
+}
+@keyframes rps-win {
+  40% {
+    transform: translateX(calc(var(--flip) * 9px)) scale(1.1);
+  }
+}
+.rps-hand.is-loser {
+  opacity: 0.45;
+  filter: saturate(0.4);
+}
+.rps-ready {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--brand);
+  color: var(--brand-ink);
+  box-shadow: 0 0 0 3px var(--ink-1);
+  animation: rps-tick 260ms var(--ease-spring);
+}
+@keyframes rps-tick {
+  from {
+    transform: scale(0);
+  }
+}
+
+.rps-status {
+  min-height: 22px;
+  margin: 8px 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+  font-size: var(--t-md);
+  font-weight: 600;
+  color: var(--paper-2);
+}
+.rps-status.is-over {
+  color: var(--paper-1);
+  font-size: var(--t-lg);
+  font-weight: 700;
+}
+.rps-status.is-over svg {
+  flex: none;
+  color: var(--idle);
+}
+
+.rps-moves {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.rps-move {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 6px 9px;
+  border-radius: var(--r-lg);
+  background: var(--ink-3);
+  box-shadow: inset 0 0 0 1px var(--hair);
+  color: var(--paper-1);
+  font-size: var(--t-sm);
+  font-weight: 650;
+  transition:
+    background var(--d-fast) var(--ease),
+    box-shadow var(--d-fast) var(--ease),
+    opacity var(--d-mid) var(--ease),
+    transform var(--d-mid) var(--ease-spring);
+}
+.rps-move:hover:not(:disabled) {
+  background: var(--ink-4);
+  box-shadow: inset 0 0 0 1px var(--hair-3);
+  transform: translateY(-2px);
+}
+.rps-move:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.rps-move:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+.rps-move.is-on {
+  opacity: 1;
+  background: var(--brand-wash);
+  box-shadow: inset 0 0 0 1.5px var(--brand);
+  color: var(--brand-2);
+}
+.rps-move .kbd {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+}
+.rps-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  min-height: 44px;
+  align-items: center;
+}
+
+@container (max-width: 430px) {
+  .rps-board {
+    gap: 8px;
+  }
+  .rps-hand {
+    width: 64px;
+    height: 64px;
+  }
+  .rps-hand-icon svg {
+    width: 36px;
+    height: 36px;
+  }
+  .rps-score {
+    min-width: 46px;
+    font-size: 22px;
+  }
+  .rps-name {
+    font-size: var(--t-xs);
+  }
+  .rps-move {
+    padding: 8px 4px;
+  }
+}
+
+/* -------------------------------------------------------- quem assiste --- */
+.rps-watch {
+  position: absolute;
+  top: 62px;
+  left: 50%;
+  z-index: 4;
+  max-width: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+.rps-strip {
+  --left: var(--brand);
+  --right: var(--phosphor);
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 12px 6px 8px;
+  border-radius: var(--r-full);
+  background: rgba(12, 15, 13, 0.92);
+  backdrop-filter: blur(10px);
+  box-shadow:
+    var(--lift),
+    inset 0 0 0 1px var(--hair-2);
+  animation: rps-pop 320ms var(--ease-out);
+}
+.rps-strip-name {
+  min-width: 0;
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--paper-2);
+}
+.rps-strip-name.is-winner {
+  color: var(--paper-1);
+}
+.rps-strip-name.is-loser {
+  color: var(--paper-3);
+}
+.rps-strip .rps-hand {
+  width: 38px;
+  height: 38px;
+}
+.rps-strip .rps-ready {
+  width: 15px;
+  height: 15px;
+  right: -3px;
+  bottom: -3px;
+  box-shadow: 0 0 0 2px var(--ink-1);
+}
+.rps-strip .rps-score {
+  min-width: 42px;
+  font-size: 17px;
+}
+.rps-strip-cup {
+  flex: none;
+  color: var(--idle);
+}
+
+/* ----------------------------------------------------------- novidades --- */
+.whatsnew-release + .whatsnew-release {
+  padding-top: 18px;
+  border-top: 1px solid var(--hair);
+}
+.whatsnew-release h3 {
+  margin-bottom: 12px;
+}
+.whatsnew-release ul {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.whatsnew-release li {
+  --c: var(--brand);
+  display: flex;
+  gap: 13px;
+}
+.whatsnew-release li.is-better {
+  --c: var(--phosphor);
+}
+.whatsnew-release li.is-fix {
+  --c: var(--idle);
+}
+.whatsnew-icon {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-md);
+  background: color-mix(in oklab, var(--c) 14%, transparent);
+  color: var(--c);
+}
+.whatsnew-release strong {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  font-size: var(--t-md);
+}
+.whatsnew-release em {
+  font-style: normal;
+  font-size: 9px;
+  color: var(--c);
+}
+.whatsnew-release p {
+  margin-top: 3px;
+  font-size: var(--t-sm);
+  line-height: 1.5;
+  color: var(--paper-2);
+}
+.settings-legal button {
+  color: var(--paper-3);
+  font: inherit;
+}
+.settings-legal button:hover {
+  color: var(--paper-1);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

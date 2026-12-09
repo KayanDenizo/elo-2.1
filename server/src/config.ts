@@ -17,6 +17,8 @@ export const config = {
   host: process.env.HOST || '0.0.0.0',
   dataDir: process.env.DATA_DIR || join(ROOT, 'server', 'data'),
   webDir: process.env.WEB_DIR || join(ROOT, 'web-dist'),
+  /** O site (landing page, `npm run build:site`). Com ele, a raiz é o site e o app web vai para /app/. */
+  siteDir: process.env.SITE_DIR || join(ROOT, 'site-dist'),
   /** Versões novas do app (latest.yml + instalador). Servidas em /updates. */
   updatesDir: process.env.UPDATES_DIR || join(ROOT, 'server', 'updates'),
   /** Imagens do chat. Ficam no mesmo disco do banco (o volume da Fly). */

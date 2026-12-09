@@ -9,7 +9,7 @@ import { settings, useSettings } from '../../lib/settings.ts';
 import { openChannel, openModal, openServer, setState, useStore } from '../../lib/store.ts';
 import { useVoice, voice } from '../../lib/voice/engine.ts';
 import { renderMarkdown } from '../chat/markdown.tsx';
-import { Button, IconButton, Modal, ServerIcon, Slider } from '../ui/index.tsx';
+import { Button, IconButton, Modal, ServerIcon, UserVolumeSlider } from '../ui/index.tsx';
 import { ProfileCard, ProfileSection } from './ProfileCard.tsx';
 
 const ROLE_LABEL: Record<Role, string> = { owner: 'dono', admin: 'admin', member: 'membro' };
@@ -193,8 +193,8 @@ function LocalVolume({ userId, name }: { userId: ID; name: string }) {
   return (
     <ProfileSection label="volume para você">
       <div className="pcard-volume">
-        <Slider
-          label={`Volume de ${name}`}
+        <UserVolumeSlider
+          name={name}
           value={volume}
           onChange={(v) => settings().set({ userVolumes: { ...settings().userVolumes, [userId]: v } })}
         />

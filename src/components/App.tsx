@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { downloadUpdate, installUpdate, useUpdate } from '../lib/updates.ts';
 import { UpdateNotice } from './shell/UpdateNotice.tsx';
+import { WhatsNewGate } from './shell/WhatsNew.tsx';
 import { useSettings } from '../lib/settings.ts';
 import { get, openChannel, channelsOf, dismissToast, setState, useStore } from '../lib/store.ts';
 import { useVoice, voice } from '../lib/voice/engine.ts';
@@ -14,6 +15,7 @@ import { Modals } from './modals/Modals.tsx';
 import { TermsGate } from './safety/TermsGate.tsx';
 import { SettingsScreen } from './settings/SettingsScreen.tsx';
 import { AppShell } from './shell/AppShell.tsx';
+import { RpsLayer } from './voice/Rps.tsx';
 
 export function App() {
   const token = useStore((s) => s.token);
@@ -38,6 +40,8 @@ export function App() {
           <Lightbox />
           <SettingsScreen />
           <TermsGate />
+          <WhatsNewGate />
+          <RpsLayer />
         </>
       )}
       {window.eloDesktop && <UpdateNotice />}

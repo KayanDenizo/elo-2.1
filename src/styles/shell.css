@@ -1012,3 +1012,43 @@ button.me-pop-note:hover {
   white-space: pre-wrap;
   user-select: text;
 }
+
+/* Botões da sala de voz ao passar o mouse: abrir o chat e convidar. Ficam por
+   cima do lado direito da linha (botão não pode ir dentro de botão). */
+.ch-actions {
+  position: absolute;
+  top: 0;
+  right: 4px;
+  height: 34px;
+  display: none;
+  align-items: center;
+  gap: 2px;
+}
+.ch-actions .icon-btn {
+  width: 24px;
+  height: 24px;
+  color: var(--paper-3);
+}
+.ch-actions .icon-btn:hover {
+  background: var(--ink-5);
+  color: var(--paper-1);
+}
+.ch-actions .icon-btn.has-unread {
+  color: var(--paper-1);
+}
+.ch-voice:has(> .ch-row:hover) > .ch-actions,
+.ch-voice > .ch-actions:hover,
+.ch-voice > .ch-actions:focus-within {
+  display: flex;
+}
+/* Enquanto os botões aparecem, os selos da direita saem e o nome encurta. */
+.ch-voice:has(> .ch-row:hover, > .ch-actions:hover, > .ch-actions:focus-within) > .ch-row {
+  padding-right: 60px;
+}
+.ch-voice:has(> .ch-actions:hover) > .ch-row:not(.is-active) {
+  background: var(--ink-3);
+  color: var(--paper-2);
+}
+.ch-voice:has(> .ch-row:hover, > .ch-actions:hover, > .ch-actions:focus-within) > .ch-row > :is(.ch-chat-unread, .ch-music, .live-tag, .ch-count) {
+  display: none;
+}

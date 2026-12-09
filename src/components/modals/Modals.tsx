@@ -6,7 +6,7 @@ import {
   createChannel,
   createInvite,
   createServer,
-  deleteChannel,
+  askDeleteChannel,
   deleteServer,
   joinInvite,
   kickMember,
@@ -23,7 +23,9 @@ import { listBans, unbanMember } from '../../lib/safety.ts';
 import { openModal, toast, useStore, type Modal as ModalState } from '../../lib/store.ts';
 import { ProfileModal } from '../profile/ProfileModal.tsx';
 import { BanModal, DeleteAccountModal, NewRecoveryModal, RecoveryModal, ReportModal } from '../safety/SafetyModals.tsx';
+import { WhatsNewModal } from '../shell/WhatsNew.tsx';
 import { GoLiveModal } from '../voice/GoLiveModal.tsx';
+import { RpsPickerModal } from '../voice/Rps.tsx';
 import { Avatar, Button, Field, Modal, Segmented, ServerIcon } from '../ui/index.tsx';
 
 export function Modals() {
@@ -71,6 +73,10 @@ function ModalSwitch({ modal }: { modal: ModalState }) {
       return <NewRecoveryModal onClose={close} />;
     case 'delete-account':
       return <DeleteAccountModal onClose={close} />;
+    case 'rps':
+      return <RpsPickerModal onClose={close} />;
+    case 'whats-new':
+      return <WhatsNewModal onClose={close} versions={modal.releases} />;
   }
 }
 
@@ -402,15 +408,7 @@ function ChannelModal({ onClose, serverId, type, channelId }: { onClose: () => v
     }
   };
 
-  const remove = () =>
-    openModal({
-      kind: 'confirm',
-      title: `Apagar ${existing!.type === 'text' ? '#' : ''}${existing!.name}?`,
-      body: existing!.type === 'text' ? 'Todas as mensagens desse canal somem junto. Não tem volta.' : 'Quem estiver na sala é desconectado.',
-      confirm: 'Apagar canal',
-      danger: true,
-      onConfirm: () => deleteChannel(existing!.id),
-    });
+  const remove = () => askDeleteChannel(existing!);
 
   return (
     <Modal

@@ -42,6 +42,7 @@ import {
   openMenu,
   openModal,
   setState,
+  setVoiceChat,
   toast,
   useStore,
   voiceIn,
@@ -388,6 +389,22 @@ function VoiceChannelRow({ channel, canSort }: { channel: Channel; canSort: bool
         {live && <span className="live-tag">ao vivo</span>}
         {occupants.length > 0 && !live && <span className="ch-count mono">{occupants.length}</span>}
       </button>
+      {/* Aparecem ao passar o mouse na sala: abrir o chat dela (sem entrar na voz) e convidar. */}
+      <div className="ch-actions">
+        <IconButton
+          label="Abrir chat"
+          className={chatUnread ? 'has-unread' : ''}
+          onClick={() => {
+            setVoiceChat(true);
+            openChannel(channel.id);
+          }}
+        >
+          <ChatCircleDots size={15} weight={chatUnread ? 'fill' : 'bold'} />
+        </IconButton>
+        <IconButton label="Convidar" onClick={() => openModal({ kind: 'invite', serverId: channel.serverId })}>
+          <UserPlus size={15} weight="bold" />
+        </IconButton>
+      </div>
       <VoiceUsers occupants={occupants} />
     </li>
   );
