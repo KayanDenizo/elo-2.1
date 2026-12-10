@@ -503,6 +503,9 @@ describe('banco antigo', () => {
     const s = new Store('', ':memory:');
     // volta o esquema para o v4 e migra de novo
     s.db.exec('PRAGMA foreign_keys = OFF');
+    // desfaz a migração das listas de tarefas (v6) também
+    s.db.exec('DROP TABLE tasks');
+    s.db.exec('ALTER TABLE channels DROP COLUMN kind');
     for (const t of ['reports', 'server_bans', 'user_blocks']) s.db.exec(`DROP TABLE ${t}`);
     for (const i of ['attachments_uploader', 'messages_author', 'dm_messages_author']) s.db.exec(`DROP INDEX ${i}`);
     for (const c of ['suspended_at', 'suspended_reason', 'terms_version', 'terms_at', 'recovery_hash']) s.db.exec(`ALTER TABLE users DROP COLUMN ${c}`);

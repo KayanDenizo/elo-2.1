@@ -23,6 +23,22 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.10.0',
+    at: Date.parse('2026-12-10T02:00:00-03:00'),
+    items: [
+      {
+        kind: 'new',
+        title: 'Lista de tarefas',
+        text: 'Um tipo novo de canal: em vez de mensagens, uma lista. Clique na caixinha e a tarefa fica riscada, com quem fez e quando. Clique no texto para editar. Todo mundo do servidor vê o check na hora.',
+      },
+      {
+        kind: 'new',
+        title: 'Transformar canal em lista',
+        text: 'Tem um canal de texto cheio de afazeres? Botão direito nele e "Transformar em lista de tarefas". Cada mensagem (ou cada item de uma lista dentro dela) vira uma tarefa, e o que estava riscado ou com [x] já vem marcado.',
+      },
+    ],
+  },
+  {
     version: '3.9.0',
     at: Date.parse('2026-12-10T01:00:00-03:00'),
     items: [

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { askDeleteChannel, deleteMessage, kickMember, leaveServer, setMemberRole, startDm, togglePin } from '../../lib/actions.ts';
+import { askDeleteChannel, channelToTasks, deleteMessage, kickMember, leaveServer, setMemberRole, startDm, togglePin } from '../../lib/actions.ts';
 import { askBlock, setBlocked } from '../../lib/safety.ts';
 import { challenge, myRpsGame, rpsSeats } from '../../lib/rps.ts';
 import { challengeChess, myChessGame } from '../../lib/chess.ts';
@@ -261,6 +261,9 @@ function ChannelMenu({ channelId, done }: { channelId: string; done: () => void 
         <>
           <Item onClick={() => (done(), openModal({ kind: 'edit-channel', channelId }))}>Editar canal</Item>
           <Item onClick={() => (done(), openModal({ kind: 'create-channel', serverId: ch.serverId, type: ch.type }))}>Criar canal parecido</Item>
+          {ch.type === 'text' && (
+            <Item onClick={() => (done(), channelToTasks(ch.id).catch((err) => toast(err.message, 'error')))}>Transformar em lista de tarefas</Item>
+          )}
           <div className="menu-sep" />
           <Item danger onClick={() => (done(), askDeleteChannel(ch))}>
             Apagar canal

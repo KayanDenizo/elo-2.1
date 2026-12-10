@@ -89,7 +89,7 @@ const schemas = {
   }),
   createChannel: z.object({
     name: channelName,
-    type: z.enum(['text', 'voice']),
+    type: z.enum(['text', 'voice', 'tasks']),
     topic: z.string().trim().max(LIMITS.topicMax).default(''),
   }),
   updateChannel: z.object({
@@ -108,6 +108,11 @@ const schemas = {
   edit: z.object({
     content: z.string().trim().max(LIMITS.messageMax, `No máximo ${LIMITS.messageMax} caracteres.`),
   }),
+  newTask: z.object({ text: z.string().trim().min(1, 'Escreva a tarefa.').max(LIMITS.taskMax, `No máximo ${LIMITS.taskMax} caracteres.`) }),
+  editTask: z.object({
+    text: z.string().trim().min(1, 'Escreva a tarefa.').max(LIMITS.taskMax, `No máximo ${LIMITS.taskMax} caracteres.`).optional(),
+    done: z.boolean().optional(),
+  }),
   openDm: z.object({ userId: z.string().min(1).max(64) }),
   invite: z.object({
     maxUses: z.number().int().min(1).max(1000).nullable().default(null),
@@ -119,6 +124,37 @@ const schemas = {
     ids: z.array(z.string().min(1).max(64)).min(1).max(LIMITS.channelsPerServer),
   }),
 };
+
+const LIST_ITEM = /^\s*(?:[-*•–]\s+|\d+[.)]\s+|\[[ xX✓✔]?\]\s*|[✅✔☑]\s*)/;
+const DONE_MARK = /^\s*(?:[-*•–]\s+)?(?:\[[xX✓✔]\]|[✅✔☑])/;
+
+/** Uma mensagem vira uma tarefa; uma mensagem em forma de lista vira uma por item. */
+export function tasksFromMessage(content: string): { text: string; done: boolean }[] {
+  const clean = (line: string) => {
+    let done = DONE_MARK.test(line);
+    // "- [x] texto": tira o marcador e a caixinha (um de cada vez)
+    let text = line.replace(LIST_ITEM, '').replace(LIST_ITEM, '').trim();
+    const struck = /^~~(.+)~~$/.exec(text);
+    if (struck) {
+      done = true;
+      text = struck[1].trim();
+    }
+    return { text: text.slice(0, LIMITS.taskMax), done };
+  };
+  const lines = content.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim());
+  const listLines = lines.filter((l) => LIST_ITEM.test(l));
+  if (lines.length > 1 && listLines.length >= 2) {
+    // lista: cada item é uma tarefa; linha solta embaixo de um item completa ele
+    const out: { text: string; done: boolean }[] = [];
+    for (const l of lines) {
+      if (LIST_ITEM.test(l) || !out.length) out.push(clean(l));
+      else out[out.length - 1].text = `${out[out.length - 1].text} — ${l.trim()}`.slice(0, LIMITS.taskMax);
+    }
+    return out.filter((t) => t.text);
+  }
+  const one = clean(lines.join(' '));
+  return one.text ? [one] : [];
+}
 
 /** Canonicaliza o nome de canal de texto: "Memes Bons" → "memes-bons". */
 function slugChannel(name: string) {
@@ -369,7 +405,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     requireMember(id, me.id, ['owner', 'admin']);
     const input = await body(c, schemas.createChannel);
     if (store.channelCount(id) >= LIMITS.channelsPerServer) fail(403, 'limit', 'Esse servidor já tem canais demais.');
-    const name = input.type === 'text' ? slugChannel(input.name) : input.name;
+    const name = input.type !== 'voice' ? slugChannel(input.name) : input.name;
     const channel = store.createChannel(id, name, input.type, input.topic);
     hub.toServer(id, { t: 'channel.create', channel });
     return c.json(channel, 201);
@@ -381,7 +417,8 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     const id = c.req.param('id');
     requireMember(id, me.id, ['owner', 'admin']);
     const input = await body(c, schemas.channelOrder);
-    const current = store.channelsOf(id).filter((ch) => ch.type === input.type).map((ch) => ch.id);
+    // a lista de tarefas mora na seção de texto: entra na mesma ordem
+    const current = store.channelsOf(id).filter((ch) => (input.type === 'voice' ? ch.type === 'voice' : ch.type !== 'voice')).map((ch) => ch.id);
     const same = input.ids.length === current.length && new Set(input.ids).size === current.length && input.ids.every((x) => current.includes(x));
     if (!same) fail(409, 'stale', 'Os canais mudaram enquanto você arrastava. Tente de novo.');
     const changed = store.reorderChannels(input.ids);
@@ -393,7 +430,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     const me = c.get('user');
     const { ch } = requireChannel(c.req.param('id'), me.id, ['owner', 'admin']);
     const patch = await body(c, schemas.updateChannel);
-    if (patch.name && ch.type === 'text') patch.name = slugChannel(patch.name);
+    if (patch.name && ch.type !== 'voice') patch.name = slugChannel(patch.name);
     const channel = store.updateChannel(ch.id, patch);
     hub.toServer(ch.serverId, { t: 'channel.update', channel });
     return c.json(channel);
@@ -424,6 +461,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
   app.post('/channels/:id/messages', async (c) => {
     const me = c.get('user');
     const { ch } = requireChannel(c.req.param('id'), me.id);
+    if (ch.type === 'tasks') fail(400, 'tasks', 'Esse canal é uma lista de tarefas. Atualize a Sintonia para usar.');
     if (!allow(`msg:${me.id}`, 8, 2)) fail(429, 'slow_down', 'Calma! Você está mandando mensagens rápido demais.');
     const input = await body(c, schemas.message);
     requireOwnUploads(input.attachments, me.id);
@@ -432,6 +470,84 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     const message = store.message(created.id)!;
     hub.toServer(ch.serverId, { t: 'message.create', message, author: store.publicUser(me.id)! });
     return c.json(message, 201);
+  });
+
+  // ----------------------------------------------------- lista de tarefas ---
+  // Qualquer membro adiciona e marca; editar o texto e apagar: quem criou,
+  // ou dono e admins.
+  function requireTaskChannel(channelId: string, userId: string) {
+    const out = requireChannel(channelId, userId);
+    if (out.ch.type !== 'tasks') fail(400, 'not_tasks', 'Esse canal não é uma lista de tarefas.');
+    return out;
+  }
+  function requireTask(taskId: string, userId: string) {
+    const task = store.task(taskId);
+    if (!task) fail(404, 'not_found', 'Essa tarefa não existe mais.');
+    const { ch, member } = requireTaskChannel(task!.channelId, userId);
+    return { task: task!, ch, member };
+  }
+
+  app.get('/channels/:id/tasks', (c) => {
+    const me = c.get('user');
+    const { ch } = requireTaskChannel(c.req.param('id'), me.id);
+    return c.json({ tasks: store.tasks(ch.id) });
+  });
+
+  app.post('/channels/:id/tasks', async (c) => {
+    const me = c.get('user');
+    const { ch } = requireTaskChannel(c.req.param('id'), me.id);
+    if (!allow(`task:${me.id}`, 20, 2)) fail(429, 'slow_down', 'Calma! Muitas tarefas de uma vez.');
+    const input = await body(c, schemas.newTask);
+    if (store.taskCount(ch.id) >= LIMITS.tasksPerChannel) fail(403, 'limit', `Essa lista já tem ${LIMITS.tasksPerChannel} tarefas, o máximo.`);
+    const task = store.createTask(ch.id, input.text, me.id);
+    hub.toServer(ch.serverId, { t: 'task.upsert', serverId: ch.serverId, task });
+    return c.json(task, 201);
+  });
+
+  app.patch('/tasks/:id', async (c) => {
+    const me = c.get('user');
+    const { task, ch, member } = requireTask(c.req.param('id'), me.id);
+    if (!allow(`task:${me.id}`, 30, 3)) fail(429, 'slow_down', 'Calma! Muitas mudanças de uma vez.');
+    const patch = await body(c, schemas.editTask);
+    if (patch.text !== undefined && task.createdBy !== me.id && member.role === 'member') {
+      fail(403, 'forbidden', 'Só quem criou a tarefa (ou um admin) muda o texto dela.');
+    }
+    const updated = store.updateTask(task.id, patch, me.id);
+    hub.toServer(ch.serverId, { t: 'task.upsert', serverId: ch.serverId, task: updated });
+    return c.json(updated);
+  });
+
+  app.delete('/tasks/:id', (c) => {
+    const me = c.get('user');
+    const { task, ch, member } = requireTask(c.req.param('id'), me.id);
+    if (task.createdBy !== me.id && member.role === 'member') fail(403, 'forbidden', 'Só quem criou a tarefa (ou um admin) apaga ela.');
+    store.deleteTask(task.id);
+    hub.toServer(ch.serverId, { t: 'task.delete', serverId: ch.serverId, channelId: ch.id, taskId: task.id });
+    return c.json({ ok: true });
+  });
+
+  /**
+   * Transforma um canal de texto em lista de tarefas: cria um canal de tarefas
+   * novo (o de texto fica como estava) com uma tarefa por mensagem, ou por
+   * item, quando a mensagem é uma lista. "[x]", "✅" ou ~~riscado~~ chegam
+   * concluídas.
+   */
+  app.post('/channels/:id/to-tasks', (c) => {
+    const me = c.get('user');
+    const { ch } = requireChannel(c.req.param('id'), me.id, ['owner', 'admin']);
+    if (ch.type !== 'text') fail(400, 'not_text', 'Só canal de texto vira lista de tarefas.');
+    if (store.channelCount(ch.serverId) >= LIMITS.channelsPerServer) fail(403, 'limit', 'Esse servidor já tem canais demais.');
+    const items = store
+      .allMessages(ch.id)
+      .flatMap((m) => tasksFromMessage(m.content).map((t) => ({ ...t, by: m.authorId, at: m.createdAt })))
+      .slice(0, LIMITS.tasksPerChannel);
+    const channel = store.tx(() => {
+      const created = store.createChannel(ch.serverId, ch.name, 'tasks', `Tarefas de #${ch.name}`.slice(0, LIMITS.topicMax));
+      for (const it of items) store.createTask(created.id, it.text, it.by, { done: it.done, at: it.at });
+      return created;
+    });
+    hub.toServer(ch.serverId, { t: 'channel.create', channel });
+    return c.json({ channel, count: items.length }, 201);
   });
 
   /** As imagens anexadas têm que ser da pessoa e ainda não usadas. */

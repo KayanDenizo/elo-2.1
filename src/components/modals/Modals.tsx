@@ -1,4 +1,5 @@
-import { Copy, Hash, ImageSquare, SpeakerHigh, Trash } from '@phosphor-icons/react';
+import type { ChannelType } from '../../../shared/protocol.ts';
+import { Copy, Hash, ListChecks, ImageSquare, SpeakerHigh, Trash } from '@phosphor-icons/react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { ACCENTS, LIMITS, type ID, type Invite, type InvitePreview, type ServerBan } from '../../../shared/protocol.ts';
@@ -381,15 +382,15 @@ function InviteModal({ onClose, serverId }: { onClose: () => void; serverId: ID 
 }
 
 // -------------------------------------------------------------- canal ----
-function ChannelModal({ onClose, serverId, type, channelId }: { onClose: () => void; serverId?: ID; type?: 'text' | 'voice'; channelId?: ID }) {
+function ChannelModal({ onClose, serverId, type, channelId }: { onClose: () => void; serverId?: ID; type?: ChannelType; channelId?: ID }) {
   const existing = useStore((s) => (channelId ? s.channels[channelId] : null));
-  const [kind, setKind] = useState<'text' | 'voice'>(existing?.type ?? type ?? 'text');
+  const [kind, setKind] = useState<ChannelType>(existing?.type ?? type ?? 'text');
   const [name, setName] = useState(existing?.name ?? '');
   const [topic, setTopic] = useState(existing?.topic ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const preview = kind === 'text' ? name.toLowerCase().trim().replace(/\s+/g, '-') : name;
+  const preview = kind !== 'voice' ? name.toLowerCase().trim().replace(/\s+/g, '-') : name;
 
   const submit = async (e?: FormEvent) => {
     e?.preventDefault();
@@ -410,7 +411,7 @@ function ChannelModal({ onClose, serverId, type, channelId }: { onClose: () => v
   return (
     <Modal
       title={existing ? 'Editar canal' : 'Criar canal'}
-      eyebrow={kind === 'text' ? 'canal de texto' : 'canal de voz'}
+      eyebrow={kind === 'text' ? 'canal de texto' : kind === 'tasks' ? 'lista de tarefas' : 'canal de voz'}
       onClose={onClose}
       width={460}
       footer={
@@ -442,12 +443,17 @@ function ChannelModal({ onClose, serverId, type, channelId }: { onClose: () => v
               <strong>Voz</strong>
               <small>Conversa, câmera e transmissão.</small>
             </button>
+            <button type="button" role="radio" aria-checked={kind === 'tasks'} className={`template${kind === 'tasks' ? ' is-on' : ''}`} onClick={() => setKind('tasks')}>
+              <ListChecks size={20} weight="bold" />
+              <strong>Lista de tarefas</strong>
+              <small>Marca e risca o que já foi feito.</small>
+            </button>
           </div>
         )}
-        <Field label="Nome" htmlFor="ch-name" error={error} hint={kind === 'text' && name ? `Vai ficar #${preview}` : undefined}>
+        <Field label="Nome" htmlFor="ch-name" error={error} hint={kind !== 'voice' && name ? `Vai ficar #${preview}` : undefined}>
           <input id="ch-name" className="input" value={name} maxLength={LIMITS.channelNameMax} onChange={(e) => setName(e.target.value)} autoFocus />
         </Field>
-        {kind === 'text' && (
+        {kind !== 'voice' && (
           <Field label="Assunto (opcional)" htmlFor="ch-topic">
             <input id="ch-topic" className="input" value={topic} maxLength={LIMITS.topicMax} onChange={(e) => setTopic(e.target.value)} placeholder="Do que se fala aqui" />
           </Field>

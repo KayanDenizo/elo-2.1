@@ -1,0 +1,192 @@
+// Canal de lista de tarefas: marca, risca, edita e apaga, como uma lista do
+// Notion. Todo mundo do servidor vê o check na hora (task.upsert pelo socket).
+// Qualquer membro adiciona e marca; editar o texto e apagar: quem criou a
+// tarefa, ou dono e admins (o servidor confere também).
+import { Check, ListChecks, Trash } from '@phosphor-icons/react';
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { LIMITS, type ID, type Task } from '../../../shared/protocol.ts';
+import { addTask, deleteTask, editTask, loadTasks, toggleTask } from '../../lib/actions.ts';
+import { toast, useStore } from '../../lib/store.ts';
+
+const day = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'short' });
+const fail = (err: unknown) => toast((err as Error).message || 'Não deu certo agora.', 'error');
+
+export function TasksView({ channelId }: { channelId: ID }) {
+  const channel = useStore((s) => s.channels[channelId]);
+  const tasks = useStore((s) => s.tasks[channelId]);
+  const me = useStore((s) => s.me?.id ?? '');
+  const role = useStore((s) => (channel ? s.servers[channel.serverId]?.role : undefined));
+  const [hideDone, setHideDone] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [adding, setAdding] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    loadTasks(channelId).catch(fail);
+  }, [channelId]);
+
+  if (!channel) return null;
+  const list = tasks ?? [];
+  const done = list.filter((t) => t.done).length;
+  const shown = hideDone ? list.filter((t) => !t.done) : list;
+  const canEdit = (t: Task) => t.createdBy === me || role === 'owner' || role === 'admin';
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const text = draft.trim();
+    if (!text || adding) return;
+    setAdding(true);
+    try {
+      await addTask(channelId, text);
+      setDraft('');
+    } catch (err) {
+      fail(err);
+    } finally {
+      setAdding(false);
+      input.current?.focus();
+    }
+  };
+
+  return (
+    <div className="tasks">
+      <header className="chat-head tasks-head">
+        <ListChecks size={20} weight="bold" className="tasks-head-icon" />
+        <h1 className="chat-title">{channel.name}</h1>
+        {channel.topic && <span className="tasks-topic">{channel.topic}</span>}
+        <span className="grow" />
+        {list.length > 0 && (
+          <span className="tasks-progress" aria-label={`${done} de ${list.length} tarefas feitas`}>
+            <span className="tasks-progress-bar" aria-hidden="true">
+              <i style={{ transform: `scaleX(${list.length ? done / list.length : 0})` }} />
+            </span>
+            <span className="mono">
+              {done}/{list.length}
+            </span>
+          </span>
+        )}
+        <button type="button" className={`tasks-filter${hideDone ? ' is-on' : ''}`} aria-pressed={hideDone} onClick={() => setHideDone(!hideDone)}>
+          {hideDone ? 'Mostrar feitas' : 'Esconder feitas'}
+        </button>
+      </header>
+
+      <div className="tasks-scroll">
+        <div className="tasks-page">
+          {tasks === undefined ? (
+            <p className="tasks-empty">Carregando…</p>
+          ) : list.length === 0 ? (
+            <p className="tasks-empty">Nenhuma tarefa ainda. Escreva a primeira aí embaixo.</p>
+          ) : shown.length === 0 ? (
+            <p className="tasks-empty">Tudo feito por aqui.</p>
+          ) : (
+            <ul className="tasks-list" aria-label={`Tarefas de ${channel.name}`}>
+              {shown.map((t) => (
+                <TaskRow key={t.id} task={t} editable={canEdit(t)} />
+              ))}
+            </ul>
+          )}
+
+          <form className="tasks-add" onSubmit={submit}>
+            <span className="task-box is-ghost" aria-hidden="true" />
+            <input
+              ref={input}
+              className="tasks-add-input"
+              value={draft}
+              maxLength={LIMITS.taskMax}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder="Nova tarefa (Enter adiciona)"
+              aria-label="Nova tarefa"
+              disabled={adding}
+            />
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TaskRow({ task, editable }: { task: Task; editable: boolean }) {
+  const doneBy = useStore((s) => (task.doneBy ? s.users[task.doneBy]?.displayName : null));
+  const author = useStore((s) => (task.createdBy ? s.users[task.createdBy]?.displayName : null));
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(task.text);
+  useEffect(() => {
+    if (!editing) setText(task.text);
+  }, [task.text, editing]);
+
+  const save = async () => {
+    setEditing(false);
+    const next = text.trim();
+    if (!next || next === task.text) return setText(task.text);
+    try {
+      await editTask(task, next);
+    } catch (err) {
+      setText(task.text);
+      fail(err);
+    }
+  };
+  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      void save();
+    } else if (e.key === 'Escape') {
+      e.stopPropagation();
+      setText(task.text);
+      setEditing(false);
+    }
+  };
+
+  const meta = task.done
+    ? `feita${doneBy ? ` por ${doneBy}` : ''}${task.doneAt ? ` · ${day.format(task.doneAt)}` : ''}`
+    : author
+      ? `de ${author}`
+      : '';
+
+  return (
+    <li className={`task${task.done ? ' is-done' : ''}`}>
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={task.done}
+        aria-label={task.text}
+        className={`task-box${task.done ? ' is-on' : ''}`}
+        onClick={() => toggleTask(task).catch(fail)}
+      >
+        {task.done && <Check size={13} weight="bold" />}
+      </button>
+      {editing ? (
+        <input
+          className="task-edit"
+          value={text}
+          maxLength={LIMITS.taskMax}
+          autoFocus
+          onChange={(e) => setText(e.target.value)}
+          onBlur={() => void save()}
+          onKeyDown={onKey}
+          aria-label="Editar tarefa"
+        />
+      ) : (
+        <span
+          className={`task-text${editable ? ' is-editable' : ''}`}
+          onClick={() => editable && setEditing(true)}
+          onKeyDown={(e) => {
+            if (editable && (e.key === 'Enter' || e.key === 'F2')) {
+              e.preventDefault();
+              setEditing(true);
+            }
+          }}
+          tabIndex={editable ? 0 : undefined}
+          role={editable ? 'button' : undefined}
+          aria-label={editable ? `${task.text}. Enter para editar` : undefined}
+        >
+          <span className="task-strike">{task.text}</span>
+        </span>
+      )}
+      {meta && !editing && <small className="task-meta">{meta}</small>}
+      {editable && !editing && (
+        <button type="button" className="task-del" aria-label={`Apagar a tarefa ${task.text}`} data-tip="Apagar" onClick={() => deleteTask(task).catch(fail)}>
+          <Trash size={15} weight="bold" />
+        </button>
+      )}
+    </li>
+  );
+}

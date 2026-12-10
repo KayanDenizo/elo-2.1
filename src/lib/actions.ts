@@ -1,6 +1,6 @@
 // Tudo que a interface pede ao servidor passa por aqui.
 import { TERMS_VERSION } from '../../shared/protocol.ts';
-import type { Attachment, AuthResponse, Channel, DmThread, ID, Invite, InvitePreview, Me, Message, Server } from '../../shared/protocol.ts';
+import type { Attachment, AuthResponse, Channel, ChannelType, DmThread, ID, Invite, InvitePreview, Me, Message, Server, Task } from '../../shared/protocol.ts';
 import { api, apiUpload, configureApi } from './api.ts';
 import { prepareChatImage } from './image.ts';
 import { connectSocket, disconnectSocket } from './socket.ts';
@@ -131,11 +131,55 @@ export async function joinInvite(code: string) {
 }
 
 // ----------------------------------------------------------- channels ----
-export async function createChannel(serverId: ID, name: string, type: 'text' | 'voice', topic = '') {
+export async function createChannel(serverId: ID, name: string, type: ChannelType, topic = '') {
   const ch = await api<Channel>('POST', `/servers/${serverId}/channels`, { name, type, topic });
   await waitFor(() => Boolean(get().channels[ch.id]));
-  if (ch.type === 'text') openChannel(ch.id);
+  if (ch.type !== 'voice') openChannel(ch.id);
   return ch;
+}
+
+/** Um canal de texto vira lista de tarefas (o de texto fica como estava). */
+export async function channelToTasks(channelId: ID) {
+  const r = await api<{ channel: Channel; count: number }>('POST', `/channels/${channelId}/to-tasks`, {});
+  await waitFor(() => Boolean(get().channels[r.channel.id]));
+  openChannel(r.channel.id);
+  toast(r.count ? `Lista criada com ${r.count} ${r.count === 1 ? 'tarefa' : 'tarefas'}.` : 'Lista criada. O canal não tinha mensagens.');
+  return r;
+}
+
+// ------------------------------------------------------ lista de tarefas ----
+export async function loadTasks(channelId: ID) {
+  const r = await api<{ tasks: Task[] }>('GET', `/channels/${channelId}/tasks`);
+  setState((s) => ({ tasks: { ...s.tasks, [channelId]: r.tasks } }));
+}
+const upsertTask = (task: Task) =>
+  setState((s) => {
+    const list = s.tasks[task.channelId];
+    if (!list) return {};
+    const i = list.findIndex((t) => t.id === task.id);
+    const next = i >= 0 ? list.map((t) => (t.id === task.id ? task : t)) : [...list, task];
+    return { tasks: { ...s.tasks, [task.channelId]: next.sort((a, b) => a.position - b.position) } };
+  });
+export async function addTask(channelId: ID, text: string) {
+  upsertTask(await api<Task>('POST', `/channels/${channelId}/tasks`, { text }));
+}
+/** Marca/desmarca na hora; se o servidor recusar, volta. */
+export async function toggleTask(task: Task) {
+  const me = get().me?.id ?? null;
+  upsertTask({ ...task, done: !task.done, doneBy: task.done ? null : me, doneAt: task.done ? null : Date.now() });
+  try {
+    upsertTask(await api<Task>('PATCH', `/tasks/${task.id}`, { done: !task.done }));
+  } catch (err) {
+    upsertTask(task);
+    throw err;
+  }
+}
+export async function editTask(task: Task, text: string) {
+  upsertTask(await api<Task>('PATCH', `/tasks/${task.id}`, { text }));
+}
+export async function deleteTask(task: Task) {
+  await api('DELETE', `/tasks/${task.id}`);
+  setState((s) => ({ tasks: { ...s.tasks, [task.channelId]: (s.tasks[task.channelId] ?? []).filter((t) => t.id !== task.id) } }));
 }
 
 /**
@@ -143,6 +187,7 @@ export async function createChannel(serverId: ID, name: string, type: 'text' | '
  * servidor recusar, volta como estava.
  */
 export async function reorderChannels(serverId: ID, type: 'text' | 'voice', ids: ID[]) {
+  // a lista de tarefas mora na seção de texto
   const before = Object.fromEntries(ids.map((id) => [id, get().channels[id]]));
   setState((s) => ({
     channels: { ...s.channels, ...Object.fromEntries(ids.filter((id) => s.channels[id]).map((id, position) => [id, { ...s.channels[id], position }])) },
@@ -167,8 +212,13 @@ export function deleteChannel(id: ID) {
 export function askDeleteChannel(ch: Pick<Channel, 'id' | 'name' | 'type'>, after?: () => void) {
   openModal({
     kind: 'confirm',
-    title: `Apagar ${ch.type === 'text' ? '#' : ''}${ch.name}?`,
-    body: ch.type === 'text' ? 'Todas as mensagens desse canal somem junto. Não tem volta.' : 'Quem estiver na sala é desconectado.',
+    title: `Apagar ${ch.type !== 'voice' ? '#' : ''}${ch.name}?`,
+    body:
+      ch.type === 'text'
+        ? 'Todas as mensagens desse canal somem junto. Não tem volta.'
+        : ch.type === 'tasks'
+          ? 'Todas as tarefas dessa lista somem junto. Não tem volta.'
+          : 'Quem estiver na sala é desconectado.',
     confirm: 'Apagar canal',
     danger: true,
     onConfirm: async () => {

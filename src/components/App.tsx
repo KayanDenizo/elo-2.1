@@ -63,7 +63,7 @@ function TitleBar() {
     }
     const server = s.servers[s.view.serverId];
     const ch = s.view.channelId ? s.channels[s.view.channelId] : null;
-    return [server?.name, ch ? (ch.type === 'text' ? `#${ch.name}` : ch.name) : null].filter(Boolean).join('  /  ');
+    return [server?.name, ch ? (ch.type !== 'voice' ? `#${ch.name}` : ch.name) : null].filter(Boolean).join('  /  ');
   });
   const connection = useStore((s) => s.connection);
   const live = useVoice((s) => s.streaming);
@@ -158,7 +158,7 @@ function useGlobalShortcuts(enabled: boolean) {
       } else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
         const s = get();
         if (s.view.kind !== 'server') return;
-        const list = channelsOf(s, s.view.serverId).filter((c) => c.type === 'text');
+        const list = channelsOf(s, s.view.serverId).filter((c) => c.type !== 'voice');
         const idx = list.findIndex((c) => c.id === (s.view.kind === 'server' ? s.view.channelId : null));
         const next = list[(idx + (e.key === 'ArrowUp' ? -1 : 1) + list.length) % list.length];
         if (next) {

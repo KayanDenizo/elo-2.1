@@ -4,6 +4,7 @@ import { ChatView } from '../chat/ChatView.tsx';
 import { DmView } from '../dm/DmView.tsx';
 import { HomeView } from '../home/HomeView.tsx';
 import { VoiceStage } from '../voice/VoiceStage.tsx';
+import { TasksView } from '../tasks/TasksView.tsx';
 import { MemberList } from './MemberList.tsx';
 import { ServerRail } from './ServerRail.tsx';
 import { HomeSidebar, ServerSidebar } from './Sidebar.tsx';
@@ -23,7 +24,7 @@ export function AppShell() {
     if (last && useStore.getState().servers[last]) openServer(last);
   }, []);
 
-  const showMembers = view.kind === 'server' && memberList && channel?.type === 'text';
+  const showMembers = view.kind === 'server' && memberList && channel?.type !== 'voice';
 
   return (
     <div className={`shell${showMembers ? ' with-members' : ''}`}>
@@ -38,6 +39,8 @@ export function AppShell() {
             <DmView threadId={view.threadId} />
           ) : channel?.type === 'voice' ? (
             <VoiceStage channelId={channel.id} />
+          ) : channel?.type === 'tasks' ? (
+            <TasksView channelId={channel.id} />
           ) : channel ? (
             <ChatView channelId={channel.id} />
           ) : (

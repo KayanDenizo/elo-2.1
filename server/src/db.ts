@@ -24,6 +24,7 @@ import type {
   Server,
   ServerBan,
   SuspendedUser,
+  Task,
   VoiceEffect,
 } from '../../shared/protocol.ts';
 import { DEFAULT_PORTAL_COLOR, VOICE_EFFECTS } from '../../shared/protocol.ts';
@@ -188,6 +189,22 @@ const MIGRATIONS: string[] = [
   CREATE INDEX messages_author ON messages(author_id);
   CREATE INDEX dm_messages_author ON dm_messages(author_id);
   `,
+  // Canal de lista de tarefas: continua "text" no banco (a trava de tipo da
+  // tabela não muda sem recriar a tabela), marcado por kind = 'tasks'.
+  `
+  ALTER TABLE channels ADD COLUMN kind TEXT NOT NULL DEFAULT '';
+  CREATE TABLE tasks (
+    id         TEXT PRIMARY KEY,
+    channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    text       TEXT NOT NULL,
+    done_at    INTEGER,
+    done_by    TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_at INTEGER NOT NULL,
+    position   REAL NOT NULL
+  );
+  CREATE INDEX tasks_channel ON tasks(channel_id, position);
+  `,
 ];
 
 export interface UserRow {
@@ -235,10 +252,22 @@ const toChannel = (r: Row): Channel => ({
   id: r.id,
   serverId: r.server_id,
   name: r.name,
-  type: r.type,
+  type: r.type === 'text' && r.kind === 'tasks' ? 'tasks' : r.type,
   topic: r.topic,
   position: r.position,
   lastMessageId: r.last_message_id ?? null,
+});
+
+const toTask = (r: Row): Task => ({
+  id: r.id,
+  channelId: r.channel_id,
+  text: r.text,
+  done: r.done_at != null,
+  doneBy: r.done_by ?? null,
+  doneAt: r.done_at ?? null,
+  createdBy: r.created_by ?? null,
+  createdAt: r.created_at,
+  position: r.position,
 });
 
 const toMessage = (r: Row): Message => ({
@@ -664,20 +693,65 @@ export class Store {
   }
   createChannel(serverId: string, name: string, type: ChannelType, topic: string): Channel {
     const id = newId();
+    // lista de tarefas mora junto dos canais de texto (mesma ordem, mesma seção)
+    const dbType = type === 'tasks' ? 'text' : type;
     const pos = Number(
-      this.get('SELECT COALESCE(MAX(position), -1) + 1 AS p FROM channels WHERE server_id = ? AND type = ?', serverId, type)!.p,
+      this.get('SELECT COALESCE(MAX(position), -1) + 1 AS p FROM channels WHERE server_id = ? AND type = ?', serverId, dbType)!.p,
     );
     this.run(
-      'INSERT INTO channels (id, server_id, name, type, topic, position, created_at) VALUES (?,?,?,?,?,?,?)',
+      'INSERT INTO channels (id, server_id, name, type, kind, topic, position, created_at) VALUES (?,?,?,?,?,?,?,?)',
       id,
       serverId,
       name,
-      type,
+      dbType,
+      type === 'tasks' ? 'tasks' : '',
       topic,
       pos,
       Date.now(),
     );
     return this.channel(id)!;
+  }
+
+  // ------------------------------------------------------------ tarefas ---
+  tasks(channelId: string): Task[] {
+    return this.all('SELECT * FROM tasks WHERE channel_id = ? ORDER BY position, created_at', channelId).map(toTask);
+  }
+  task(id: string): Task | null {
+    const r = this.get('SELECT * FROM tasks WHERE id = ?', id);
+    return r ? toTask(r) : null;
+  }
+  taskCount(channelId: string): number {
+    return Number(this.get('SELECT COUNT(*) AS n FROM tasks WHERE channel_id = ?', channelId)!.n);
+  }
+  createTask(channelId: string, text: string, by: string | null, opts: { done?: boolean; at?: number } = {}): Task {
+    const id = newId();
+    const at = opts.at ?? Date.now();
+    const pos = Number(this.get('SELECT COALESCE(MAX(position), 0) + 1 AS p FROM tasks WHERE channel_id = ?', channelId)!.p);
+    this.run(
+      'INSERT INTO tasks (id, channel_id, text, done_at, done_by, created_by, created_at, position) VALUES (?,?,?,?,?,?,?,?)',
+      id,
+      channelId,
+      text,
+      opts.done ? at : null,
+      opts.done ? by : null,
+      by,
+      at,
+      pos,
+    );
+    return this.task(id)!;
+  }
+  updateTask(id: string, patch: { text?: string; done?: boolean }, by: string): Task {
+    if (patch.text !== undefined) this.run('UPDATE tasks SET text = ? WHERE id = ?', patch.text, id);
+    if (patch.done === true) this.run('UPDATE tasks SET done_at = COALESCE(done_at, ?), done_by = COALESCE(done_by, ?) WHERE id = ?', Date.now(), by, id);
+    if (patch.done === false) this.run('UPDATE tasks SET done_at = NULL, done_by = NULL WHERE id = ?', id);
+    return this.task(id)!;
+  }
+  deleteTask(id: string) {
+    this.run('DELETE FROM tasks WHERE id = ?', id);
+  }
+  /** Todas as mensagens de um canal, da mais antiga para a mais nova (para virar tarefa). */
+  allMessages(channelId: string): Message[] {
+    return this.all('SELECT * FROM messages WHERE channel_id = ? ORDER BY id', channelId).map(toMessage);
   }
   updateChannel(id: string, patch: { name?: string; topic?: string }) {
     if (patch.name !== undefined) this.run('UPDATE channels SET name = ? WHERE id = ?', patch.name, id);

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type {
   Channel,
+  ChannelType,
   ChessGame,
   DmThread,
   ID,
@@ -15,6 +16,7 @@ import type {
   RpsGame,
   Server,
   ServerEvent,
+  Task,
   VoiceState,
 } from '../../shared/protocol.ts';
 
@@ -49,7 +51,7 @@ export type Modal =
   | { kind: 'new-dm' }
   | { kind: 'join-server'; code?: string }
   | { kind: 'invite'; serverId: ID }
-  | { kind: 'create-channel'; serverId: ID; type: 'text' | 'voice' }
+  | { kind: 'create-channel'; serverId: ID; type: ChannelType }
   | { kind: 'edit-channel'; channelId: ID }
   | { kind: 'server-settings'; serverId: ID; tab?: 'overview' | 'members' | 'bans' }
   | { kind: 'go-live' }
@@ -116,6 +118,8 @@ interface State {
   rps: Record<ID, RpsGame>;
   /** partidas de xadrez da minha sala de voz */
   chess: Record<ID, ChessGame>;
+  /** tarefas de cada lista já aberta (channelId → tarefas) */
+  tasks: Record<ID, Task[]>;
   /** relógio do servidor − relógio daqui (ms) */
   clockOffset: number;
   spotifyClientId: string | null;
@@ -198,6 +202,7 @@ export const useStore = create<State>(() => ({
   music: {},
   rps: {},
   chess: {},
+  tasks: {},
   clockOffset: 0,
   spotifyClientId: null,
   spotifySearch: false,
@@ -239,7 +244,8 @@ export const rememberedServer = () => savedUi.lastServer;
 export function channelsOf(state: State, serverId: ID): Channel[] {
   return Object.values(state.channels)
     .filter((c) => c.serverId === serverId)
-    .sort((a, b) => (a.type === b.type ? a.position - b.position || a.id.localeCompare(b.id) : a.type === 'text' ? -1 : 1));
+    // texto e lista de tarefas dividem a mesma seção (e a mesma ordem); voz vem depois
+    .sort((a, b) => ((a.type === 'voice') === (b.type === 'voice') ? a.position - b.position || a.id.localeCompare(b.id) : a.type === 'voice' ? 1 : -1));
 }
 
 export function voiceIn(state: State, channelId: ID): VoiceState[] {
@@ -336,7 +342,7 @@ export function openServer(serverId: ID) {
   const channels = channelsOf(s, serverId);
   const remembered = s.lastChannel[serverId];
   const target =
-    (remembered && s.channels[remembered] && s.channels[remembered].type === 'text' && remembered) ||
+    (remembered && s.channels[remembered] && s.channels[remembered].type !== 'voice' && remembered) ||
     channels.find((c) => c.type === 'text')?.id ||
     null;
   if (target) rememberUnread(target);
@@ -367,7 +373,7 @@ export function openChannel(channelId: ID) {
   rememberUnread(channelId);
   set((s) => ({
     view: { kind: 'server', serverId: ch.serverId, channelId },
-    lastChannel: ch.type === 'text' ? { ...s.lastChannel, [ch.serverId]: channelId } : s.lastChannel,
+    lastChannel: ch.type !== 'voice' ? { ...s.lastChannel, [ch.serverId]: channelId } : s.lastChannel,
   }));
   // Abrir a sala de voz não é "ler o chat dela": só conta se o painel estiver aberto.
   if (ch.type === 'text' || get().voiceChatOpen) markRead(channelId);
@@ -401,6 +407,7 @@ export function signOutLocal() {
     music: {},
     rps: {},
     chess: {},
+    tasks: {},
     dms: {},
     pins: [],
     blocked: [],
@@ -705,6 +712,18 @@ export function applyEvent(e: ServerEvent) {
         delete rps[e.id];
         return { rps };
       });
+      break;
+    case 'task.upsert':
+      set((s) => {
+        const list = s.tasks[e.task.channelId];
+        if (!list) return {}; // lista que ninguém abriu aqui: carrega quando abrir
+        const i = list.findIndex((t) => t.id === e.task.id);
+        const next = i >= 0 ? list.map((t) => (t.id === e.task.id ? e.task : t)) : [...list, e.task];
+        return { tasks: { ...s.tasks, [e.task.channelId]: next.sort((a, b) => a.position - b.position) } };
+      });
+      break;
+    case 'task.delete':
+      set((s) => (s.tasks[e.channelId] ? { tasks: { ...s.tasks, [e.channelId]: s.tasks[e.channelId].filter((t) => t.id !== e.taskId) } } : {}));
       break;
     case 'chess.state':
       set((s) => ({ chess: { ...s.chess, [e.game.id]: e.game } }));

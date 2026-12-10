@@ -34,6 +34,13 @@ servidor próprio.
   única, melhor de 3 ou de 5). O servidor é o juiz: confere cada lance com as
   regras de `shared/chess.ts` (testadas com perft) e só mostra as jogadas do
   pedra, papel e tesoura quando as duas chegam.
+- **Lista de tarefas**: um terceiro tipo de canal, ao lado de texto e voz.
+  Cada linha tem uma caixinha que risca a tarefa e guarda quem fez e quando;
+  clicar no texto edita. Qualquer membro adiciona e marca; editar e apagar
+  ficam com quem criou a tarefa, o dono e os admins. Um canal de texto vira
+  lista pelo botão direito ("Transformar em lista de tarefas"): cada mensagem,
+  ou cada item de lista dentro dela, vira uma tarefa, e `[x]`, ✅ ou
+  `~~riscado~~` já entram marcados. O canal de texto original fica como estava.
 - **Novidades**: cada versão nova abre uma caixa contando o que mudou
   (`src/lib/whatsNew.ts`).
 - **Perfil** com foto, cor, recado e bio. O editor mostra uma prévia ao vivo.

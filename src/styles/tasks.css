@@ -1,0 +1,257 @@
+/* ===========================================================================
+   Canal de lista de tarefas: uma página larga e calma, linhas finas, caixinha
+   que acende na cor principal e um risco que atravessa o texto quando a
+   tarefa é feita.
+   =========================================================================== */
+
+.tasks {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.tasks-head-icon {
+  flex: none;
+  color: var(--brand);
+}
+.tasks-topic {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-sm);
+  color: var(--paper-3);
+}
+.tasks-progress {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--t-xs);
+  color: var(--paper-3);
+}
+.tasks-progress-bar {
+  width: 90px;
+  height: 5px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--ink-4);
+}
+.tasks-progress-bar i {
+  display: block;
+  height: 100%;
+  background: var(--brand);
+  transform-origin: left;
+  transition: transform var(--d-slow) var(--ease-out);
+}
+.tasks-filter {
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--paper-2);
+  box-shadow: inset 0 0 0 1px var(--hair-2);
+}
+.tasks-filter:hover {
+  background: var(--ink-3);
+  color: var(--paper-1);
+}
+.tasks-filter.is-on {
+  color: var(--brand);
+  box-shadow: inset 0 0 0 1px var(--brand-line);
+  background: var(--brand-wash);
+}
+
+.tasks-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.tasks-page {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 28px 24px 80px;
+}
+.tasks-empty {
+  padding: 18px 4px;
+  color: var(--paper-3);
+}
+
+.tasks-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.task {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 8px 6px;
+  border-radius: var(--r-sm);
+  border-bottom: 1px solid var(--hair);
+  animation: task-in 240ms var(--ease-out);
+}
+.task:hover,
+.task:focus-within {
+  background: var(--ink-3);
+}
+@keyframes task-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+/* a caixinha */
+.task-box {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 2px var(--paper-3);
+  color: var(--brand-ink);
+  transition:
+    background var(--d-fast) var(--ease),
+    box-shadow var(--d-fast) var(--ease),
+    transform var(--d-fast) var(--ease-spring);
+}
+.task-box:hover {
+  box-shadow: inset 0 0 0 2px var(--brand);
+}
+.task-box:active {
+  transform: scale(0.88);
+}
+.task-box.is-on {
+  background: var(--brand);
+  box-shadow: none;
+  animation: task-pop 300ms var(--ease-spring);
+}
+.task-box.is-ghost {
+  box-shadow: inset 0 0 0 2px var(--hair-3);
+}
+@keyframes task-pop {
+  50% {
+    transform: scale(1.18);
+  }
+}
+
+/* o texto, riscado quando feito (o risco "atravessa" da esquerda pra direita) */
+.task-text {
+  flex: 1;
+  min-width: 0;
+  padding: 1px 0;
+  overflow-wrap: anywhere;
+  font-size: var(--t-md);
+  line-height: 1.45;
+  color: var(--paper-1);
+  transition: color var(--d-mid) var(--ease);
+}
+/* o risco fica só nas palavras e segue o texto quando ele quebra de linha */
+.task-strike {
+  background: linear-gradient(currentColor, currentColor) no-repeat 0 55% / 0 1.5px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  transition: background-size var(--d-slow) var(--ease-out);
+}
+.task-text.is-editable {
+  cursor: text;
+  border-radius: 4px;
+}
+.task-text.is-editable:focus-visible {
+  outline-offset: 2px;
+}
+.task.is-done .task-text {
+  color: var(--paper-3);
+}
+.task.is-done .task-strike {
+  background-size: 100% 1.5px;
+}
+.task-edit {
+  flex: 1;
+  min-width: 0;
+  padding: 0 4px;
+  margin: -1px -4px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--ink-2);
+  box-shadow: inset 0 0 0 1px var(--brand-line);
+  color: var(--paper-1);
+  font: inherit;
+  font-size: var(--t-md);
+  line-height: 1.45;
+  outline: none;
+}
+.task-meta {
+  flex: none;
+  margin-top: 3px;
+  font-size: var(--t-xs);
+  color: var(--paper-4);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity var(--d-fast);
+}
+.task:hover .task-meta,
+.task:focus-within .task-meta,
+.task.is-done .task-meta {
+  opacity: 1;
+}
+.task-del {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  margin: -2px -2px 0 0;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-sm);
+  color: var(--paper-3);
+  opacity: 0;
+  transition: opacity var(--d-fast);
+}
+.task:hover .task-del,
+.task-del:focus-visible {
+  opacity: 1;
+}
+.task-del:hover {
+  background: var(--signal-wash);
+  color: var(--signal-text);
+}
+
+/* adicionar: a mesma linha, com a caixinha vazia */
+.tasks-add {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 6px;
+}
+.tasks-add-input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--paper-1);
+  font: inherit;
+  font-size: var(--t-md);
+  outline: none;
+}
+.tasks-add-input::placeholder {
+  color: var(--paper-4);
+}
+.tasks-add:focus-within .task-box.is-ghost {
+  box-shadow: inset 0 0 0 2px var(--brand-line);
+}
+
+@media (max-width: 720px) {
+  .tasks-progress-bar {
+    display: none;
+  }
+  .task-meta {
+    display: none;
+  }
+}

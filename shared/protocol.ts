@@ -31,6 +31,8 @@ export const LIMITS = {
   pinsPerUser: 30,
   reportDetailsMax: 500,
   blocksPerUser: 500,
+  taskMax: 300,
+  tasksPerChannel: 500,
 } as const;
 
 /** Motivos de denúncia, na ordem em que aparecem. */
@@ -86,7 +88,8 @@ export function isFirstWave(createdAt?: number) {
 }
 
 export type PresenceStatus = 'online' | 'idle' | 'dnd' | 'offline';
-export type ChannelType = 'text' | 'voice';
+/** tasks: lista de tarefas (marca, risca, como no Notion). No banco é um canal de texto com kind = 'tasks'. */
+export type ChannelType = 'text' | 'voice' | 'tasks';
 export type Role = 'owner' | 'admin' | 'member';
 
 export interface PublicUser {
@@ -122,6 +125,19 @@ export interface Channel {
   topic: string;
   position: number;
   lastMessageId: ID | null;
+}
+
+/** Uma tarefa de um canal de lista de tarefas. */
+export interface Task {
+  id: ID;
+  channelId: ID;
+  text: string;
+  done: boolean;
+  doneBy: ID | null;
+  doneAt: number | null;
+  createdBy: ID | null;
+  createdAt: number;
+  position: number;
 }
 
 export interface Server {
@@ -492,6 +508,8 @@ export type ServerEvent =
   | { t: 'channel.create'; channel: Channel }
   | { t: 'channel.update'; channel: Channel }
   | { t: 'channel.delete'; serverId: ID; channelId: ID }
+  | { t: 'task.upsert'; serverId: ID; task: Task }
+  | { t: 'task.delete'; serverId: ID; channelId: ID; taskId: ID }
   | { t: 'server.create'; server: Server; members: Member[]; users: PublicUser[] }
   | { t: 'server.update'; server: Omit<Server, 'channels' | 'role'> }
   | { t: 'server.delete'; serverId: ID }
