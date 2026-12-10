@@ -15,19 +15,32 @@ import type {
   Invite,
   Me,
   Member,
+  Mentions,
   Message,
   PublicUser,
   Report,
   ReportCategory,
   ReportKind,
-  Role,
   Server,
   ServerBan,
+  ServerRole,
   SuspendedUser,
   Task,
   VoiceEffect,
 } from '../../shared/protocol.ts';
 import { DEFAULT_PORTAL_COLOR, VOICE_EFFECTS } from '../../shared/protocol.ts';
+import {
+  DEFAULT_BASE_PERMS,
+  hasMentions,
+  hasPerm,
+  LEGACY_ADMIN,
+  legacyRole,
+  parseMentions,
+  PERM,
+  permsOf,
+  topOf,
+  type PermContext,
+} from '../../shared/perms.ts';
 import { config } from './config.ts';
 import { newId, newInviteCode } from './ids.ts';
 
@@ -205,6 +218,37 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX tasks_channel ON tasks(channel_id, position);
   `,
+  // Cargos. O "admin" de antes vira o cargo Admin (com tudo liberado) e
+  // "todos" fica com o de sempre. A mensagem guarda quem ela chamou.
+  `
+  CREATE TABLE roles (
+    id          TEXT PRIMARY KEY,
+    server_id   TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    name        TEXT NOT NULL,
+    color       TEXT NOT NULL DEFAULT '',
+    position    INTEGER NOT NULL,
+    perms       INTEGER NOT NULL DEFAULT 0,
+    hoist       INTEGER NOT NULL DEFAULT 1,
+    mentionable INTEGER NOT NULL DEFAULT 1,
+    created_at  INTEGER NOT NULL
+  );
+  CREATE INDEX roles_server ON roles(server_id, position);
+  CREATE TABLE member_roles (
+    server_id TEXT NOT NULL,
+    user_id   TEXT NOT NULL,
+    role_id   TEXT NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+    PRIMARY KEY (server_id, user_id, role_id),
+    FOREIGN KEY (server_id, user_id) REFERENCES members(server_id, user_id) ON DELETE CASCADE
+  );
+  CREATE INDEX member_roles_role ON member_roles(role_id);
+  ALTER TABLE servers ADD COLUMN base_perms INTEGER NOT NULL DEFAULT ${DEFAULT_BASE_PERMS};
+  ALTER TABLE messages ADD COLUMN mentions TEXT;
+  INSERT INTO roles (id, server_id, name, color, position, perms, hoist, mentionable, created_at)
+    SELECT 'adm' || id, id, 'Admin', '#E5484D', 1, ${PERM.admin}, 1, 1, created_at FROM servers;
+  INSERT INTO member_roles (server_id, user_id, role_id)
+    SELECT server_id, user_id, 'adm' || server_id FROM members WHERE role = 'admin';
+  UPDATE members SET role = 'member' WHERE role = 'admin';
+  `,
 ];
 
 export interface UserRow {
@@ -270,14 +314,38 @@ const toTask = (r: Row): Task => ({
   position: r.position,
 });
 
-const toMessage = (r: Row): Message => ({
+function parseStoredMentions(raw: unknown): Mentions | undefined {
+  if (typeof raw !== 'string' || !raw) return undefined;
+  try {
+    const m = JSON.parse(raw);
+    return { users: m.users ?? [], roles: m.roles ?? [], everyone: Boolean(m.everyone), online: Boolean(m.online) };
+  } catch {
+    return undefined;
+  }
+}
+
+const toMessage = (r: Row): Message => {
+  const mentions = parseStoredMentions(r.mentions);
+  return {
+    id: r.id,
+    channelId: r.channel_id,
+    authorId: r.author_id,
+    content: r.content,
+    createdAt: r.created_at,
+    editedAt: r.edited_at ?? null,
+    attachments: [],
+    ...(mentions ? { mentions } : {}),
+  };
+};
+
+const toRole = (r: Row): ServerRole => ({
   id: r.id,
-  channelId: r.channel_id,
-  authorId: r.author_id,
-  content: r.content,
-  createdAt: r.created_at,
-  editedAt: r.edited_at ?? null,
-  attachments: [],
+  name: r.name,
+  color: r.color ?? '',
+  position: r.position,
+  perms: r.perms,
+  hoist: Boolean(r.hoist),
+  mentionable: Boolean(r.mentionable),
 });
 
 const toDmMessage = (r: Row): Message => ({
@@ -313,11 +381,13 @@ export const toAttachment = (r: AttachmentRow): Attachment => ({
   name: r.name,
 });
 
-const toMember = (r: Row): Member => ({
+/** Membro com os cargos e o papel "de antes" (o app antigo ainda usa). */
+const toMember = (r: Row, ctx: PermContext, roleIds: string[]): Member => ({
   serverId: r.server_id,
   userId: r.user_id,
-  role: r.role,
+  role: legacyRole(ctx, r.user_id, roleIds),
   joinedAt: r.joined_at,
+  roles: roleIds,
 });
 
 const toInvite = (r: Row): Invite => ({
@@ -370,7 +440,11 @@ export class Store {
     }
   }
 
+  private txDepth = 0;
+  /** Transação; dentro de outra, só roda junto (a de fora confirma tudo). */
   tx<T>(fn: () => T): T {
+    if (this.txDepth > 0) return fn();
+    this.txDepth++;
     this.db.exec('BEGIN IMMEDIATE');
     try {
       const out = fn();
@@ -379,6 +453,8 @@ export class Store {
     } catch (err) {
       this.db.exec('ROLLBACK');
       throw err;
+    } finally {
+      this.txDepth--;
     }
   }
 
@@ -563,6 +639,19 @@ export class Store {
         now,
       );
       this.run('INSERT INTO members (server_id, user_id, role, joined_at) VALUES (?,?,?,?)', id, ownerId, 'owner', now);
+      // Já nasce com um cargo Admin (vazio): é só dar para alguém.
+      this.run(
+        'INSERT INTO roles (id, server_id, name, color, position, perms, hoist, mentionable, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+        newId(),
+        id,
+        'Admin',
+        '#E5484D',
+        1,
+        PERM.admin,
+        1,
+        1,
+        now,
+      );
       TEMPLATES[template].forEach((ch, i) => {
         this.run(
           'INSERT INTO channels (id, server_id, name, type, topic, position, created_at) VALUES (?,?,?,?,?,?,?)',
@@ -585,12 +674,13 @@ export class Store {
 
   serverFor(serverId: string, userId: string): Server | null {
     const s = this.get(
-      `SELECT s.*, m.role FROM servers s JOIN members m ON m.server_id = s.id AND m.user_id = ?
+      `SELECT s.* FROM servers s JOIN members m ON m.server_id = s.id AND m.user_id = ?
        WHERE s.id = ?`,
       userId,
       serverId,
     );
     if (!s) return null;
+    const ctx: PermContext = { ownerId: s.owner_id, basePerms: s.base_perms, roles: this.rolesOf(serverId) };
     return {
       id: s.id,
       name: s.name,
@@ -598,8 +688,10 @@ export class Store {
       accent: s.accent,
       icon: s.icon ?? null,
       createdAt: s.created_at,
-      role: s.role as Role,
+      role: legacyRole(ctx, userId, this.roleIdsOf(serverId, userId)),
       channels: this.channelsOf(serverId),
+      roles: ctx.roles,
+      basePerms: ctx.basePerms,
     };
   }
 
@@ -633,10 +725,16 @@ export class Store {
   // ---------------------------------------------------------- members ----
   member(serverId: string, userId: string): Member | null {
     const r = this.get('SELECT * FROM members WHERE server_id = ? AND user_id = ?', serverId, userId);
-    return r ? toMember(r) : null;
+    if (!r) return null;
+    return toMember(r, this.permContext(serverId)!, this.roleIdsOf(serverId, userId));
   }
   membersOf(serverId: string): Member[] {
-    return this.all('SELECT * FROM members WHERE server_id = ? ORDER BY joined_at', serverId).map(toMember);
+    const ctx = this.permContext(serverId);
+    if (!ctx) return [];
+    const byUser = this.memberRoleMap(serverId);
+    return this.all('SELECT * FROM members WHERE server_id = ? ORDER BY joined_at', serverId).map((r) =>
+      toMember(r, ctx, byUser.get(r.user_id) ?? []),
+    );
   }
   memberIds(serverId: string): string[] {
     return this.all<{ user_id: string }>('SELECT user_id FROM members WHERE server_id = ?', serverId).map(
@@ -644,10 +742,9 @@ export class Store {
     );
   }
   membersForUser(userId: string): Member[] {
-    return this.all(
-      `SELECT m2.* FROM members m1 JOIN members m2 ON m2.server_id = m1.server_id WHERE m1.user_id = ?`,
-      userId,
-    ).map(toMember);
+    return this.all<{ server_id: string }>('SELECT server_id FROM members WHERE user_id = ?', userId).flatMap((r) =>
+      this.membersOf(r.server_id),
+    );
   }
   usersOfServer(serverId: string): PublicUser[] {
     return this.all('SELECT u.* FROM users u JOIN members m ON m.user_id = u.id WHERE m.server_id = ?', serverId).map(
@@ -664,9 +761,162 @@ export class Store {
     );
     return this.member(serverId, userId)!;
   }
-  setRole(serverId: string, userId: string, role: Role) {
-    this.run('UPDATE members SET role = ? WHERE server_id = ? AND user_id = ?', role, serverId, userId);
+  /**
+   * O "Tornar admin / Tirar admin" do app antigo: dá o cargo de Administrador
+   * mais baixo (cria um, se não houver) ou tira os cargos que fazem a pessoa
+   * ser "admin" para o app antigo.
+   */
+  setLegacyRole(serverId: string, userId: string, role: 'admin' | 'member') {
+    this.tx(() => {
+      if (role === 'admin') {
+        let adminRole = this.rolesOf(serverId)
+          .filter((r) => r.perms & PERM.admin)
+          .sort((a, b) => a.position - b.position)[0];
+        if (!adminRole) adminRole = this.createRole(serverId, { name: 'Admin', color: '#E5484D', perms: PERM.admin }, 'top');
+        this.addMemberRole(serverId, userId, adminRole.id);
+      } else {
+        for (const r of this.rolesOf(serverId)) if (r.perms & LEGACY_ADMIN) this.removeMemberRole(serverId, userId, r.id);
+      }
+    });
     return this.member(serverId, userId)!;
+  }
+
+  // ----------------------------------------------------------- cargos ----
+  permContext(serverId: string): PermContext | null {
+    const s = this.get<{ owner_id: string; base_perms: number }>('SELECT owner_id, base_perms FROM servers WHERE id = ?', serverId);
+    if (!s) return null;
+    return { ownerId: s.owner_id, basePerms: s.base_perms, roles: this.rolesOf(serverId) };
+  }
+  rolesOf(serverId: string): ServerRole[] {
+    return this.all('SELECT * FROM roles WHERE server_id = ? ORDER BY position DESC', serverId).map(toRole);
+  }
+  role(id: string): (ServerRole & { serverId: string }) | null {
+    const r = this.get('SELECT * FROM roles WHERE id = ?', id);
+    return r ? { ...toRole(r), serverId: r.server_id } : null;
+  }
+  roleCount(serverId: string): number {
+    return Number(this.get('SELECT COUNT(*) AS n FROM roles WHERE server_id = ?', serverId)!.n);
+  }
+  basePerms(serverId: string): number {
+    return Number(this.get('SELECT base_perms AS p FROM servers WHERE id = ?', serverId)?.p ?? DEFAULT_BASE_PERMS);
+  }
+  roleIdsOf(serverId: string, userId: string): string[] {
+    return this.all<{ role_id: string }>('SELECT role_id FROM member_roles WHERE server_id = ? AND user_id = ?', serverId, userId).map(
+      (r) => r.role_id,
+    );
+  }
+  private memberRoleMap(serverId: string) {
+    const map = new Map<string, string[]>();
+    for (const r of this.all<{ user_id: string; role_id: string }>('SELECT user_id, role_id FROM member_roles WHERE server_id = ?', serverId)) {
+      const list = map.get(r.user_id);
+      if (list) list.push(r.role_id);
+      else map.set(r.user_id, [r.role_id]);
+    }
+    return map;
+  }
+  /** Tudo que a pessoa pode neste servidor (0 = não é membro). */
+  permsOf(serverId: string, userId: string): number {
+    const ctx = this.permContext(serverId);
+    if (!ctx || !this.get('SELECT 1 AS x FROM members WHERE server_id = ? AND user_id = ?', serverId, userId)) return 0;
+    return permsOf(ctx, userId, this.roleIdsOf(serverId, userId));
+  }
+  /** Altura da pessoa na hierarquia (dono = infinito, sem cargo = 0). */
+  topOf(serverId: string, userId: string): number {
+    const ctx = this.permContext(serverId);
+    if (!ctx) return 0;
+    return topOf(ctx, userId, this.roleIdsOf(serverId, userId));
+  }
+  /** Cargo novo entra logo acima de "todos" (ou no topo, para o app antigo). */
+  createRole(
+    serverId: string,
+    input: { name: string; color?: string; perms?: number; hoist?: boolean; mentionable?: boolean },
+    where: 'bottom' | 'top' = 'bottom',
+  ): ServerRole {
+    const id = newId();
+    this.tx(() => {
+      let position = 1;
+      if (where === 'bottom') this.run('UPDATE roles SET position = position + 1 WHERE server_id = ?', serverId);
+      else position = this.roleCount(serverId) + 1;
+      this.run(
+        'INSERT INTO roles (id, server_id, name, color, position, perms, hoist, mentionable, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+        id,
+        serverId,
+        input.name,
+        input.color ?? '',
+        position,
+        input.perms ?? 0,
+        input.hoist === false ? 0 : 1,
+        input.mentionable === false ? 0 : 1,
+        Date.now(),
+      );
+    });
+    return this.role(id)!;
+  }
+  updateRole(id: string, patch: { name?: string; color?: string; perms?: number; hoist?: boolean; mentionable?: boolean }) {
+    const sets: string[] = [];
+    const vals: any[] = [];
+    if (patch.name !== undefined) (sets.push('name = ?'), vals.push(patch.name));
+    if (patch.color !== undefined) (sets.push('color = ?'), vals.push(patch.color));
+    if (patch.perms !== undefined) (sets.push('perms = ?'), vals.push(patch.perms));
+    if (patch.hoist !== undefined) (sets.push('hoist = ?'), vals.push(patch.hoist ? 1 : 0));
+    if (patch.mentionable !== undefined) (sets.push('mentionable = ?'), vals.push(patch.mentionable ? 1 : 0));
+    if (sets.length) this.run(`UPDATE roles SET ${sets.join(', ')} WHERE id = ?`, ...vals, id);
+    return this.role(id)!;
+  }
+  /** Apaga e fecha o buraco na hierarquia. */
+  deleteRole(id: string) {
+    const r = this.role(id);
+    if (!r) return;
+    this.tx(() => {
+      this.run('DELETE FROM roles WHERE id = ?', id);
+      this.run('UPDATE roles SET position = position - 1 WHERE server_id = ? AND position > ?', r.serverId, r.position);
+    });
+  }
+  /** A hierarquia inteira, do mais alto para o mais baixo. */
+  reorderRoles(serverId: string, ids: string[]) {
+    this.tx(() => {
+      ids.forEach((id, i) => this.run('UPDATE roles SET position = ? WHERE id = ? AND server_id = ?', ids.length - i, id, serverId));
+    });
+  }
+  setBasePerms(serverId: string, perms: number) {
+    this.run('UPDATE servers SET base_perms = ? WHERE id = ?', perms, serverId);
+  }
+  addMemberRole(serverId: string, userId: string, roleId: string) {
+    this.run('INSERT OR IGNORE INTO member_roles (server_id, user_id, role_id) VALUES (?,?,?)', serverId, userId, roleId);
+  }
+  removeMemberRole(serverId: string, userId: string, roleId: string) {
+    this.run('DELETE FROM member_roles WHERE server_id = ? AND user_id = ? AND role_id = ?', serverId, userId, roleId);
+  }
+  roleMemberIds(roleId: string): string[] {
+    return this.all<{ user_id: string }>('SELECT user_id FROM member_roles WHERE role_id = ?', roleId).map((r) => r.user_id);
+  }
+
+  /**
+   * Quem a mensagem chama de verdade: só membros do servidor, só cargos que
+   * existem, e @todos, @online e cargo fechado só se o autor puder.
+   */
+  resolveMentions(serverId: string, authorId: string, content: string): Mentions | undefined {
+    if (!content.includes('@')) return undefined;
+    const parsed = parseMentions(content);
+    const ctx = this.permContext(serverId);
+    if (!ctx) return undefined;
+    const canAll = hasPerm(permsOf(ctx, authorId, this.roleIdsOf(serverId, authorId)), 'mentionAll');
+    const users = new Set<string>();
+    for (const name of parsed.usernames.slice(0, 50)) {
+      const r = this.get<{ id: string }>(
+        'SELECT u.id FROM users u JOIN members m ON m.user_id = u.id AND m.server_id = ? WHERE u.username = ? COLLATE NOCASE',
+        serverId,
+        name,
+      );
+      if (r) users.add(r.id);
+    }
+    const mentions: Mentions = {
+      users: [...users],
+      roles: parsed.roles.filter((id) => ctx.roles.some((r) => r.id === id && (r.mentionable || canAll))),
+      everyone: parsed.everyone && canAll,
+      online: parsed.online && canAll,
+    };
+    return hasMentions(mentions) ? mentions : undefined;
   }
   removeMember(serverId: string, userId: string) {
     this.run('DELETE FROM members WHERE server_id = ? AND user_id = ?', serverId, userId);
@@ -775,15 +1025,16 @@ export class Store {
   }
 
   // --------------------------------------------------------- messages ----
-  createMessage(channelId: string, authorId: string, content: string): Message {
+  createMessage(channelId: string, authorId: string, content: string, mentions?: Mentions): Message {
     const id = newId();
     this.run(
-      'INSERT INTO messages (id, channel_id, author_id, content, created_at) VALUES (?,?,?,?,?)',
+      'INSERT INTO messages (id, channel_id, author_id, content, created_at, mentions) VALUES (?,?,?,?,?,?)',
       id,
       channelId,
       authorId,
       content,
       Date.now(),
+      mentions ? JSON.stringify(mentions) : null,
     );
     return this.message(id)!;
   }
@@ -797,8 +1048,14 @@ export class Store {
       : this.all('SELECT * FROM messages WHERE channel_id = ? ORDER BY id DESC LIMIT ?', channelId, limit);
     return this.withAttachments(rows.map(toMessage).reverse());
   }
-  editMessage(id: string, content: string): Message {
-    this.run('UPDATE messages SET content = ?, edited_at = ? WHERE id = ?', content, Date.now(), id);
+  editMessage(id: string, content: string, mentions?: Mentions): Message {
+    this.run(
+      'UPDATE messages SET content = ?, edited_at = ?, mentions = ? WHERE id = ?',
+      content,
+      Date.now(),
+      mentions ? JSON.stringify(mentions) : null,
+      id,
+    );
     return this.message(id)!;
   }
   deleteMessage(id: string) {
@@ -1187,7 +1444,9 @@ export class Store {
     const r = this.get<{ user_id: string }>(
       `SELECT m.user_id FROM members m JOIN users u ON u.id = m.user_id
        WHERE m.server_id = ? AND m.user_id <> ? AND u.suspended_at IS NULL
-       ORDER BY (m.role = 'admin') DESC, m.joined_at, m.rowid LIMIT 1`,
+       ORDER BY COALESCE((SELECT MAX(r.position) FROM member_roles mr JOIN roles r ON r.id = mr.role_id
+                          WHERE mr.server_id = m.server_id AND mr.user_id = m.user_id), 0) DESC,
+                m.joined_at, m.rowid LIMIT 1`,
       serverId,
       ownerId,
     );
@@ -1213,7 +1472,7 @@ export class Store {
   transferServer(serverId: string, toId: string) {
     this.tx(() => {
       const from = this.serverRow(serverId)!.owner_id;
-      this.run("UPDATE members SET role = 'admin' WHERE server_id = ? AND user_id = ?", serverId, from);
+      this.run("UPDATE members SET role = 'member' WHERE server_id = ? AND user_id = ?", serverId, from);
       this.run("UPDATE members SET role = 'owner' WHERE server_id = ? AND user_id = ?", serverId, toId);
       this.run('UPDATE servers SET owner_id = ? WHERE id = ?', toId, serverId);
     });

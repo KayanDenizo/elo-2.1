@@ -64,7 +64,29 @@
 .settings-link.is-active {
   background: var(--ink-4);
   color: var(--paper-1);
-  box-shadow: inset 3px 0 0 var(--brand);
+}
+/* a seção aberta acende: ícone na cor da marca e uma luz "no ar" na ponta */
+.settings-link svg {
+  transition:
+    color var(--d-fast) var(--ease),
+    filter var(--d-mid) var(--ease);
+}
+.settings-link.is-active svg {
+  color: var(--brand);
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--brand) 55%, transparent));
+}
+.settings-link.is-active::after {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow: 0 0 8px var(--brand);
+}
+.settings-link.is-active:has(.settings-badge)::after {
+  margin-left: 8px;
 }
 .settings-link.is-danger {
   color: var(--signal-text);
@@ -208,7 +230,18 @@
   padding: 16px 18px;
   border-radius: var(--r-md);
   background: var(--brand-wash);
-  box-shadow: inset 3px 0 0 var(--brand);
+  box-shadow: inset 0 0 0 1px var(--brand-line);
+}
+.why-echo h3::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 9px;
+  vertical-align: 2px;
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow: 0 0 8px var(--brand);
 }
 .why-echo h3 {
   font-size: var(--t-md);

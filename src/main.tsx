@@ -17,6 +17,7 @@ import './styles/rps.css';
 import './styles/theme.css';
 import './styles/chess.css';
 import './styles/tasks.css';
+import './styles/roles.css';
 
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';

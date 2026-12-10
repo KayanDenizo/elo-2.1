@@ -51,6 +51,8 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  /* a dica dos botões da mensagem passa da borda: sem rolagem de lado */
+  overflow-x: hidden;
   padding: 0 0 6px;
   user-select: text;
   display: flex;
@@ -262,7 +264,6 @@
 }
 .msg.is-mention {
   background: var(--brand-wash);
-  box-shadow: inset 3px 0 0 var(--brand);
 }
 .msg.is-editing {
   background: color-mix(in srgb, var(--paper-1) 3.5%, transparent);
@@ -369,9 +370,38 @@
 }
 .md-quote {
   display: block;
-  padding-left: 10px;
-  box-shadow: inset 3px 0 0 var(--ink-5);
+  position: relative;
+  margin: 2px 0;
+  padding: 3px 12px 3px 28px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--paper-1) 4%, transparent);
   color: var(--paper-2);
+}
+/* aspas grandes no começo da citação (linhas seguidas viram um bloco só) */
+.md-quote::before {
+  content: '\201C';
+  position: absolute;
+  left: 8px;
+  top: 1px;
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--paper-4);
+}
+.md-quote:has(+ .md-quote) {
+  margin-bottom: 0;
+  padding-bottom: 1px;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.md-quote + .md-quote {
+  margin-top: 0;
+  padding-top: 1px;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+.md-quote + .md-quote::before {
+  content: none;
 }
 .md-mention {
   padding: 0 3px;

@@ -334,7 +334,7 @@ describe('mover entre salas', () => {
 
     // Membro não arrasta o dono.
     wb.send({ op: 'voice.move', sessionId: ra.sessionId, channelId: sala2.id });
-    assert.match((await wb.wait('error')).message, /dono ou admin/);
+    assert.match((await wb.wait('error')).message, /mover outras pessoas/);
 
     // Só para sala de voz do mesmo servidor.
     wa.send({ op: 'voice.move', sessionId: rb.sessionId, channelId: texto.id });

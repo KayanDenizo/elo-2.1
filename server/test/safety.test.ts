@@ -9,6 +9,7 @@ import { TERMS_VERSION, type ServerEvent } from '../../shared/protocol.ts';
 import { createEloServer } from '../src/app.ts';
 import { config } from '../src/config.ts';
 import { Store } from '../src/db.ts';
+import { DEFAULT_BASE_PERMS, PERM } from '../../shared/perms.ts';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const DAY = 86_400_000;
@@ -503,6 +504,7 @@ describe('banco antigo', () => {
     const s = new Store('', ':memory:');
     // volta o esquema para o v4 e migra de novo
     s.db.exec('PRAGMA foreign_keys = OFF');
+    undoRoles(s);
     // desfaz a migração das listas de tarefas (v6) também
     s.db.exec('DROP TABLE tasks');
     s.db.exec('ALTER TABLE channels DROP COLUMN kind');
@@ -518,4 +520,42 @@ describe('banco antigo', () => {
     assert.equal(u.suspended_at, null);
     assert.deepEqual(s.blockedBy('u1'), []);
   });
+
+  test('um banco da 3.10 vira cargos: o admin ganha o cargo Admin', () => {
+    const s = new Store('', ':memory:');
+    s.db.exec('PRAGMA foreign_keys = OFF');
+    undoRoles(s);
+    s.db.exec(`INSERT INTO users (id, username, display_name, password_hash, accent, created_at) VALUES
+      ('d','dona','Dona','x','#FFB020',1), ('a','adm','Adm','x','#FFB020',1), ('m','mem','Mem','x','#FFB020',1)`);
+    s.db.exec("INSERT INTO servers (id, name, owner_id, accent, created_at) VALUES ('s1','Velho','d','#FFB020',1)");
+    s.db.exec("INSERT INTO members (server_id, user_id, role, joined_at) VALUES ('s1','d','owner',1), ('s1','a','admin',2), ('s1','m','member',3)");
+    s.db.exec("INSERT INTO channels (id, server_id, name, type, position, created_at) VALUES ('c1','s1','geral','text',0,1)");
+    s.db.exec("INSERT INTO messages (id, channel_id, author_id, content, created_at) VALUES ('0001','c1','m','oi @adm',1)");
+    s.db.exec('PRAGMA user_version = 6');
+    (s as any).migrate();
+    s.db.exec('PRAGMA foreign_keys = ON');
+    const roles = s.rolesOf('s1');
+    assert.deepEqual(
+      roles.map((r) => [r.name, r.position, r.perms]),
+      [['Admin', 1, PERM.admin]],
+    );
+    assert.deepEqual(
+      s.membersOf('s1').map((m) => [m.userId, m.role, m.roles]),
+      [
+        ['d', 'owner', []],
+        ['a', 'admin', [roles[0].id]],
+        ['m', 'member', []],
+      ],
+    );
+    assert.equal(s.permsOf('s1', 'm'), DEFAULT_BASE_PERMS);
+    assert.equal(s.message('0001')!.mentions, undefined, 'mensagem antiga não tem menções guardadas');
+  });
 });
+
+/** Volta o banco para antes dos cargos (v7). */
+function undoRoles(s: Store) {
+  s.db.exec('DROP TABLE member_roles');
+  s.db.exec('DROP TABLE roles');
+  s.db.exec('ALTER TABLE servers DROP COLUMN base_perms');
+  s.db.exec('ALTER TABLE messages DROP COLUMN mentions');
+}

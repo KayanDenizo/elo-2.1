@@ -23,6 +23,43 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.11.1',
+    at: Date.parse('2026-12-10T15:00:00-03:00'),
+    items: [
+      {
+        kind: 'better',
+        title: 'Destaques com cara de rádio',
+        text: 'O que está escolhido ou chamando sua atenção agora acende, como as luzes de um painel de rádio. A mensagem que te chama vira um painel verde com "@ você" no canto, e quem você vai marcar ganha um anel na cor da pessoa ou do cargo. A seção aberta nas configurações e os avisos de erro ganharam uma luzinha. Citações agora começam com aspas.',
+      },
+    ],
+  },
+  {
+    version: '3.11.0',
+    at: Date.parse('2026-12-10T12:00:00-03:00'),
+    items: [
+      {
+        kind: 'new',
+        title: 'Marcar pessoas com @',
+        text: 'Digite @ na mensagem e escolha: uma pessoa, um cargo inteiro, @todos (todo mundo do servidor) ou @online (só quem está no ar). Antes de mandar, uma faixa mostra quantas pessoas vão ser chamadas, com o rosto delas.',
+      },
+      {
+        kind: 'new',
+        title: 'Te chamaram? Você fica sabendo',
+        text: 'Quem é marcado ouve um toque diferente, vê a mensagem destacada e um selo vermelho com @ no canal e no servidor, até abrir. Clicar num @cargo mostra quem tem ele.',
+      },
+      {
+        kind: 'new',
+        title: 'Cargos',
+        text: 'Nas configurações do servidor, aba Cargos: crie cargos com nome e cor, escolha o que cada um pode (convidar, apagar mensagens, cuidar dos canais, expulsar, banir, mover gente na voz e mais) e arraste para montar a hierarquia. O mais alto fica no topo e só mexe em quem está abaixo.',
+      },
+      {
+        kind: 'better',
+        title: 'Cargos em todo lugar',
+        text: 'A lista de membros se organiza pelos cargos, o cargo aparece do lado do nome no chat e dá para dar ou tirar cargo pelo botão direito na pessoa ou no perfil dela. Quem era admin virou o cargo Admin, com tudo liberado.',
+      },
+    ],
+  },
+  {
     version: '3.10.0',
     at: Date.parse('2026-12-10T02:00:00-03:00'),
     items: [

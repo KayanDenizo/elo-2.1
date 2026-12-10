@@ -149,9 +149,7 @@ body.ov-body {
   padding: 8px 11px 9px 13px;
   border-radius: 10px;
   background: color-mix(in srgb, var(--ink-0) 88%, transparent);
-  box-shadow:
-    inset 3px 0 0 var(--accent),
-    inset 0 0 0 1px color-mix(in srgb, var(--paper-1) 8%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
   font-size: 12.5px;
   line-height: 1.35;
   animation: ov-msg-in 300ms var(--ease-out);
@@ -159,6 +157,18 @@ body.ov-body {
 .ov-msg strong {
   color: var(--accent);
   font-weight: 700;
+}
+/* a luzinha na cor de quem falou */
+.ov-msg strong::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  vertical-align: 1px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent);
 }
 .ov-msg span {
   display: -webkit-box;

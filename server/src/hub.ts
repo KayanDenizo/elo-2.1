@@ -23,6 +23,7 @@ import {
   type ServerEvent,
   type VoiceState,
 } from '../../shared/protocol.ts';
+import { hasPerm } from '../../shared/perms.ts';
 import { allow, hashToken } from './auth.ts';
 import { config, iceConfig } from './config.ts';
 import { isAdmin, toMe, type Store } from './db.ts';
@@ -507,6 +508,9 @@ export class Hub {
     const ch = this.store.channel(channelId);
     if (!ch || ch.type !== 'voice') return this.send(s.ws, { t: 'error', message: 'Esse canal de voz não existe.' });
     if (!this.store.member(ch.serverId, s.userId)) return;
+    if (!hasPerm(this.store.permsOf(ch.serverId, s.userId), 'connect')) {
+      return this.send(s.ws, { t: 'error', message: 'Seu cargo não deixa entrar nas salas de voz deste servidor.' });
+    }
 
     const current = this.voice.get(s.id);
     if (current?.channelId === channelId) return;
@@ -564,10 +568,9 @@ export class Hub {
       return this.send(s.ws, { t: 'error', message: 'Só dá para mover para outra sala de voz do mesmo servidor.' });
     }
     if (target.channelId === ch.id) return;
-    const role = this.store.member(target.serverId, s.userId)?.role;
     const self = target.userId === s.userId;
-    if (!self && role !== 'owner' && role !== 'admin') {
-      return this.send(s.ws, { t: 'error', message: 'Só quem é dono ou admin do servidor move outras pessoas.' });
+    if (!self && !hasPerm(this.store.permsOf(target.serverId, s.userId), 'moveMembers')) {
+      return this.send(s.ws, { t: 'error', message: 'Seu cargo não deixa mover outras pessoas.' });
     }
     if (!allow(`voice-move:${s.userId}`, 10, 1)) return;
     const occupants = [...this.voice.values()].filter((v) => v.channelId === ch.id && v.userId !== target.userId);

@@ -33,6 +33,8 @@ export const LIMITS = {
   blocksPerUser: 500,
   taskMax: 300,
   tasksPerChannel: 500,
+  rolesPerServer: 30,
+  roleNameMax: 24,
 } as const;
 
 /** Motivos de denúncia, na ordem em que aparecem. */
@@ -90,7 +92,36 @@ export function isFirstWave(createdAt?: number) {
 export type PresenceStatus = 'online' | 'idle' | 'dnd' | 'offline';
 /** tasks: lista de tarefas (marca, risca, como no Notion). No banco é um canal de texto com kind = 'tasks'. */
 export type ChannelType = 'text' | 'voice' | 'tasks';
+/**
+ * Papel "de antes" (até a 3.10): o app antigo ainda decide o que mostrar por
+ * ele. O servidor calcula a partir dos cargos (shared/perms.ts › legacyRole).
+ */
 export type Role = 'owner' | 'admin' | 'member';
+
+/** Cargo do servidor. Quanto maior `position`, mais alto na hierarquia (1 = logo acima de "todos"). */
+export interface ServerRole {
+  id: ID;
+  name: string;
+  /** cor em hex, ou '' (sem cor) */
+  color: string;
+  position: number;
+  /** permissões somadas (shared/perms.ts › PERM) */
+  perms: number;
+  /** aparece separado na lista de membros */
+  hoist: boolean;
+  /** qualquer membro pode marcar @Cargo (sem isso, só quem pode "chamar todo mundo") */
+  mentionable: boolean;
+}
+
+/** Quem a mensagem chama de verdade (o servidor confere se o autor podia). */
+export interface Mentions {
+  users: ID[];
+  roles: ID[];
+  /** @todos */
+  everyone: boolean;
+  /** @online */
+  online: boolean;
+}
 
 export interface PublicUser {
   id: ID;
@@ -149,6 +180,10 @@ export interface Server {
   createdAt: number;
   channels: Channel[];
   role: Role;
+  /** cargos, do mais alto para o mais baixo (servidor antigo não manda) */
+  roles?: ServerRole[];
+  /** o que "todos" pode */
+  basePerms?: number;
 }
 
 export interface Member {
@@ -156,6 +191,8 @@ export interface Member {
   userId: ID;
   role: Role;
   joinedAt: number;
+  /** ids dos cargos da pessoa */
+  roles?: ID[];
 }
 
 /** Imagem enviada no chat. `url` é relativa ao servidor (/uploads/…). */
@@ -178,6 +215,8 @@ export interface Message {
   createdAt: number;
   editedAt: number | null;
   attachments: Attachment[];
+  /** só quando a mensagem chama alguém */
+  mentions?: Mentions;
 }
 
 /** Conversa privada entre duas pessoas. `userId` é sempre a OUTRA pessoa. */
@@ -511,7 +550,9 @@ export type ServerEvent =
   | { t: 'task.upsert'; serverId: ID; task: Task }
   | { t: 'task.delete'; serverId: ID; channelId: ID; taskId: ID }
   | { t: 'server.create'; server: Server; members: Member[]; users: PublicUser[] }
-  | { t: 'server.update'; server: Omit<Server, 'channels' | 'role'> }
+  | { t: 'server.update'; server: Omit<Server, 'channels' | 'role' | 'roles' | 'basePerms'> }
+  /** Cargos mudaram (criou, editou, apagou, reordenou ou mexeu em "todos"): a lista inteira. */
+  | { t: 'roles.update'; serverId: ID; roles: ServerRole[]; basePerms: number }
   | { t: 'server.delete'; serverId: ID }
   | { t: 'member.add'; member: Member; user: PublicUser }
   | { t: 'member.update'; member: Member }

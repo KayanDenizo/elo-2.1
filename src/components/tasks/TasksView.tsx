@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { LIMITS, type ID, type Task } from '../../../shared/protocol.ts';
 import { addTask, deleteTask, editTask, loadTasks, toggleTask } from '../../lib/actions.ts';
 import { toast, useStore } from '../../lib/store.ts';
+import { canI } from '../../lib/perms.ts';
 
 const day = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'short' });
 const fail = (err: unknown) => toast((err as Error).message || 'Não deu certo agora.', 'error');
@@ -15,7 +16,7 @@ export function TasksView({ channelId }: { channelId: ID }) {
   const channel = useStore((s) => s.channels[channelId]);
   const tasks = useStore((s) => s.tasks[channelId]);
   const me = useStore((s) => s.me?.id ?? '');
-  const role = useStore((s) => (channel ? s.servers[channel.serverId]?.role : undefined));
+  const manage = useStore((s) => (channel ? canI(s, channel.serverId, 'manageTasks') : false));
   const [hideDone, setHideDone] = useState(false);
   const [draft, setDraft] = useState('');
   const [adding, setAdding] = useState(false);
@@ -29,7 +30,7 @@ export function TasksView({ channelId }: { channelId: ID }) {
   const list = tasks ?? [];
   const done = list.filter((t) => t.done).length;
   const shown = hideDone ? list.filter((t) => !t.done) : list;
-  const canEdit = (t: Task) => t.createdBy === me || role === 'owner' || role === 'admin';
+  const canEdit = (t: Task) => t.createdBy === me || manage;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();

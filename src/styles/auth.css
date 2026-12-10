@@ -209,12 +209,37 @@
   flex-direction: row-reverse;
 }
 .auth-error {
-  padding: 10px 12px;
+  position: relative;
+  padding: 10px 12px 10px 28px;
   border-radius: var(--r-sm);
   background: var(--signal-wash);
-  box-shadow: inset 2px 0 0 var(--signal);
+  box-shadow: inset 0 0 0 1px var(--signal-line);
   color: var(--signal-soft);
   font-size: var(--t-sm);
+}
+/* luz vermelha de painel: pisca duas vezes quando o erro aparece */
+.auth-error::before {
+  content: '';
+  position: absolute;
+  left: 12px;
+  top: calc(10px + 0.5lh - 3.5px);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--signal);
+  box-shadow: 0 0 8px var(--signal);
+  animation: led-blink 0.5s steps(1) 4;
+}
+@keyframes led-blink {
+  50% {
+    opacity: 0.15;
+    box-shadow: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .auth-error::before {
+    animation: none;
+  }
 }
 
 .server-picker {

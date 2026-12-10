@@ -38,6 +38,7 @@ import {
   get,
   isDmUnread,
   isUnread,
+  pingCount,
   openChannel,
   openDm,
   openMenu,
@@ -48,6 +49,7 @@ import {
   useStore,
   voiceIn,
 } from '../../lib/store.ts';
+import { canI } from '../../lib/perms.ts';
 import { useVoice, voice } from '../../lib/voice/engine.ts';
 import { Portal } from '../fx/Portal.tsx';
 import { RowFx } from '../fx/VoiceFx.tsx';
@@ -60,8 +62,9 @@ export function ServerSidebar({ serverId }: { serverId: ID }) {
   const channels = useStore(useShallow((s) => channelsOf(s, serverId)));
   const pins = useStore((s) => s.pins);
   const menuOpen = useStore((s) => s.menu?.kind === 'server' && s.menu.id === serverId && Boolean(s.menu.anchored));
+  const admin = useStore((s) => canI(s, serverId, 'manageChannels'));
+  const canInvite = useStore((s) => canI(s, serverId, 'invite'));
   if (!server) return <aside className="sidebar" />;
-  const admin = server.role !== 'member';
   // Fixados sobem para o topo (na ordem em que foram fixados) e saem da seção de origem.
   const pinned = pins.map((id) => channels.find((c) => c.id === id)).filter((c): c is Channel => Boolean(c));
   const isPinned = (c: Channel) => pins.includes(c.id);
@@ -88,10 +91,12 @@ export function ServerSidebar({ serverId }: { serverId: ID }) {
       </button>
 
       <div className="sidebar-scroll view-fade" key={serverId}>
-        <button className="invite-cta" onClick={() => openModal({ kind: 'invite', serverId })}>
-          <UserPlus size={16} weight="bold" />
-          Chamar a galera
-        </button>
+        {canInvite && (
+          <button className="invite-cta" onClick={() => openModal({ kind: 'invite', serverId })}>
+            <UserPlus size={16} weight="bold" />
+            Chamar a galera
+          </button>
+        )}
 
         {pinned.length > 0 && (
           <ChannelSection label="Fixados" icon={<PushPin size={11} weight="fill" />}>
@@ -250,6 +255,7 @@ function ChannelSection({
 function TextChannelRow({ channel, canSort }: { channel: Channel; canSort: boolean }) {
   const active = useStore((s) => s.view.kind === 'server' && s.view.channelId === channel.id);
   const unread = useStore((s) => !active && isUnread(s, channel));
+  const pings = useStore((s) => (active ? 0 : pingCount(s, channel.id)));
   const sort = useChannelSort(channel, canSort);
   return (
     <li className={sort.className.trim() || undefined} {...sort.target}>
@@ -268,7 +274,13 @@ function TextChannelRow({ channel, canSort }: { channel: Channel; canSort: boole
           <Hash size={17} weight="bold" className="ch-icon" />
         )}
         <span className="ch-name">{channel.name}</span>
-        {unread && <i className="ch-unread" aria-label="mensagens novas" />}
+        {pings > 0 ? (
+          <span className="ping-badge mono" aria-label={`te chamaram ${pings} ${pings === 1 ? 'vez' : 'vezes'}`}>
+            @{pings > 9 ? '9+' : pings}
+          </span>
+        ) : (
+          unread && <i className="ch-unread" aria-label="mensagens novas" />
+        )}
       </button>
     </li>
   );
@@ -358,6 +370,7 @@ function VoiceChannelRow({ channel, canSort }: { channel: Channel; canSort: bool
   const live = occupants.some((o) => o.streaming);
   // Mensagem nova no chat da sala (que não estou vendo agora).
   const chatUnread = useStore((s) => !(viewing && s.voiceChatOpen) && isUnread(s, channel));
+  const pings = useStore((s) => (viewing && s.voiceChatOpen ? 0 : pingCount(s, channel.id)));
   const song = useStore((s) => {
     const m = s.music[channel.id];
     return m?.playing && m.queue[m.index] ? `${m.queue[m.index].name} · ${m.queue[m.index].artists}` : null;
@@ -386,7 +399,11 @@ function VoiceChannelRow({ channel, canSort }: { channel: Channel; canSort: bool
       >
         <SpeakerHigh size={17} weight={mine ? 'fill' : 'bold'} className="ch-icon" />
         <span className="ch-name">{channel.name}</span>
-        {chatUnread && (
+        {pings > 0 ? (
+          <span className="ping-badge mono" aria-label={`te chamaram ${pings} ${pings === 1 ? 'vez' : 'vezes'} no chat da sala`}>
+            @{pings > 9 ? '9+' : pings}
+          </span>
+        ) : chatUnread && (
           <span className="ch-chat-unread" data-tip="Mensagem nova no chat da sala" aria-label="mensagem nova no chat da sala">
             <ChatCircleDots size={14} weight="fill" />
           </span>
@@ -432,7 +449,7 @@ export function VoiceUserRow({ state: v, leaving = false }: { state: VoiceState;
     return Date.now() + s.clockOffset - v.joinedAt < 2500;
   });
   // Arrastar: eu mesmo sempre; os outros, se eu for dono/admin do servidor.
-  const canDrag = useStore((s) => !leaving && (v.userId === s.me?.id || ['owner', 'admin'].includes(s.servers[v.serverId]?.role ?? '')));
+  const canDrag = useStore((s) => !leaving && (v.userId === s.me?.id || canI(s, v.serverId, 'moveMembers')));
   const dragging = useVoiceDrag((s) => s.drag?.sessionId === v.sessionId);
   const effect = user?.voiceEffect ?? 'portal';
   const cls = [`fx-${effect}`, leaving ? 'is-leaving' : arriving ? 'is-arriving' : '', dragging ? 'is-drag-source' : ''].filter(Boolean).join(' ');

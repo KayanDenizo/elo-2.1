@@ -1,4 +1,4 @@
-import { ArrowDown, ChatCircleDots, Flag, Hash, PaperPlaneRight, PencilSimple, PushPin, Trash, UsersThree } from '@phosphor-icons/react';
+import { ArrowDown, ChatCircleDots, Flag, Hash, LockSimple, PaperPlaneRight, PencilSimple, PushPin, Trash, UsersThree } from '@phosphor-icons/react';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { LIMITS, type ID } from '../../../shared/protocol.ts';
@@ -7,11 +7,15 @@ import { fmtDay, fmtFull, fmtStamp, fmtTime, sameDay } from '../../lib/format.ts
 import { reducedMotion } from '../../lib/motion.ts';
 import { useSettings } from '../../lib/settings.ts';
 import { send } from '../../lib/socket.ts';
-import { get, markRead, openMenu, openModal, setState, takeUnreadMarker, toast, useStore, type ChatMessage } from '../../lib/store.ts';
+import { get, markRead, openMenu, openModal, pingsMe, setState, takeUnreadMarker, toast, useStore, type ChatMessage } from '../../lib/store.ts';
 import { Avatar, IconButton } from '../ui/index.tsx';
 import { AttachButton, DropOverlay, MessageImages, PendingTray, addImages, takeReadyImages, useImageDrop, usePendingImages } from './Attachments.tsx';
 import { pickImages } from '../../lib/image.ts';
-import { mentionsMe, renderMarkdown } from './markdown.tsx';
+import { renderMarkdown } from './markdown.tsx';
+import { activeMention, mentionOptions, MentionPicker, ReachStrip, useReach, type MentionOption } from './Mentions.tsx';
+import { decodeRoleMentions, encodeRoleMentions } from '../../../shared/perms.ts';
+import { canI, colorRole } from '../../lib/perms.ts';
+import type { CSSProperties } from 'react';
 
 // Rascunho por canal: trocar de canal (ou de servidor) não perde o que estava escrito.
 const drafts = new Map<ID, string>();
@@ -280,12 +284,11 @@ const MessageItem = memo(function MessageItem({ message: m, head, fresh }: { mes
   const author = useStore((s) => s.users[m.authorId]);
   const me = useStore((s) => s.me);
   const editing = useStore((s) => s.editing === m.id);
-  const canModerate = useStore((s) => {
-    const ch = s.channels[m.channelId];
-    return ch ? s.servers[ch.serverId]?.role !== 'member' : false;
-  });
+  const serverId = useStore((s) => s.channels[m.channelId]?.serverId);
+  const canModerate = useStore((s) => (serverId ? canI(s, serverId, 'manageMessages') : false));
+  const tag = useStore((s) => (serverId ? colorRole(s, serverId, m.authorId) : null));
   const mine = me?.id === m.authorId;
-  const mentioned = me && !mine ? mentionsMe(m.content, me.username) : false;
+  const mentioned = useStore((s) => !mine && pingsMe(s, m));
   // Só anima na primeira montagem; re-render (edição, confirmação) não repete.
   const [animate] = useState(fresh);
   const blocked = useStore((s) => s.blocked.includes(m.authorId));
@@ -324,6 +327,11 @@ const MessageItem = memo(function MessageItem({ message: m, head, fresh }: { mes
             <button className="msg-author" style={{ color: author?.accent }} onClick={() => openModal({ kind: 'profile', userId: m.authorId })}>
               {author?.displayName ?? 'alguém'}
             </button>
+            {tag && (
+              <span className="msg-role" style={{ '--rc': tag.color } as CSSProperties} title={`Cargo: ${tag.name}`}>
+                {tag.name}
+              </span>
+            )}
             <time className="msg-time mono" title={fmtFull(m.createdAt)}>
               {m.pending ? 'enviando…' : fmtStamp(m.createdAt)}
             </time>
@@ -334,7 +342,7 @@ const MessageItem = memo(function MessageItem({ message: m, head, fresh }: { mes
         ) : (
           (m.content || m.editedAt) && (
             <div className="msg-text">
-              {renderMarkdown(m.content, me?.username)}
+              {renderMarkdown(m.content, { me: me?.username, serverId, mentions: m.mentions })}
               {m.editedAt && (
                 <span className="msg-edited" title={fmtFull(m.editedAt)}>
                   (editada)
@@ -383,7 +391,10 @@ const MessageItem = memo(function MessageItem({ message: m, head, fresh }: { mes
 });
 
 function EditBox({ message, onDone }: { message: ChatMessage; onDone: () => void }) {
-  const [text, setText] = useState(message.content);
+  const serverId = useStore((s) => s.channels[message.channelId]?.serverId);
+  // cargos aparecem como "@Nome" enquanto edita
+  const [original] = useState(() => decodeRoleMentions(message.content, (serverId && get().servers[serverId]?.roles) || []));
+  const [text, setText] = useState(original);
   const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -398,8 +409,9 @@ function EditBox({ message, onDone }: { message: ChatMessage; onDone: () => void
     el.style.height = Math.min(el.scrollHeight, 300) + 'px';
   }, [text]);
   const save = async () => {
-    const content = text.trim();
-    if (!content || content === message.content) return onDone();
+    const raw = text.trim();
+    if (!raw || raw === original) return onDone();
+    const content = encodeForServer(serverId, raw);
     setBusy(true);
     try {
       await editMessage(message.id, content);
@@ -478,6 +490,14 @@ function TypingLine({ channelId }: { channelId: ID }) {
 }
 
 // -------------------------------------------------------- compositor -----
+/** "@Nome do Cargo" vira o código do cargo; o resto vai como está. */
+function encodeForServer(serverId: ID | undefined, text: string) {
+  if (!serverId || !text.includes('@')) return text;
+  const s = get();
+  const usernames = Object.keys(s.members[serverId] ?? {}).map((id) => s.users[id]?.username ?? '');
+  return encodeRoleMentions(text, s.servers[serverId]?.roles ?? [], usernames);
+}
+
 export function Composer({
   channelId,
   channelName,
@@ -496,6 +516,55 @@ export function Composer({
   const readyImages = images.filter((p) => p.status === 'ready').length;
   const ref = useRef<HTMLTextAreaElement>(null);
   const lastTyping = useRef(0);
+  const serverId = useStore((s) => s.channels[channelId]?.serverId);
+  const canWrite = useStore((s) => !serverId || canI(s, serverId, 'send'));
+  const canAttach = useStore((s) => !serverId || canI(s, serverId, 'attach'));
+
+  // ----- "@" -----
+  const [caret, setCaret] = useState(0);
+  const [dismissed, setDismissed] = useState(-1);
+  const [active, setActive] = useState(0);
+  const typed = serverId ? activeMention(text, caret) : null;
+  const mention = typed && typed.start !== dismissed ? typed : null;
+  const members = useStore((s) => (serverId ? s.members[serverId] : undefined));
+  const roles = useStore((s) => (serverId ? s.servers[serverId]?.roles : undefined));
+  const presence = useStore((s) => s.presence);
+  const groups = useMemo(
+    () => (mention && serverId ? mentionOptions(get(), serverId, mention.query) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mention?.query, mention?.start, serverId, members, roles, presence],
+  );
+  const flat = useMemo(() => groups.flatMap((g) => g.items), [groups]);
+  const firstFree = flat.findIndex((o) => !o.locked);
+  useEffect(() => setActive(Math.max(0, firstFree)), [mention?.query, mention?.start, firstFree]);
+  useEffect(() => {
+    if (!typed && dismissed !== -1) setDismissed(-1);
+  }, [typed, dismissed]);
+  const reach = useReach(serverId, text);
+
+  const pick = (o: MentionOption) => {
+    if (!mention || o.locked) return;
+    const insert = `@${o.insert} `;
+    const next = text.slice(0, mention.start) + insert + text.slice(caret);
+    const pos = mention.start + insert.length;
+    setText(next);
+    setCaret(pos);
+    requestAnimationFrame(() => {
+      const el = ref.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(pos, pos);
+    });
+  };
+  const move = (dir: 1 | -1) => {
+    if (!flat.length) return;
+    let i = active;
+    for (let n = 0; n < flat.length; n++) {
+      i = (i + dir + flat.length) % flat.length;
+      if (!flat[i].locked) break;
+    }
+    setActive(i);
+  };
 
   useEffect(() => {
     // No chat da sala o foco não é roubado: a pessoa pode estar usando os atalhos da call.
@@ -521,8 +590,9 @@ export function Composer({
     if (!content && !readyImages) return;
     const attachments = takeReadyImages(channelId);
     setText('');
+    setCaret(0);
     lastTyping.current = 0;
-    sendMessage(channelId, content, attachments).catch((err) => {
+    sendMessage(channelId, encodeForServer(serverId, content), attachments).catch((err) => {
       // Devolve o texto para a pessoa não perder o que escreveu.
       setText((t) => (t ? t : content));
       toast(err.message, 'error');
@@ -537,6 +607,24 @@ export function Composer({
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (mention && flat.length) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        return move(e.key === 'ArrowDown' ? 1 : -1);
+      }
+      if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+        e.preventDefault();
+        const o = flat[active];
+        if (o && !o.locked) pick(o);
+        else setDismissed(mention.start);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        return setDismissed(mention.start);
+      }
+    }
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       submit();
@@ -553,11 +641,24 @@ export function Composer({
   const remaining = LIMITS.messageMax - text.length;
   const canSend = Boolean(text.trim()) || readyImages > 0;
 
+  if (!canWrite) {
+    return (
+      <div className="composer">
+        <div className="composer-box is-locked" role="note">
+          <LockSimple size={16} weight="bold" />
+          <span>Seu cargo não deixa escrever aqui. Quem cuida dos cargos pode liberar.</span>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="composer">
+      {mention && flat.length > 0 && <MentionPicker groups={groups} active={active} onPick={pick} onHover={setActive} />}
       <PendingTray channelId={channelId} />
+      {reach && <ReachStrip reach={reach} />}
       <div className={`composer-box${canSend ? ' has-text' : ''}`}>
-        <AttachButton onPick={() => pickImages().then((files) => addImages(channelId, files))} />
+        {canAttach && <AttachButton onPick={() => pickImages().then((files) => addImages(channelId, files))} />}
         <textarea
           ref={ref}
           className="composer-input"
@@ -567,13 +668,18 @@ export function Composer({
           maxLength={LIMITS.messageMax}
           onChange={(e) => {
             setText(e.target.value);
+            setCaret(e.target.selectionStart ?? e.target.value.length);
             if (e.target.value && Date.now() - lastTyping.current > 2500) {
               lastTyping.current = Date.now();
               send({ op: 'typing', channelId });
             }
           }}
           onKeyDown={onKeyDown}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
+          onBlur={() => mention && setDismissed(mention.start)}
           onPaste={onPaste}
+          aria-expanded={Boolean(mention && flat.length)}
+          aria-autocomplete="list"
           aria-label={compact ? `Mensagem no chat da sala ${channelName}` : `Mensagem em #${channelName}`}
         />
         {remaining < 200 && <span className={`composer-count mono${remaining < 0 ? ' is-over' : ''}`}>{remaining}</span>}
@@ -583,7 +689,7 @@ export function Composer({
       </div>
       {!compact && (
       <p className="composer-hint">
-        <b>Enter</b> envia · <b>Shift+Enter</b> quebra linha · <b>↑</b> edita a última · <code>**negrito**</code> <code>`código`</code> <code>||spoiler||</code>
+        <b>Enter</b> envia · <b>Shift+Enter</b> quebra linha · <b>↑</b> edita a última · <b>@</b> marca alguém · <code>**negrito**</code> <code>`código`</code> <code>||spoiler||</code>
       </p>
       )}
     </div>

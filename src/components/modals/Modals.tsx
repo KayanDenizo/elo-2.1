@@ -12,7 +12,6 @@ import {
   joinInvite,
   kickMember,
   previewInvite,
-  setMemberRole,
   startDm,
   updateChannel,
   updateServer,
@@ -27,6 +26,9 @@ import { BanModal, DeleteAccountModal, NewRecoveryModal, RecoveryModal, ReportMo
 import { WhatsNewModal } from '../shell/WhatsNew.tsx';
 import { GoLiveModal } from '../voice/GoLiveModal.tsx';
 import { Avatar, Button, Field, Modal, Segmented, ServerIcon } from '../ui/index.tsx';
+import { MemberRoleChips, RolesEditor } from './RolesEditor.tsx';
+import { canI, isAbove, topFor } from '../../lib/perms.ts';
+import { Crown } from '@phosphor-icons/react';
 
 export function Modals() {
   const current = useStore((s) => s.modal);
@@ -54,7 +56,7 @@ function ModalSwitch({ modal }: { modal: ModalState }) {
     case 'edit-channel':
       return <ChannelModal onClose={close} channelId={modal.channelId} />;
     case 'server-settings':
-      return <ServerSettings onClose={close} serverId={modal.serverId} initialTab={modal.tab} />;
+      return <ServerSettings onClose={close} serverId={modal.serverId} initialTab={modal.tab} roleId={modal.roleId} />;
     case 'go-live':
       return <GoLiveModal />;
     case 'profile':
@@ -464,15 +466,34 @@ function ChannelModal({ onClose, serverId, type, channelId }: { onClose: () => v
 }
 
 // ------------------------------------------------ configurações servidor -
-function ServerSettings({ onClose, serverId, initialTab }: { onClose: () => void; serverId: ID; initialTab?: 'overview' | 'members' | 'bans' }) {
+type SettingsTab = 'overview' | 'roles' | 'members' | 'bans';
+
+function ServerSettings({ onClose, serverId, initialTab, roleId }: { onClose: () => void; serverId: ID; initialTab?: SettingsTab; roleId?: ID }) {
   const server = useStore((s) => s.servers[serverId]);
-  const [tab, setTab] = useState<'overview' | 'members' | 'bans'>(initialTab ?? 'overview');
+  const can = useStore(
+    useShallow((s) => ({
+      overview: canI(s, serverId, 'manageServer'),
+      roles: canI(s, serverId, 'manageRoles'),
+      members: canI(s, serverId, 'manageRoles') || canI(s, serverId, 'kick') || canI(s, serverId, 'ban'),
+      bans: canI(s, serverId, 'ban'),
+    })),
+  );
+  const tabs = (
+    [
+      { value: 'overview', label: 'Visão geral' },
+      { value: 'roles', label: 'Cargos' },
+      { value: 'members', label: 'Membros' },
+      { value: 'bans', label: 'Banidos' },
+    ] as { value: SettingsTab; label: string }[]
+  ).filter((t) => can[t.value]);
+  const [picked, setTab] = useState<SettingsTab>(initialTab ?? 'overview');
+  const tab = tabs.some((t) => t.value === picked) ? picked : (tabs[0]?.value ?? 'overview');
   const [name, setName] = useState(server?.name ?? '');
   const [accent, setAccent] = useState(server?.accent ?? ACCENTS[0]);
   const [icon, setIcon] = useState<string | null>(server?.icon ?? null);
   const [busy, setBusy] = useState(false);
+  const owner = useStore((s) => s.servers[serverId]?.ownerId === s.me?.id);
   if (!server) return null;
-  const owner = server.role === 'owner';
   const dirty = name !== server.name || accent !== server.accent || icon !== server.icon;
 
   const save = async () => {
@@ -491,9 +512,10 @@ function ServerSettings({ onClose, serverId, initialTab }: { onClose: () => void
       title={server.name}
       eyebrow="configurações do servidor"
       onClose={onClose}
-      width={600}
+      width={tab === 'roles' ? 880 : 600}
+      className={tab === 'roles' ? 'is-roles' : ''}
       footer={
-        tab === 'overview' ? (
+        tab === 'overview' && can.overview ? (
           <>
             {owner && (
               <Button
@@ -524,17 +546,10 @@ function ServerSettings({ onClose, serverId, initialTab }: { onClose: () => void
         ) : undefined
       }
     >
-      <Segmented
-        label="Seção"
-        value={tab}
-        onChange={setTab}
-        options={[
-          { value: 'overview', label: 'Visão geral' },
-          { value: 'members', label: 'Membros' },
-          { value: 'bans', label: 'Banidos' },
-        ]}
-      />
-      {tab === 'overview' ? (
+      {tabs.length > 1 && <Segmented label="Seção" value={tab} onChange={setTab} options={tabs} />}
+      {tab === 'roles' ? (
+        <RolesEditor serverId={serverId} initialRole={roleId} />
+      ) : tab === 'overview' ? (
         <div className="form-stack">
           <div className="icon-picker-row">
             <IconPicker value={icon} onChange={setIcon} fallback={{ name, accent }} />
@@ -592,64 +607,61 @@ export function Swatches({
 function MemberAdmin({ serverId }: { serverId: ID }) {
   const members = useStore(useShallow((s) => Object.values(s.members[serverId] ?? {})));
   const users = useStore((s) => s.users);
-  const myRole = useStore((s) => s.servers[serverId]?.role);
-  const meId = useStore((s) => s.me?.id);
-  const order = { owner: 0, admin: 1, member: 2 };
+  const ownerId = useStore((s) => s.servers[serverId]?.ownerId);
+  const tops = useStore(useShallow((s) => members.map((m) => topFor(s, serverId, m.userId))));
+  const top = new Map(members.map((m, i) => [m.userId, tops[i]]));
   return (
     <ul className="member-admin">
       {[...members]
-        .sort((a, b) => order[a.role] - order[b.role] || (users[a.userId]?.displayName ?? '').localeCompare(users[b.userId]?.displayName ?? ''))
-        .map((m) => {
-          const u = users[m.userId];
-          const canKick = m.userId !== meId && m.role !== 'owner' && (myRole === 'owner' || (myRole === 'admin' && m.role === 'member'));
-          return (
-            <li key={m.userId}>
-              <Avatar user={u} size={34} />
-              <span className="grow">
-                <strong>{u?.displayName}</strong>
-                <small className="mono">@{u?.username}</small>
-              </span>
-              {myRole === 'owner' && m.role !== 'owner' ? (
-                <Segmented
-                  label="Papel"
-                  value={m.role === 'admin' ? 'admin' : 'member'}
-                  onChange={(role) => setMemberRole(serverId, m.userId, role).catch((err) => toast(err.message, 'error'))}
-                  options={[
-                    { value: 'member', label: 'Membro' },
-                    { value: 'admin', label: 'Admin' },
-                  ]}
-                />
-              ) : (
-                <span className="role-chip label">{m.role === 'owner' ? 'dono' : m.role === 'admin' ? 'admin' : 'membro'}</span>
-              )}
-              {canKick && (
-                <Button
-                  size="sm"
-                  variant="quiet"
-                  className="is-danger"
-                  onClick={() =>
-                    openModal({
-                      kind: 'confirm',
-                      title: `Remover ${u?.displayName}?`,
-                      body: 'A pessoa sai do servidor. Ela pode voltar se receber outro convite.',
-                      confirm: 'Remover',
-                      danger: true,
-                      onConfirm: () => kickMember(serverId, m.userId),
-                    })
-                  }
-                >
-                  Remover
-                </Button>
-              )}
-              {canKick && (
-                <Button size="sm" variant="quiet" className="is-danger" onClick={() => openModal({ kind: 'ban', serverId, userId: m.userId })}>
-                  Banir
-                </Button>
-              )}
-            </li>
-          );
-        })}
+        .sort((a, b) => (top.get(b.userId) ?? 0) - (top.get(a.userId) ?? 0) || (users[a.userId]?.displayName ?? '').localeCompare(users[b.userId]?.displayName ?? ''))
+        .map((m) => (
+          <MemberAdminRow key={m.userId} serverId={serverId} userId={m.userId} owner={m.userId === ownerId} />
+        ))}
     </ul>
+  );
+}
+
+function MemberAdminRow({ serverId, userId, owner }: { serverId: ID; userId: ID; owner: boolean }) {
+  const u = useStore((s) => s.users[userId]);
+  const meId = useStore((s) => s.me?.id);
+  const above = useStore((s) => isAbove(s, serverId, userId));
+  const canKick = useStore((s) => canI(s, serverId, 'kick')) && above && userId !== meId;
+  const canBan = useStore((s) => canI(s, serverId, 'ban')) && above && userId !== meId;
+  return (
+    <li>
+      <Avatar user={u} size={34} />
+      <span className="grow member-admin-who">
+        <strong>
+          {u?.displayName}
+          {owner && <Crown size={13} weight="fill" className="role-icon is-owner" aria-label="dono" />}
+        </strong>
+        <MemberRoleChips serverId={serverId} userId={userId} empty={<small className="mono">@{u?.username}</small>} />
+      </span>
+      {canKick && (
+        <Button
+          size="sm"
+          variant="quiet"
+          className="is-danger"
+          onClick={() =>
+            openModal({
+              kind: 'confirm',
+              title: `Remover ${u?.displayName}?`,
+              body: 'A pessoa sai do servidor. Ela pode voltar se receber outro convite.',
+              confirm: 'Remover',
+              danger: true,
+              onConfirm: () => kickMember(serverId, userId),
+            })
+          }
+        >
+          Remover
+        </Button>
+      )}
+      {canBan && (
+        <Button size="sm" variant="quiet" className="is-danger" onClick={() => openModal({ kind: 'ban', serverId, userId })}>
+          Banir
+        </Button>
+      )}
+    </li>
   );
 }
 

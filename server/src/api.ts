@@ -7,7 +7,8 @@ import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { z } from 'zod';
-import { ACCENTS, LIMITS, PORTAL_COLORS, TERMS_VERSION, VOICE_EFFECTS, type ApiError, type Message, type Role } from '../../shared/protocol.ts';
+import { ACCENTS, LIMITS, PORTAL_COLORS, TERMS_VERSION, VOICE_EFFECTS, type ApiError, type Message } from '../../shared/protocol.ts';
+import { ALL_PERMS, cleanRoleName, hasPerm, RESERVED_USERNAMES, SPECIAL_MENTIONS, type PermKey } from '../../shared/perms.ts';
 import { allow, burnPasswordTime, hashPassword, hashRecovery, hashToken, newRecoveryCode, newToken, sameHash, verifyPassword } from './auth.ts';
 import { config } from './config.ts';
 import { toMe, type ServerTemplate, type Store, type UserRow } from './db.ts';
@@ -49,6 +50,15 @@ const channelName = z
   .trim()
   .min(1, 'Dê um nome ao canal.')
   .max(LIMITS.channelNameMax, `No máximo ${LIMITS.channelNameMax} caracteres.`);
+
+const roleName = z
+  .string()
+  .transform(cleanRoleName)
+  .refine((n) => n.length > 0, 'Dê um nome ao cargo.')
+  .refine((n) => n.length <= LIMITS.roleNameMax, `No máximo ${LIMITS.roleNameMax} caracteres.`)
+  .refine((n) => !(SPECIAL_MENTIONS as readonly string[]).includes(n.toLowerCase()), 'Esse nome é das menções @todos e @online.');
+const roleColor = z.string().regex(/^(#[0-9A-Fa-f]{6})?$/, 'Cor inválida.');
+const perms = z.number().int().min(0).max(ALL_PERMS);
 
 const schemas = {
   register: z.object({
@@ -119,6 +129,16 @@ const schemas = {
     expiresInHours: z.number().min(1).max(24 * 30).nullable().default(168),
   }),
   role: z.object({ role: z.enum(['admin', 'member']) }),
+  newRole: z.object({ name: roleName, color: roleColor.optional(), perms: perms.optional(), hoist: z.boolean().optional(), mentionable: z.boolean().optional() }),
+  editRole: z.object({
+    name: roleName.optional(),
+    color: roleColor.optional(),
+    perms: perms.optional(),
+    hoist: z.boolean().optional(),
+    mentionable: z.boolean().optional(),
+  }),
+  roleOrder: z.object({ ids: z.array(z.string().min(1).max(64)).max(LIMITS.rolesPerServer) }),
+  basePerms: z.object({ perms }),
   channelOrder: z.object({
     type: z.enum(['text', 'voice']),
     ids: z.array(z.string().min(1).max(64)).min(1).max(LIMITS.channelsPerServer),
@@ -210,7 +230,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     if (!allow(`register:${clientKey(c)}`, 5, 1 / 300)) fail(429, 'slow_down', 'Muitas contas criadas daqui. Espere um pouco.');
     const input = await body(c, schemas.register);
     // Nome de quem cuida das denúncias não pode ser pego por outra pessoa.
-    if (store.userByUsername(input.username) || config.adminUsers.includes(input.username)) {
+    if (store.userByUsername(input.username) || config.adminUsers.includes(input.username) || RESERVED_USERNAMES.includes(input.username)) {
       fail(409, 'taken', 'Esse nome de usuário já tem dono.', 'username');
     }
     const recoveryCode = input.recovery ? newRecoveryCode() : undefined;
@@ -313,19 +333,62 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
   });
 
   // ------------------------------------------------------------ helpers ---
-  function requireMember(serverId: string, userId: string, roles?: Role[]) {
+  /** Membro do servidor; com `perm`, também precisa ter a permissão. */
+  function requireMember(serverId: string, userId: string, perm?: PermKey) {
     const m = store.member(serverId, userId);
     if (!m) fail(404, 'not_found', 'Servidor não encontrado.');
-    if (roles && !roles.includes(m!.role)) fail(403, 'forbidden', 'Você não tem permissão para isso.');
+    if (perm && !hasPerm(store.permsOf(serverId, userId), perm)) fail(403, 'forbidden', 'Seu cargo não deixa fazer isso.');
     return m!;
   }
 
-  function requireChannel(channelId: string, userId: string, roles?: Role[]) {
+  function requireChannel(channelId: string, userId: string, perm?: PermKey) {
     const ch = store.channel(channelId);
     if (!ch) fail(404, 'not_found', 'Canal não encontrado.');
-    const member = requireMember(ch!.serverId, userId, roles);
+    const member = requireMember(ch!.serverId, userId, perm);
     return { ch: ch!, member };
   }
+
+  const can = (serverId: string, userId: string, perm: PermKey) => hasPerm(store.permsOf(serverId, userId), perm);
+
+  /** Mexer em alguém só vale para quem está abaixo de você (o dono está acima de todos). */
+  function requireAbove(serverId: string, actorId: string, targetId: string) {
+    if (store.topOf(serverId, actorId) <= store.topOf(serverId, targetId)) {
+      fail(403, 'forbidden', 'Essa pessoa está no mesmo nível ou acima de você na hierarquia.');
+    }
+  }
+
+  /** Cargo do servidor que eu posso editar: abaixo do meu cargo mais alto. */
+  function requireRole(roleId: string, userId: string) {
+    const role = store.role(roleId);
+    if (!role) fail(404, 'not_found', 'Esse cargo não existe mais.');
+    requireMember(role!.serverId, userId, 'manageRoles');
+    if (role!.position >= store.topOf(role!.serverId, userId)) fail(403, 'forbidden', 'Esse cargo está no mesmo nível ou acima do seu.');
+    return role!;
+  }
+
+  /** Só dá ou tira permissão que você mesmo tem. */
+  function requireOwnPerms(serverId: string, userId: string, changed: number) {
+    if (changed & ~store.permsOf(serverId, userId)) fail(403, 'forbidden', 'Você não pode mexer numa permissão que não tem.');
+  }
+
+  function requireUniqueRoleName(serverId: string, name: string, except?: string) {
+    if (store.rolesOf(serverId).some((r) => r.id !== except && r.name.toLowerCase() === name.toLowerCase())) {
+      fail(409, 'taken', 'Já existe um cargo com esse nome.', 'name');
+    }
+  }
+
+  /**
+   * Avisa todo mundo da lista nova de cargos. Quem ganhou ou perdeu o "admin"
+   * de antes (o app antigo decide a tela por ele) recebe o membro atualizado.
+   */
+  function broadcastRoles(serverId: string, before?: Map<string, string>) {
+    hub.toServer(serverId, { t: 'roles.update', serverId, roles: store.rolesOf(serverId), basePerms: store.basePerms(serverId) });
+    if (!before) return;
+    for (const member of store.membersOf(serverId)) {
+      if (before.get(member.userId) !== member.role) hub.toServer(serverId, { t: 'member.update', member });
+    }
+  }
+  const legacySnapshot = (serverId: string) => new Map(store.membersOf(serverId).map((m) => [m.userId, m.role]));
 
   // ----------------------------------------------------------- servers ---
   app.post('/servers', async (c) => {
@@ -349,7 +412,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
   app.patch('/servers/:id', async (c) => {
     const me = c.get('user');
     const id = c.req.param('id');
-    requireMember(id, me.id, ['owner', 'admin']);
+    requireMember(id, me.id, 'manageServer');
     const patch = await body(c, schemas.updateServer);
     const server = store.updateServer(id, patch);
     hub.toServer(id, { t: 'server.update', server });
@@ -359,7 +422,8 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
   app.delete('/servers/:id', (c) => {
     const me = c.get('user');
     const id = c.req.param('id');
-    requireMember(id, me.id, ['owner']);
+    requireMember(id, me.id);
+    if (store.serverRow(id)!.owner_id !== me.id) fail(403, 'forbidden', 'Só o dono apaga o servidor.');
     const former = store.memberIds(id);
     store.deleteServer(id);
     hub.serverDeleted(id, former);
@@ -378,22 +442,121 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
   app.patch('/servers/:id/members/:userId', async (c) => {
     const me = c.get('user');
     const id = c.req.param('id');
-    requireMember(id, me.id, ['owner']);
+    // App antigo: "Tornar admin / Tirar admin", só para o dono.
+    requireMember(id, me.id);
+    if (store.serverRow(id)!.owner_id !== me.id) fail(403, 'forbidden', 'Você não tem permissão para isso.');
     const target = requireMember(id, c.req.param('userId'));
     if (target.role === 'owner') fail(400, 'owner', 'O dono continua dono.');
     const { role } = await body(c, schemas.role);
-    const member = store.setRole(id, target.userId, role);
+    const rolesBefore = store.roleCount(id);
+    const member = store.setLegacyRole(id, target.userId, role);
+    if (store.roleCount(id) !== rolesBefore) broadcastRoles(id);
     hub.toServer(id, { t: 'member.update', member });
     return c.json(member);
   });
 
+  // ----------------------------------------------------------- cargos ---
+  app.post('/servers/:id/roles', async (c) => {
+    const me = c.get('user');
+    const id = c.req.param('id');
+    requireMember(id, me.id, 'manageRoles');
+    const input = await body(c, schemas.newRole);
+    if (store.roleCount(id) >= LIMITS.rolesPerServer) fail(403, 'limit', `No máximo ${LIMITS.rolesPerServer} cargos por servidor.`);
+    requireUniqueRoleName(id, input.name);
+    requireOwnPerms(id, me.id, input.perms ?? 0);
+    const before = legacySnapshot(id);
+    const role = store.createRole(id, input);
+    broadcastRoles(id, before);
+    return c.json(role, 201);
+  });
+
+  app.patch('/roles/:id', async (c) => {
+    const me = c.get('user');
+    const role = requireRole(c.req.param('id'), me.id);
+    const patch = await body(c, schemas.editRole);
+    if (patch.name !== undefined) requireUniqueRoleName(role.serverId, patch.name, role.id);
+    if (patch.perms !== undefined) requireOwnPerms(role.serverId, me.id, patch.perms ^ role.perms);
+    const before = legacySnapshot(role.serverId);
+    const updated = store.updateRole(role.id, patch);
+    broadcastRoles(role.serverId, before);
+    return c.json(updated);
+  });
+
+  app.delete('/roles/:id', (c) => {
+    const me = c.get('user');
+    const role = requireRole(c.req.param('id'), me.id);
+    const holders = store.roleMemberIds(role.id);
+    const before = legacySnapshot(role.serverId);
+    store.deleteRole(role.id);
+    broadcastRoles(role.serverId, before);
+    // quem tinha o cargo: o membro chega sem ele
+    for (const userId of holders) {
+      const member = store.member(role.serverId, userId);
+      if (member && before.get(userId) === member.role) hub.toServer(role.serverId, { t: 'member.update', member });
+    }
+    return c.json({ ok: true });
+  });
+
+  /** Arrastar na hierarquia: todos os cargos, do mais alto para o mais baixo. */
+  app.patch('/servers/:id/role-order', async (c) => {
+    const me = c.get('user');
+    const id = c.req.param('id');
+    requireMember(id, me.id, 'manageRoles');
+    const { ids } = await body(c, schemas.roleOrder);
+    const current = store.rolesOf(id);
+    const same = ids.length === current.length && new Set(ids).size === ids.length && current.every((r) => ids.includes(r.id));
+    if (!same) fail(409, 'stale', 'Os cargos mudaram enquanto você arrastava. Tente de novo.');
+    // o que está no seu nível ou acima não sai do lugar
+    const top = store.topOf(id, me.id);
+    for (const r of current) {
+      const next = ids.length - ids.indexOf(r.id);
+      if (r.position >= top && next !== r.position) fail(403, 'forbidden', 'Você só mexe nos cargos abaixo do seu.');
+    }
+    store.reorderRoles(id, ids);
+    broadcastRoles(id);
+    return c.json({ roles: store.rolesOf(id) });
+  });
+
+  /** O que "todos" pode. */
+  app.patch('/servers/:id/base-perms', async (c) => {
+    const me = c.get('user');
+    const id = c.req.param('id');
+    requireMember(id, me.id, 'manageRoles');
+    const input = await body(c, schemas.basePerms);
+    requireOwnPerms(id, me.id, input.perms ^ store.basePerms(id));
+    const before = legacySnapshot(id);
+    store.setBasePerms(id, input.perms);
+    broadcastRoles(id, before);
+    return c.json({ basePerms: input.perms });
+  });
+
+  /** Dar (PUT) ou tirar (DELETE) um cargo de alguém. */
+  function memberRoleRoute(add: boolean) {
+    return (c: Context<Env>) => {
+      const me = c.get('user');
+      const id = c.req.param('id')!;
+      const userId = c.req.param('userId')!;
+      const role = requireRole(c.req.param('roleId')!, me.id);
+      if (role.serverId !== id) fail(404, 'not_found', 'Esse cargo não é deste servidor.');
+      requireMember(id, userId);
+      if (userId !== me.id) requireAbove(id, me.id, userId);
+      if (add) store.addMemberRole(id, userId, role.id);
+      else store.removeMemberRole(id, userId, role.id);
+      const member = store.member(id, userId)!;
+      hub.toServer(id, { t: 'member.update', member });
+      return c.json(member);
+    };
+  }
+  app.put('/servers/:id/members/:userId/roles/:roleId', memberRoleRoute(true));
+  app.delete('/servers/:id/members/:userId/roles/:roleId', memberRoleRoute(false));
+
   app.delete('/servers/:id/members/:userId', (c) => {
     const me = c.get('user');
     const id = c.req.param('id');
-    const actor = requireMember(id, me.id, ['owner', 'admin']);
+    requireMember(id, me.id, 'kick');
     const target = requireMember(id, c.req.param('userId'));
     if (target.role === 'owner') fail(403, 'forbidden', 'Não dá para remover o dono do servidor.');
-    if (target.role === 'admin' && actor.role !== 'owner') fail(403, 'forbidden', 'Só o dono remove administradores.');
+    requireAbove(id, me.id, target.userId);
     expel(store, hub, id, target.userId);
     return c.json({ ok: true });
   });
@@ -402,7 +565,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
   app.post('/servers/:id/channels', async (c) => {
     const me = c.get('user');
     const id = c.req.param('id');
-    requireMember(id, me.id, ['owner', 'admin']);
+    requireMember(id, me.id, 'manageChannels');
     const input = await body(c, schemas.createChannel);
     if (store.channelCount(id) >= LIMITS.channelsPerServer) fail(403, 'limit', 'Esse servidor já tem canais demais.');
     const name = input.type !== 'voice' ? slugChannel(input.name) : input.name;
@@ -415,7 +578,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
   app.patch('/servers/:id/channel-order', async (c) => {
     const me = c.get('user');
     const id = c.req.param('id');
-    requireMember(id, me.id, ['owner', 'admin']);
+    requireMember(id, me.id, 'manageChannels');
     const input = await body(c, schemas.channelOrder);
     // a lista de tarefas mora na seção de texto: entra na mesma ordem
     const current = store.channelsOf(id).filter((ch) => (input.type === 'voice' ? ch.type === 'voice' : ch.type !== 'voice')).map((ch) => ch.id);
@@ -428,7 +591,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
 
   app.patch('/channels/:id', async (c) => {
     const me = c.get('user');
-    const { ch } = requireChannel(c.req.param('id'), me.id, ['owner', 'admin']);
+    const { ch } = requireChannel(c.req.param('id'), me.id, 'manageChannels');
     const patch = await body(c, schemas.updateChannel);
     if (patch.name && ch.type !== 'voice') patch.name = slugChannel(patch.name);
     const channel = store.updateChannel(ch.id, patch);
@@ -438,7 +601,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
 
   app.delete('/channels/:id', (c) => {
     const me = c.get('user');
-    const { ch } = requireChannel(c.req.param('id'), me.id, ['owner', 'admin']);
+    const { ch } = requireChannel(c.req.param('id'), me.id, 'manageChannels');
     const remaining = store.channelsOf(ch.serverId).filter((x) => x.type === 'text' && x.id !== ch.id);
     if (ch.type === 'text' && remaining.length === 0) fail(400, 'last', 'O servidor precisa de pelo menos um canal de texto.');
     hub.kickChannelVoice(ch.id);
@@ -460,12 +623,13 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
 
   app.post('/channels/:id/messages', async (c) => {
     const me = c.get('user');
-    const { ch } = requireChannel(c.req.param('id'), me.id);
+    const { ch } = requireChannel(c.req.param('id'), me.id, 'send');
     if (ch.type === 'tasks') fail(400, 'tasks', 'Esse canal é uma lista de tarefas. Atualize a Sintonia para usar.');
     if (!allow(`msg:${me.id}`, 8, 2)) fail(429, 'slow_down', 'Calma! Você está mandando mensagens rápido demais.');
     const input = await body(c, schemas.message);
+    if (input.attachments.length && !can(ch.serverId, me.id, 'attach')) fail(403, 'forbidden', 'Seu cargo não deixa mandar imagens.');
     requireOwnUploads(input.attachments, me.id);
-    const created = store.createMessage(ch.id, me.id, input.content);
+    const created = store.createMessage(ch.id, me.id, input.content, store.resolveMentions(ch.serverId, me.id, input.content));
     store.claimAttachments(input.attachments, me.id, created.id);
     const message = store.message(created.id)!;
     hub.toServer(ch.serverId, { t: 'message.create', message, author: store.publicUser(me.id)! });
@@ -496,6 +660,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
   app.post('/channels/:id/tasks', async (c) => {
     const me = c.get('user');
     const { ch } = requireTaskChannel(c.req.param('id'), me.id);
+    if (!can(ch.serverId, me.id, 'send')) fail(403, 'forbidden', 'Seu cargo não deixa escrever aqui.');
     if (!allow(`task:${me.id}`, 20, 2)) fail(429, 'slow_down', 'Calma! Muitas tarefas de uma vez.');
     const input = await body(c, schemas.newTask);
     if (store.taskCount(ch.id) >= LIMITS.tasksPerChannel) fail(403, 'limit', `Essa lista já tem ${LIMITS.tasksPerChannel} tarefas, o máximo.`);
@@ -506,10 +671,10 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
 
   app.patch('/tasks/:id', async (c) => {
     const me = c.get('user');
-    const { task, ch, member } = requireTask(c.req.param('id'), me.id);
+    const { task, ch } = requireTask(c.req.param('id'), me.id);
     if (!allow(`task:${me.id}`, 30, 3)) fail(429, 'slow_down', 'Calma! Muitas mudanças de uma vez.');
     const patch = await body(c, schemas.editTask);
-    if (patch.text !== undefined && task.createdBy !== me.id && member.role === 'member') {
+    if (patch.text !== undefined && task.createdBy !== me.id && !can(ch.serverId, me.id, 'manageTasks')) {
       fail(403, 'forbidden', 'Só quem criou a tarefa (ou um admin) muda o texto dela.');
     }
     const updated = store.updateTask(task.id, patch, me.id);
@@ -519,8 +684,8 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
 
   app.delete('/tasks/:id', (c) => {
     const me = c.get('user');
-    const { task, ch, member } = requireTask(c.req.param('id'), me.id);
-    if (task.createdBy !== me.id && member.role === 'member') fail(403, 'forbidden', 'Só quem criou a tarefa (ou um admin) apaga ela.');
+    const { task, ch } = requireTask(c.req.param('id'), me.id);
+    if (task.createdBy !== me.id && !can(ch.serverId, me.id, 'manageTasks')) fail(403, 'forbidden', 'Só quem criou a tarefa (ou um admin) apaga ela.');
     store.deleteTask(task.id);
     hub.toServer(ch.serverId, { t: 'task.delete', serverId: ch.serverId, channelId: ch.id, taskId: task.id });
     return c.json({ ok: true });
@@ -534,7 +699,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
    */
   app.post('/channels/:id/to-tasks', (c) => {
     const me = c.get('user');
-    const { ch } = requireChannel(c.req.param('id'), me.id, ['owner', 'admin']);
+    const { ch } = requireChannel(c.req.param('id'), me.id, 'manageChannels');
     if (ch.type !== 'text') fail(400, 'not_text', 'Só canal de texto vira lista de tarefas.');
     if (store.channelCount(ch.serverId) >= LIMITS.channelsPerServer) fail(403, 'limit', 'Esse servidor já tem canais demais.');
     const items = store
@@ -678,7 +843,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
       if (msg.authorId !== me.id) fail(403, 'forbidden', 'Só quem escreveu pode editar.');
       const { content } = await body(c, schemas.edit);
       checkEdit(msg, content);
-      const message = store.editMessage(msg.id, content);
+      const message = store.editMessage(msg.id, content, store.resolveMentions(ch.serverId, me.id, content));
       hub.toServer(ch.serverId, { t: 'message.update', message });
       return c.json(message);
     }
@@ -699,8 +864,8 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     const id = c.req.param('id');
     const msg = store.message(id);
     if (msg) {
-      const { member } = requireChannel(msg.channelId, me.id);
-      if (msg.authorId !== me.id && member.role === 'member') fail(403, 'forbidden', 'Você não pode apagar isso.');
+      const { ch } = requireChannel(msg.channelId, me.id);
+      if (msg.authorId !== me.id && !can(ch.serverId, me.id, 'manageMessages')) fail(403, 'forbidden', 'Você não pode apagar isso.');
       removeMessage(store, hub, msg);
     } else {
       const dm = store.dmMessage(id);
@@ -718,7 +883,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
   app.post('/servers/:id/invites', async (c) => {
     const me = c.get('user');
     const id = c.req.param('id');
-    requireMember(id, me.id);
+    requireMember(id, me.id, 'invite');
     const input = await body(c, schemas.invite);
     const expiresAt = input.expiresInHours ? Date.now() + input.expiresInHours * 3_600_000 : null;
     return c.json(store.createInvite(id, me.id, input.maxUses, expiresAt), 201);
@@ -795,7 +960,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     return c.json({ track });
   });
 
-  mountSafety(app, { store, hub, uploads, requireMember });
+  mountSafety(app, { store, hub, uploads, requireMember, requireAbove });
 
   return app;
 }

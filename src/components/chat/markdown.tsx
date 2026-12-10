@@ -1,9 +1,21 @@
 // Markdown mínimo e seguro: gera nós React (nunca innerHTML).
 //   ```bloco```  `código`  **negrito**  *itálico*  ~~riscado~~  ||spoiler||
-//   links http(s) e @menções.
-import { Fragment, useState, type ReactNode } from 'react';
+//   links http(s) e menções: @pessoa, <@&cargo>, @todos e @online.
+import { Fragment, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import type { ID, Mentions, PublicUser } from '../../../shared/protocol.ts';
+import { openMenu, openModal, useStore } from '../../lib/store.ts';
 
-const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(~~[^~\n]+~~)|(\|\|[^|\n]+\|\|)|(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])|(@[a-z0-9_.]{3,24})/gi;
+const INLINE =
+  /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(~~[^~\n]+~~)|(\|\|[^|\n]+\|\|)|(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])|(<@&[A-Za-z0-9_-]{1,64}>)|((?<![\w@])@(?:todos|online)(?![\w]|\.\w))|((?<![\w@])@[a-z0-9_.]{3,24})/gi;
+
+export interface MdOptions {
+  /** meu nome de usuário (pinta a menção a mim) */
+  me?: string;
+  /** servidor do canal: dá nome e cor aos cargos */
+  serverId?: ID | null;
+  /** quem a mensagem chama de verdade (o servidor conferiu) */
+  mentions?: Mentions;
+}
 
 function Spoiler({ children }: { children: ReactNode }) {
   const [shown, setShown] = useState(false);
@@ -26,7 +38,67 @@ function Spoiler({ children }: { children: ReactNode }) {
   );
 }
 
-function inline(text: string, me: string | undefined, keyBase: string): ReactNode[] {
+// "@nome" → id da pessoa. O índice só é refeito quando a lista de usuários muda.
+let indexed: Record<ID, PublicUser> | null = null;
+const byName = new Map<string, ID>();
+export function userIdByName(users: Record<ID, PublicUser>, name: string): ID | undefined {
+  if (users !== indexed) {
+    byName.clear();
+    for (const u of Object.values(users)) byName.set(u.username.toLowerCase(), u.id);
+    indexed = users;
+  }
+  return byName.get(name.toLowerCase());
+}
+
+function UserMention({ raw, me }: { raw: string; me?: string }) {
+  // "@kayan." no fim da frase: o ponto é pontuação
+  const name = raw.slice(1);
+  const trimmed = name.replace(/\.+$/, '');
+  const user = useStore((s) => {
+    const id = userIdByName(s.users, name) ?? (trimmed.length >= 3 ? userIdByName(s.users, trimmed) : undefined);
+    return id ? s.users[id] : undefined;
+  });
+  if (!user) return <span className="md-mention">{raw}</span>;
+  const rest = name.length > user.username.length ? name.slice(user.username.length) : '';
+  const mine = me && user.username.toLowerCase() === me.toLowerCase();
+  return (
+    <>
+      <button
+        type="button"
+        className={`md-mention is-user${mine ? ' is-me' : ''}`}
+        style={{ '--mc': user.accent } as CSSProperties}
+        title={`@${user.username}`}
+        onClick={() => openModal({ kind: 'profile', userId: user.id })}
+      >
+        @{user.displayName}
+      </button>
+      {rest}
+    </>
+  );
+}
+
+function RoleMention({ id, serverId, pinged }: { id: ID; serverId?: ID | null; pinged: boolean }) {
+  const role = useStore((s) => (serverId ? s.servers[serverId]?.roles?.find((r) => r.id === id) : undefined));
+  const mine = useStore((s) => Boolean(serverId && s.me && s.members[serverId]?.[s.me.id]?.roles?.includes(id)));
+  if (!role) return <span className="md-mention is-gone">@cargo apagado</span>;
+  const open = (e: MouseEvent) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    openMenu({ x: r.left, y: r.bottom + 4, kind: 'role', id, serverId: serverId ?? undefined, anchored: true });
+  };
+  return (
+    <button
+      type="button"
+      className={`md-mention is-role${pinged && mine ? ' is-me' : ''}${pinged ? '' : ' is-quiet'}`}
+      style={role.color ? ({ '--mc': role.color } as CSSProperties) : undefined}
+      onClick={open}
+      title={pinged ? `Chamou quem tem o cargo ${role.name}` : `Cargo ${role.name} (não chamou ninguém)`}
+    >
+      @{role.name}
+    </button>
+  );
+}
+
+function inline(text: string, opts: MdOptions, keyBase: string): ReactNode[] {
   const out: ReactNode[] = [];
   let last = 0;
   let i = 0;
@@ -36,10 +108,10 @@ function inline(text: string, me: string | undefined, keyBase: string): ReactNod
     const tok = m[0];
     const key = `${keyBase}-${i++}`;
     if (m[1]) out.push(<code key={key} className="md-code">{tok.slice(1, -1)}</code>);
-    else if (m[2]) out.push(<strong key={key}>{inline(tok.slice(2, -2), me, key)}</strong>);
-    else if (m[3]) out.push(<em key={key}>{inline(tok.slice(1, -1), me, key)}</em>);
-    else if (m[4]) out.push(<s key={key}>{inline(tok.slice(2, -2), me, key)}</s>);
-    else if (m[5]) out.push(<Spoiler key={key}>{inline(tok.slice(2, -2), me, key)}</Spoiler>);
+    else if (m[2]) out.push(<strong key={key}>{inline(tok.slice(2, -2), opts, key)}</strong>);
+    else if (m[3]) out.push(<em key={key}>{inline(tok.slice(1, -1), opts, key)}</em>);
+    else if (m[4]) out.push(<s key={key}>{inline(tok.slice(2, -2), opts, key)}</s>);
+    else if (m[5]) out.push(<Spoiler key={key}>{inline(tok.slice(2, -2), opts, key)}</Spoiler>);
     else if (m[6])
       out.push(
         <a key={key} href={tok} target="_blank" rel="noreferrer noopener">
@@ -47,20 +119,29 @@ function inline(text: string, me: string | undefined, keyBase: string): ReactNod
         </a>,
       );
     else if (m[7]) {
-      const mine = me && tok.slice(1).toLowerCase() === me.toLowerCase();
+      const id = tok.slice(3, -1);
+      out.push(<RoleMention key={key} id={id} serverId={opts.serverId} pinged={Boolean(opts.mentions?.roles.includes(id))} />);
+    } else if (m[8]) {
+      const all = tok.slice(1).toLowerCase() === 'todos';
+      const pinged = all ? opts.mentions?.everyone : opts.mentions?.online;
       out.push(
-        <span key={key} className={`md-mention${mine ? ' is-me' : ''}`}>
-          {tok}
-        </span>,
+        pinged ? (
+          <span key={key} className="md-mention is-all is-me" title={all ? 'Chamou todo mundo do servidor' : 'Chamou quem estava no ar'}>
+            {tok}
+          </span>
+        ) : (
+          tok
+        ),
       );
-    }
+    } else if (m[9]) out.push(<UserMention key={key} raw={tok} me={opts.me} />);
     last = idx + tok.length;
   }
   if (last < text.length) out.push(text.slice(last));
   return out;
 }
 
-export function renderMarkdown(text: string, me?: string): ReactNode {
+export function renderMarkdown(text: string, options?: string | MdOptions): ReactNode {
+  const opts: MdOptions = typeof options === 'string' ? { me: options } : (options ?? {});
   const parts = text.split(/```(?:[a-z0-9+-]*\n)?([\s\S]*?)```/gi);
   return parts.map((part, i) => {
     if (i % 2 === 1) return <pre key={i} className="md-pre">{part.replace(/\n$/, '')}</pre>;
@@ -69,7 +150,7 @@ export function renderMarkdown(text: string, me?: string): ReactNode {
       <Fragment key={i}>
         {lines.map((line, j) => {
           const quote = line.startsWith('> ');
-          const content = inline(quote ? line.slice(2) : line, me, `${i}-${j}`);
+          const content = inline(quote ? line.slice(2) : line, opts, `${i}-${j}`);
           return (
             <Fragment key={j}>
               {quote ? <span className="md-quote">{content}</span> : content}
@@ -82,6 +163,4 @@ export function renderMarkdown(text: string, me?: string): ReactNode {
   });
 }
 
-export function mentionsMe(text: string, me: string) {
-  return new RegExp(`(^|\\s)@${me.replace(/\./g, '\\.')}(\\b|$)`, 'i').test(text);
-}
+export { mentionsMe } from '../../lib/perms.ts';

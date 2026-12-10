@@ -73,7 +73,7 @@ function whoosh(c: AudioContext, at: number, dur: number, from: number, to: numb
   lfo.stop(at + dur + 0.02);
 }
 
-export type Sound = 'join' | 'leave' | 'selfJoin' | 'selfLeave' | 'mute' | 'unmute' | 'message' | 'live' | 'liveEnd' | 'portal' | RpsSound | ChessSound;
+export type Sound = 'join' | 'leave' | 'selfJoin' | 'selfLeave' | 'mute' | 'unmute' | 'message' | 'mention' | 'live' | 'liveEnd' | 'portal' | RpsSound | ChessSound;
 /** Pedra, papel e tesoura. */
 export type RpsSound = 'rpsInvite' | 'rpsPick' | 'rpsShake' | 'rpsWin' | 'rpsLose' | 'rpsDraw' | 'rpsChampion' | 'rpsDefeat';
 export type ChessSound = 'chessMove' | 'chessCapture' | 'chessCheck';
@@ -236,7 +236,7 @@ function effectSound(c: AudioContext, t: number, sound: Sound, effect: VoiceEffe
 export function play(sound: Sound, effect: VoiceEffect = 'portal') {
   const s = settings();
   if ((sound === 'join' || sound === 'leave' || sound === 'selfJoin' || sound === 'selfLeave') && !s.soundJoinLeave) return;
-  if (sound === 'message' && !s.soundMessages) return;
+  if ((sound === 'message' || sound === 'mention') && !s.soundMessages) return;
   const c = context();
   const t = c.currentTime + 0.01;
   if (effect !== 'portal' && (sound === 'join' || sound === 'leave' || sound === 'selfJoin' || sound === 'selfLeave')) {
@@ -269,6 +269,12 @@ export function play(sound: Sound, effect: VoiceEffect = 'portal') {
     case 'message':
       blip(c, t, 1175, 0.05, 0.05);
       blip(c, t + 0.045, 1568, 0.07, 0.04);
+      break;
+    // te chamaram: o "bip-bip" de chamada do rádio, subindo
+    case 'mention':
+      blip(c, t, 880, 0.06, 0.07, 'triangle');
+      blip(c, t + 0.09, 1175, 0.06, 0.07, 'triangle');
+      blip(c, t + 0.2, 1760, 0.14, 0.06, 'triangle');
       break;
     case 'live':
       blip(c, t, 440, 0.06, 0.1, 'square');

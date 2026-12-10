@@ -2,7 +2,7 @@ import { Plus, SignIn } from '@phosphor-icons/react';
 import { useShallow } from 'zustand/react/shallow';
 import type { ID } from '../../../shared/protocol.ts';
 import { useTilt } from '../../lib/hooks.ts';
-import { channelsOf, dmList, goHome, isDmUnread, isUnread, openMenu, openModal, openServer, useStore } from '../../lib/store.ts';
+import { channelsOf, dmList, goHome, isDmUnread, isUnread, openMenu, openModal, openServer, serverPingCount, useStore } from '../../lib/store.ts';
 import { useVoice } from '../../lib/voice/engine.ts';
 import { ServerIcon } from '../ui/index.tsx';
 
@@ -60,6 +60,7 @@ function RailServer({ id }: { id: ID }) {
   const server = useStore((s) => s.servers[id]);
   const active = useStore((s) => s.view.kind === 'server' && s.view.serverId === id);
   const unread = useStore(useShallow((s) => channelsOf(s, id).some((c) => isUnread(s, c))));
+  const pings = useStore((s) => serverPingCount(s, id));
   const voiceCount = useStore((s) => Object.values(s.voice).filter((v) => v.serverId === id).length);
   const inVoiceHere = useVoice((s) => s.serverId === id);
   const tilt = useTilt<HTMLButtonElement>(18);
@@ -78,7 +79,7 @@ function RailServer({ id }: { id: ID }) {
       }}
       data-tip={server.name}
       data-tip-side="right"
-      aria-label={server.name + (unread ? ', mensagens novas' : '')}
+      aria-label={server.name + (pings ? `, te chamaram ${pings} ${pings === 1 ? 'vez' : 'vezes'}` : unread ? ', mensagens novas' : '')}
       aria-current={active ? 'page' : undefined}
     >
       <span className="rail-pip" />
@@ -86,6 +87,11 @@ function RailServer({ id }: { id: ID }) {
         <ServerIcon server={server} size={48} />
         <span className="rail-glare" />
       </span>
+      {pings > 0 && (
+        <span className="rail-ping mono" aria-hidden="true">
+          @{pings > 9 ? '9+' : pings}
+        </span>
+      )}
       {voiceCount > 0 && (
         <span className={`rail-voice${inVoiceHere ? ' is-mine' : ''}`} aria-label={`${voiceCount} em voz`}>
           {voiceCount}

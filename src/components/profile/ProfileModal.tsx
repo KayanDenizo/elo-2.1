@@ -1,8 +1,10 @@
 import { startDm } from '../../lib/actions.ts';
-import { ChatCircleText, Check, Copy, Crown, Flag, PencilSimple, Prohibit, ShieldStar, SpeakerHigh, SpeakerSimpleSlash } from '@phosphor-icons/react';
+import { ChatCircleText, Check, Copy, Crown, Flag, PencilSimple, Prohibit, SpeakerHigh, SpeakerSimpleSlash } from '@phosphor-icons/react';
 import { useState, type CSSProperties } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import type { ID, Role } from '../../../shared/protocol.ts';
+import type { ID } from '../../../shared/protocol.ts';
+import { colorRole } from '../../lib/perms.ts';
+import { MemberRoleChips } from '../modals/RolesEditor.tsx';
 import { fmtDate, PRESENCE_LABEL } from '../../lib/format.ts';
 import { askBlock, setBlocked } from '../../lib/safety.ts';
 import { settings, useSettings } from '../../lib/settings.ts';
@@ -12,7 +14,6 @@ import { renderMarkdown } from '../chat/markdown.tsx';
 import { Button, IconButton, Modal, ServerIcon, UserVolumeSlider } from '../ui/index.tsx';
 import { ProfileCard, ProfileSection } from './ProfileCard.tsx';
 
-const ROLE_LABEL: Record<Role, string> = { owner: 'dono', admin: 'admin', member: 'membro' };
 
 export function ProfileModal({ onClose, userId }: { onClose: () => void; userId: ID }) {
   const user = useStore((s) => s.users[userId]);
@@ -24,10 +25,17 @@ export function ProfileModal({ onClose, userId }: { onClose: () => void; userId:
     useShallow((s) =>
       s.serverOrder
         .filter((sid) => s.members[sid]?.[userId])
-        .map((sid) => `${sid}|${s.members[sid][userId].role}`),
+        // dono, ou o cargo com cor mais alto (id|nome|cor)
+        .map((sid) => {
+          if (s.servers[sid]?.ownerId === userId) return `${sid}|owner`;
+          const r = colorRole(s, sid, userId);
+          return r ? `${sid}|${r.name}|${r.color}` : `${sid}|`;
+        }),
     ),
   );
   const servers = useStore((s) => s.servers);
+  // o servidor aberto agora, se a pessoa está nele: mostra (e deixa mexer) nos cargos dela
+  const here = useStore((s) => (s.view.kind === 'server' && s.members[s.view.serverId]?.[userId] ? s.servers[s.view.serverId] : undefined));
   // Onde a pessoa está falando agora (se estiver).
   const voiceAt = useStore((s) => Object.values(s.voice).find((v) => v.userId === userId) ?? null);
   const voiceChannel = useStore((s) => (voiceAt ? s.channels[voiceAt.channelId] : null));
@@ -131,11 +139,17 @@ export function ProfileModal({ onClose, userId }: { onClose: () => void; userId:
           </ProfileSection>
         )}
 
+        {here && (
+          <ProfileSection label={`cargos em ${here.name}`}>
+            <MemberRoleChips serverId={here.id} userId={userId} empty={<p className="pcard-since">Nenhum cargo por aqui.</p>} />
+          </ProfileSection>
+        )}
+
         {shared.length > 0 && (
           <ProfileSection label={isMe ? 'seus servidores' : 'servidores em comum'}>
             <div className="pcard-servers">
               {shared.map((key) => {
-                const [sid, role] = key.split('|') as [ID, Role];
+                const [sid, role, color] = key.split('|') as [ID, string, string | undefined];
                 const server = servers[sid];
                 if (!server) return null;
                 return (
@@ -150,12 +164,16 @@ export function ProfileModal({ onClose, userId }: { onClose: () => void; userId:
                   >
                     <ServerIcon server={server} size={22} />
                     <span>{server.name}</span>
-                    {role !== 'member' && (
-                      <em className={`pcard-role is-${role}`} title={ROLE_LABEL[role]}>
-                        {role === 'owner' ? <Crown size={11} weight="fill" /> : <ShieldStar size={11} weight="fill" />}
-                        {ROLE_LABEL[role]}
+                    {role === 'owner' ? (
+                      <em className="pcard-role is-owner" title="dono">
+                        <Crown size={11} weight="fill" />
+                        dono
                       </em>
-                    )}
+                    ) : role ? (
+                      <em className="pcard-role is-tag" style={{ '--rc': color } as CSSProperties} title={`cargo ${role}`}>
+                        {role}
+                      </em>
+                    ) : null}
                   </button>
                 );
               })}

@@ -8,6 +8,7 @@
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { LIMITS, REPORT_CATEGORIES, TERMS_VERSION, type Message, type Report, type Role } from '../../shared/protocol.ts';
+import type { PermKey } from '../../shared/perms.ts';
 import { allow, hashRecovery, newRecoveryCode, verifyPassword } from './auth.ts';
 import { isAdmin, toMe, type Store, type UserRow } from './db.ts';
 import type { Hub } from './hub.ts';
@@ -35,7 +36,8 @@ interface Deps {
   store: Store;
   hub: Hub;
   uploads: Uploads;
-  requireMember: (serverId: string, userId: string, roles?: Role[]) => { role: Role; userId: string };
+  requireMember: (serverId: string, userId: string, perm?: PermKey) => { role: Role; userId: string };
+  requireAbove: (serverId: string, actorId: string, targetId: string) => void;
 }
 
 /** Apaga uma mensagem (de canal ou privada) e avisa quem a via. */
@@ -58,7 +60,7 @@ export function expel(store: Store, hub: Hub, serverId: string, userId: string) 
   store.removeMember(serverId, userId);
 }
 
-export function mountSafety(app: Hono<Env>, { store, hub, uploads, requireMember }: Deps) {
+export function mountSafety(app: Hono<Env>, { store, hub, uploads, requireMember, requireAbove }: Deps) {
   store.pruneReports(REPORT_KEEP_MS);
   setInterval(() => store.pruneReports(REPORT_KEEP_MS), 24 * 60 * 60_000).unref();
 
@@ -91,20 +93,20 @@ export function mountSafety(app: Hono<Env>, { store, hub, uploads, requireMember
   // ---------------------------------------------------------------- banir --
   app.get('/servers/:id/bans', (c) => {
     const sid = c.req.param('id');
-    requireMember(sid, c.get('user').id, ['owner', 'admin']);
+    requireMember(sid, c.get('user').id, 'ban');
     return c.json({ bans: store.bansOf(sid) });
   });
 
   app.post('/servers/:id/bans', async (c) => {
     const me = c.get('user');
     const sid = c.req.param('id');
-    const actor = requireMember(sid, me.id, ['owner', 'admin']);
+    requireMember(sid, me.id, 'ban');
     const { userId, reason } = await body(c, schemas.ban);
     if (userId === me.id) fail(400, 'self', 'Não dá para banir você mesmo.');
     if (!store.userById(userId)) fail(404, 'not_found', 'Essa pessoa não existe.');
     const target = store.member(sid, userId);
     if (target?.role === 'owner') fail(403, 'forbidden', 'Não dá para banir o dono do servidor.');
-    if (target?.role === 'admin' && actor.role !== 'owner') fail(403, 'forbidden', 'Só o dono bane administradores.');
+    if (target) requireAbove(sid, me.id, userId);
     store.ban(sid, userId, me.id, reason);
     if (target) expel(store, hub, sid, userId);
     return c.json({ bans: store.bansOf(sid) });
@@ -112,7 +114,7 @@ export function mountSafety(app: Hono<Env>, { store, hub, uploads, requireMember
 
   app.delete('/servers/:id/bans/:userId', (c) => {
     const sid = c.req.param('id');
-    requireMember(sid, c.get('user').id, ['owner', 'admin']);
+    requireMember(sid, c.get('user').id, 'ban');
     store.unban(sid, c.req.param('userId'));
     return c.json({ bans: store.bansOf(sid) });
   });

@@ -19,6 +19,7 @@ import type {
   Task,
   VoiceState,
 } from '../../shared/protocol.ts';
+import { mentionsUser } from '../../shared/perms.ts';
 
 export type ServerMeta = Omit<Server, 'channels'>;
 
@@ -53,7 +54,7 @@ export type Modal =
   | { kind: 'invite'; serverId: ID }
   | { kind: 'create-channel'; serverId: ID; type: ChannelType }
   | { kind: 'edit-channel'; channelId: ID }
-  | { kind: 'server-settings'; serverId: ID; tab?: 'overview' | 'members' | 'bans' }
+  | { kind: 'server-settings'; serverId: ID; tab?: 'overview' | 'roles' | 'members' | 'bans'; roleId?: ID }
   | { kind: 'go-live' }
   | { kind: 'profile'; userId: ID }
   | { kind: 'report'; what: ReportKind; id: ID }
@@ -76,7 +77,8 @@ export interface Toast {
 export interface ContextMenuState {
   x: number;
   y: number;
-  kind: 'user' | 'message' | 'channel' | 'server';
+  /** role: quem tem o cargo (clicar numa @menção de cargo) */
+  kind: 'user' | 'message' | 'channel' | 'server' | 'role';
   id: ID;
   serverId?: ID;
   /** Aberto por um botão (cai abaixo dele) em vez do clique direito. */
@@ -103,6 +105,8 @@ interface State {
   typing: Record<ID, Record<ID, number>>;
   voice: Record<ID, VoiceState>;
   lastRead: Record<ID, ID>;
+  /** mensagens que me chamaram e eu ainda não li (canal → ids) */
+  pings: Record<ID, ID[]>;
   /** conversas privadas (DmThread.id → conversa) */
   dms: Record<ID, DmThread>;
   /** canais fixados no topo da lista, na ordem em que foram fixados */
@@ -144,6 +148,7 @@ interface State {
 
 const LS_SESSION = 'elo:session';
 const LS_READ = 'elo:read';
+const LS_PINGS = 'elo:pings';
 const LS_UI = 'elo:ui';
 
 function loadJSON<T>(key: string, fallback: T): T {
@@ -194,6 +199,7 @@ export const useStore = create<State>(() => ({
   typing: {},
   voice: {},
   lastRead: loadJSON<Record<ID, ID>>(LS_READ, {}),
+  pings: loadJSON<Record<ID, ID[]>>(LS_PINGS, {}),
   dms: {},
   pins: [],
   blocked: [],
@@ -229,6 +235,7 @@ useStore.subscribe((s, prev) => {
     localStorage.setItem(LS_SESSION, JSON.stringify({ serverUrl: s.serverUrl, token: s.token }));
   }
   if (s.lastRead !== prev.lastRead) localStorage.setItem(LS_READ, JSON.stringify(s.lastRead));
+  if (s.pings !== prev.pings) localStorage.setItem(LS_PINGS, JSON.stringify(s.pings));
   if (s.lastChannel !== prev.lastChannel || s.memberList !== prev.memberList || s.view !== prev.view || s.radioOpen !== prev.radioOpen || s.voiceChatOpen !== prev.voiceChatOpen) {
     const lastServer = s.view.kind === 'server' ? s.view.serverId : null;
     localStorage.setItem(
@@ -259,6 +266,50 @@ export function isUnread(state: State, channel: Channel): boolean {
   if (!channel.lastMessageId) return false;
   const read = state.lastRead[channel.id];
   return !read || channel.lastMessageId > read;
+}
+
+// ------------------------------------------------------------ menções --
+/** A mensagem me chama? (sem `mentions`, mensagem antiga: o @meu-nome no texto) */
+export function pingsMe(state: State, m: Pick<Message, 'channelId' | 'authorId' | 'content' | 'mentions'>): boolean {
+  const me = state.me;
+  if (!me || m.authorId === me.id || state.blocked.includes(m.authorId)) return false;
+  const ch = state.channels[m.channelId];
+  if (!ch) return false;
+  if (m.mentions) return mentionsUser(m.mentions, me.id, state.members[ch.serverId]?.[me.id]?.roles ?? []);
+  return new RegExp(`(^|[^\\w@])@${me.username.replace(/\./g, '\\.')}(?![\\w])`, 'i').test(m.content);
+}
+
+/** Quantas vezes me chamaram neste canal desde a última leitura. */
+export function pingCount(state: State, channelId: ID): number {
+  const list = state.pings[channelId];
+  if (!list?.length) return 0;
+  const read = state.lastRead[channelId];
+  return read ? list.filter((id) => id > read).length : list.length;
+}
+
+/** Soma do servidor inteiro (para o selo na barra de servidores). */
+export function serverPingCount(state: State, serverId: ID): number {
+  let n = 0;
+  for (const id of Object.keys(state.pings)) if (state.channels[id]?.serverId === serverId) n += pingCount(state, id);
+  return n;
+}
+
+/** Anota ou desanota a mensagem como "me chamou". */
+function trackPing(m: Message) {
+  const s = get();
+  const list = s.pings[m.channelId] ?? [];
+  const has = list.includes(m.id);
+  const read = s.lastRead[m.channelId];
+  const want = pingsMe(s, m) && (!read || m.id > read);
+  if (want === has) return;
+  const next = want ? [...list, m.id].sort().slice(-99) : list.filter((id) => id !== m.id);
+  set((st) => ({ pings: { ...st.pings, [m.channelId]: next } }));
+}
+
+function dropPing(channelId: ID, id: ID) {
+  const list = get().pings[channelId];
+  if (!list?.includes(id)) return;
+  set((s) => ({ pings: { ...s.pings, [channelId]: list.filter((x) => x !== id) } }));
 }
 
 /** Posição atual (ms) da faixa tocando, no relógio do servidor. */
@@ -306,8 +357,12 @@ function lastMessageOf(s: State, id: ID): ID | null {
 export function markRead(channelId: ID) {
   const last = lastMessageOf(get(), channelId);
   if (!last) return;
-  if (get().lastRead[channelId] === last) return;
-  set((s) => ({ lastRead: { ...s.lastRead, [channelId]: last } }));
+  if (get().lastRead[channelId] === last && !get().pings[channelId]) return;
+  set((s) => {
+    const pings = { ...s.pings };
+    delete pings[channelId];
+    return { lastRead: { ...s.lastRead, [channelId]: last }, pings };
+  });
 }
 
 /** Conversa privada com mensagem que eu ainda não li. Mandar mensagem marca como lida. */
@@ -602,14 +657,17 @@ export function applyEvent(e: ServerEvent) {
     case 'message.create':
       set((s) => ({ users: { ...s.users, [e.author.id]: e.author } }));
       upsertMessage(e.message);
+      trackPing(e.message);
       clearTyping(e.message.channelId, e.message.authorId);
       // Respondi (nesta janela ou em outro aparelho): o que veio antes está lido.
       if (e.message.authorId === get().me?.id) markRead(e.message.channelId);
       break;
     case 'message.update':
       upsertMessage(e.message);
+      trackPing(e.message);
       break;
     case 'message.delete':
+      dropPing(e.channelId, e.id);
       set((s) => {
         const h = s.history[e.channelId];
         if (!h) return {};
@@ -646,6 +704,13 @@ export function applyEvent(e: ServerEvent) {
       break;
     case 'server.update':
       set((s) => ({ servers: { ...s.servers, [e.server.id]: { ...s.servers[e.server.id], ...e.server } } }));
+      break;
+    case 'roles.update':
+      set((s) => {
+        const srv = s.servers[e.serverId];
+        if (!srv) return {};
+        return { servers: { ...s.servers, [e.serverId]: { ...srv, roles: e.roles, basePerms: e.basePerms } } };
+      });
       break;
     case 'server.delete':
       removeServer(e.serverId);
@@ -783,6 +848,8 @@ export function setHistory(channelId: ID, patch: Partial<ChannelHistory>) {
     const prev: ChannelHistory = s.history[channelId] ?? { items: [], hasMore: true, loading: false, loaded: false };
     return { history: { ...s.history, [channelId]: { ...prev, ...patch } } };
   });
+  // o que chegou enquanto eu estava fora e me chama
+  if (patch.items) for (const m of patch.items) if (!m.pending) trackPing(m);
 }
 
 export { set as setState };

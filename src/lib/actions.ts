@@ -1,6 +1,6 @@
 // Tudo que a interface pede ao servidor passa por aqui.
 import { TERMS_VERSION } from '../../shared/protocol.ts';
-import type { Attachment, AuthResponse, Channel, ChannelType, DmThread, ID, Invite, InvitePreview, Me, Message, Server, Task } from '../../shared/protocol.ts';
+import type { Attachment, AuthResponse, Channel, ChannelType, DmThread, ID, Invite, InvitePreview, Me, Member, Message, Server, ServerRole, Task } from '../../shared/protocol.ts';
 import { api, apiUpload, configureApi } from './api.ts';
 import { prepareChatImage } from './image.ts';
 import { connectSocket, disconnectSocket } from './socket.ts';
@@ -109,6 +109,87 @@ export function leaveServer(id: ID) {
 
 export function setMemberRole(serverId: ID, userId: ID, role: 'admin' | 'member') {
   return api('PATCH', `/servers/${serverId}/members/${userId}`, { role });
+}
+
+// ----------------------------------------------------------- cargos ----
+/** Aplica a resposta já (sem esperar o evento do socket): a tela responde na hora. */
+function applyRoles(serverId: ID, roles: ServerRole[], basePerms?: number) {
+  setState((s) => {
+    const srv = s.servers[serverId];
+    if (!srv) return {};
+    return { servers: { ...s.servers, [serverId]: { ...srv, roles, ...(basePerms !== undefined ? { basePerms } : {}) } } };
+  });
+}
+function applyMember(member: Member) {
+  setState((s) => {
+    const list = s.members[member.serverId];
+    if (!list) return {};
+    return { members: { ...s.members, [member.serverId]: { ...list, [member.userId]: member } } };
+  });
+}
+
+export async function createRole(serverId: ID, input: { name: string; color?: string; perms?: number; hoist?: boolean; mentionable?: boolean }) {
+  const role = await api<ServerRole>('POST', `/servers/${serverId}/roles`, input);
+  // entra logo acima de "todos": os outros sobem um degrau
+  const roles = get().servers[serverId]?.roles ?? [];
+  if (!roles.some((r) => r.id === role.id)) applyRoles(serverId, [...roles.map((r) => ({ ...r, position: r.position + 1 })), role]);
+  return role;
+}
+
+export function updateRole(
+  serverId: ID,
+  roleId: ID,
+  patch: { name?: string; color?: string; perms?: number; hoist?: boolean; mentionable?: boolean },
+) {
+  // otimista: a mudança aparece antes da resposta
+  const before = get().servers[serverId]?.roles;
+  if (before) applyRoles(serverId, before.map((r) => (r.id === roleId ? { ...r, ...patch } : r)));
+  return api<ServerRole>('PATCH', `/roles/${roleId}`, patch).catch((e) => {
+    if (before) applyRoles(serverId, before);
+    throw e;
+  });
+}
+
+export function deleteRole(roleId: ID) {
+  return api('DELETE', `/roles/${roleId}`);
+}
+
+/** A hierarquia inteira, do mais alto para o mais baixo. */
+export function reorderRoles(serverId: ID, ids: ID[]) {
+  const before = get().servers[serverId]?.roles;
+  if (before) {
+    const byId = new Map(before.map((r) => [r.id, r]));
+    applyRoles(
+      serverId,
+      ids.flatMap((id, i) => {
+        const r = byId.get(id);
+        return r ? [{ ...r, position: ids.length - i }] : [];
+      }),
+    );
+  }
+  return api<{ roles: ServerRole[] }>('PATCH', `/servers/${serverId}/role-order`, { ids })
+    .then((r) => applyRoles(serverId, r.roles))
+    .catch((e) => {
+      if (before) applyRoles(serverId, before);
+      throw e;
+    });
+}
+
+export function setBasePerms(serverId: ID, perms: number) {
+  const srv = get().servers[serverId];
+  const before = srv?.basePerms;
+  if (srv?.roles) applyRoles(serverId, srv.roles, perms);
+  return api('PATCH', `/servers/${serverId}/base-perms`, { perms }).catch((e) => {
+    if (srv?.roles && before !== undefined) applyRoles(serverId, srv.roles, before);
+    throw e;
+  });
+}
+
+/** Dá ou tira um cargo de alguém. */
+export async function setMemberHasRole(serverId: ID, userId: ID, roleId: ID, has: boolean) {
+  const member = await api<Member>(has ? 'PUT' : 'DELETE', `/servers/${serverId}/members/${userId}/roles/${roleId}`);
+  applyMember(member);
+  return member;
 }
 
 export function kickMember(serverId: ID, userId: ID) {
