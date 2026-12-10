@@ -17,6 +17,13 @@
   color: var(--paper-3);
   flex: none;
 }
+.chat-head.is-news .chat-head-icon {
+  color: var(--idle);
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--idle) 45%, transparent));
+}
+.chat-head.is-news .chat-title {
+  color: color-mix(in srgb, var(--idle) 74%, var(--paper-1));
+}
 .chat-title {
   font-size: var(--t-lg);
   font-weight: 700;

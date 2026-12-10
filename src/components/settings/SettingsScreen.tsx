@@ -24,6 +24,7 @@ import { signOut, updateMe, uploadProfileImage } from '../../lib/actions.ts';
 import { fmtDate } from '../../lib/format.ts';
 import { useCapabilities, useDevices } from '../../lib/hooks.ts';
 import { cropToBlob, imageToAvatar, openPicked, pickImage, type PickedImage } from '../../lib/image.ts';
+import { shrinkGif } from '../../lib/gif.ts';
 import { usePresence } from '../../lib/motion.ts';
 import { QUALITY, useSettings, type NoiseMode, type StreamQuality } from '../../lib/settings.ts';
 import { play } from '../../lib/sounds.ts';
@@ -386,11 +387,19 @@ function AccountPage() {
       image: p,
       initial: again ? session.current[slot]?.crop : undefined,
       onDone: async (crop) => {
+        // GIF grande demais: recorta e diminui num GIF novo, ainda animado.
+        // Só congela no primeiro quadro se nem assim couber.
         const tooBig = p.animated && p.file.size > LIMITS.profileAnimBytesMax;
-        const anim = p.animated && !tooBig;
+        let src: { file: Blob; width: number; height: number; crop: CropBox } = { file: p.file, width: p.width, height: p.height, crop };
+        let anim = p.animated;
+        if (tooBig) {
+          const shrunk = await shrinkGif(p.file, crop, shrinkSizes(slot, crop, p), LIMITS.profileAnimBytesMax).catch(() => null);
+          if (shrunk) src = { file: shrunk.blob, width: shrunk.width, height: shrunk.height, crop: { x: 0, y: 0, w: 1, h: 1 } };
+          else anim = false;
+        }
         const media = async () => {
-          const up = await uploadProfileImage(p.file, p.width, p.height);
-          return { id: up.id, url: up.url, width: p.width, height: p.height, crop, animated: true };
+          const up = await uploadProfileImage(src.file, src.width, src.height);
+          return { id: up.id, url: up.url, width: src.width, height: src.height, crop: src.crop, animated: true };
         };
         if (slot === 'avatar') {
           const avatar = await imageToAvatar(p.file, 160, crop);
@@ -405,7 +414,7 @@ function AccountPage() {
         const prev = session.current[slot];
         if (prev && prev.picked !== p) URL.revokeObjectURL(prev.picked.url);
         session.current[slot] = { picked: p, crop };
-        if (tooBig) toast(`Esse GIF passa de ${LIMITS.profileAnimBytesMax / 1024 / 1024} MB, então ficou parado (o primeiro quadro).`, 'info');
+        if (tooBig && !anim) toast(`Esse GIF passa de ${LIMITS.profileAnimBytesMax / 1024 / 1024} MB e não deu para diminuir, então ficou parado (o primeiro quadro).`, 'info');
       },
     });
   };
@@ -1296,4 +1305,16 @@ function UpdatesBlock() {
       )}
     </Block>
   );
+}
+
+/**
+ * Tamanhos para diminuir um GIF grande (do maior para o menor), sem passar do
+ * tamanho do pedaço escolhido. Banner sempre 3 por 1 exato; foto, quadrada.
+ */
+function shrinkSizes(slot: 'avatar' | 'banner', crop: CropBox, p: PickedImage) {
+  const srcW = Math.floor(crop.w * p.width);
+  const sizes = (slot === 'banner' ? [720, 600, 480, 360] : [320, 240, 160])
+    .map((w) => (slot === 'banner' ? Math.floor(Math.min(w, srcW) / 3) * 3 : Math.min(w, srcW)))
+    .filter((w, i, all) => w >= 48 && all.indexOf(w) === i);
+  return sizes.map((width) => ({ width, height: slot === 'banner' ? width / 3 : width }));
 }

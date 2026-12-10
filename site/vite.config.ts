@@ -1,7 +1,7 @@
 // ============================================================================
 // Site da Sintonia (landing page). Projeto Vite à parte, na mesma pasta do
 // app, para reaproveitar as cores (src/styles/tokens.css), as fontes e as
-// notas de versão (src/lib/whatsNew.ts) sem copiar nada.
+// notas de versão (shared/releases.ts) sem copiar nada.
 //
 //   npm run dev:site     → http://localhost:5174
 //   npm run build:site   → site-dist/
@@ -32,33 +32,6 @@ function installerSize(): number {
 const prod = loadEnv('production', here('..'), 'VITE_');
 const SERVER = (prod.VITE_DEFAULT_SERVER || 'https://sintonia-b8a44a.fly.dev').replace(/\/+$/, '');
 const STORE = prod.VITE_STORE_URL || 'https://apps.microsoft.com/detail/9NWJS2B5NJKR';
-
-// O whatsNew.ts importa `newer` de updates.ts, que puxa o estado do app
-// inteiro (zustand, motor de voz...). Para o site só a lista importa:
-// troca aquele import por uma versão de bolso, sem efeito colateral.
-function slimWhatsNew(): Plugin {
-  const id = '\0sintonia-site:updates';
-  return {
-    name: 'sintonia-site:slim-whatsnew',
-    enforce: 'pre',
-    resolveId(source, importer) {
-      if (source === './updates.ts' && importer?.replace(/\\/g, '/').endsWith('/src/lib/whatsNew.ts')) return id;
-      return null;
-    },
-    load(loaded) {
-      if (loaded !== id) return null;
-      return `export function newer(a, b) {
-  if (!a || !b) return false;
-  const pa = a.split(/[.-]/).map((x) => parseInt(x, 10) || 0);
-  const pb = b.split(/[.-]/).map((x) => parseInt(x, 10) || 0);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) > (pb[i] ?? 0);
-  }
-  return false;
-}`;
-    },
-  };
-}
 
 // {{version}}, {{server}} e {{store}} no index.html: os links funcionam
 // mesmo antes do script carregar.
@@ -96,7 +69,7 @@ export default defineConfig({
   base: './',
   envDir: here('..'),
   publicDir: false,
-  plugins: [slimWhatsNew(), fillHtml(), csp()],
+  plugins: [fillHtml(), csp()],
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
     __SITE_SERVER__: JSON.stringify(SERVER),

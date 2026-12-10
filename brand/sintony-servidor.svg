@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!--
+    Logo do servidor Sintony (a comunidade oficial da Sintonia).
+    Um botão de volume como os do app: a escala acende no sentido do relógio
+    e, no meio, um S feito de onda. Ocupa o quadrado todo, porque o app mostra
+    o ícone do servidor redondo (e quadrado arredondado quando ativo); o
+    desenho cabe no círculo do meio.
+  -->
+  <defs>
+    <linearGradient id="placa" x1="0" y1="0" x2="0" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1f2521" />
+      <stop offset="1" stop-color="#0b0d0c" />
+    </linearGradient>
+    <radialGradient id="brilho" cx="128" cy="128" r="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#8be04e" stop-opacity="0.16" />
+      <stop offset="0.62" stop-color="#8be04e" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="luz" x1="0" y1="40" x2="0" y2="220" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#b2f27a" />
+      <stop offset="1" stop-color="#6fcf3a" />
+    </linearGradient>
+  </defs>
+
+  <rect width="256" height="256" fill="url(#placa)" />
+  <rect width="256" height="256" fill="url(#brilho)" />
+
+  <!-- escala: 21 marcas (a cada 5, uma maior), acesas até dois terços -->
+  <g stroke-linecap="round">
+    <line x1="70.7" y1="185.3" x2="58.7" y2="197.3" stroke="url(#luz)" stroke-width="7" />
+    <line x1="58.1" y1="170.8" x2="50.4" y2="175.5" stroke="url(#luz)" stroke-width="4.5" />
+    <line x1="50.0" y1="153.3" x2="41.5" y2="156.1" stroke="url(#luz)" stroke-width="4.5" />
+    <line x1="46.3" y1="134.4" x2="37.3" y2="135.1" stroke="url(#luz)" stroke-width="4.5" />
+    <line x1="47.0" y1="115.2" x2="38.1" y2="113.8" stroke="url(#luz)" stroke-width="4.5" />
+    <line x1="53.2" y1="97.0" x2="37.5" y2="90.5" stroke="url(#luz)" stroke-width="7" />
+    <line x1="61.7" y1="79.8" x2="54.4" y2="74.5" stroke="url(#luz)" stroke-width="4.5" />
+    <line x1="74.7" y1="65.6" x2="68.9" y2="58.8" stroke="url(#luz)" stroke-width="4.5" />
+    <line x1="90.8" y1="54.9" x2="86.7" y2="46.9" stroke="url(#luz)" stroke-width="4.5" />
+    <line x1="108.9" y1="48.3" x2="106.8" y2="39.5" stroke="url(#luz)" stroke-width="4.5" />
+    <line x1="128.0" y1="47.0" x2="128.0" y2="30.0" stroke="url(#luz)" stroke-width="7" />
+    <line x1="147.1" y1="48.3" x2="149.2" y2="39.5" stroke="url(#luz)" stroke-width="4.5" />
+    <line x1="165.2" y1="54.9" x2="169.3" y2="46.9" stroke="url(#luz)" stroke-width="4.5" />
+    <line x1="181.3" y1="65.6" x2="187.1" y2="58.8" stroke="url(#luz)" stroke-width="4.5" />
+    <line x1="194.3" y1="79.8" x2="201.6" y2="74.5" stroke="#4f5850" stroke-width="4.5" />
+    <line x1="202.8" y1="97.0" x2="218.5" y2="90.5" stroke="#4f5850" stroke-width="7" />
+    <line x1="209.0" y1="115.2" x2="217.9" y2="113.8" stroke="#4f5850" stroke-width="4.5" />
+    <line x1="209.7" y1="134.4" x2="218.7" y2="135.1" stroke="#4f5850" stroke-width="4.5" />
+    <line x1="206.0" y1="153.3" x2="214.5" y2="156.1" stroke="#4f5850" stroke-width="4.5" />
+    <line x1="197.9" y1="170.8" x2="205.6" y2="175.5" stroke="#4f5850" stroke-width="4.5" />
+    <line x1="185.3" y1="185.3" x2="197.3" y2="197.3" stroke="#4f5850" stroke-width="7" />
+  </g>
+
+  <!-- o botão -->
+  <circle cx="128" cy="128" r="66" fill="#090b0a" />
+  <circle cx="128" cy="128" r="66" fill="none" stroke="#e4ede5" stroke-width="12" />
+
+  <!-- S de onda -->
+  <path d="M142.8 92.2 A21 21 0 1 0 128 128 A21 21 0 1 1 113.2 163.8" fill="none" stroke="url(#luz)" stroke-width="15" stroke-linecap="round" />
+</svg>

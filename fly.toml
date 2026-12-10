@@ -14,6 +14,10 @@ primary_region = "gru" # São Paulo
   # Imagens do chat (fica em /data/uploads). Sobra espaço para o banco e
   # para dois instaladores (~120 MB cada) durante a troca de versão.
   UPLOADS_MAX_MB = "450"
+  # Canal de novidades: #updates do servidor Sintony. Cada versão nova de
+  # shared/releases.ts é postada lá sozinha quando o servidor sobe, com o
+  # perfil do dono do servidor (server/src/announce.ts).
+  UPDATES_CHANNEL = "0mxfd5sg0000rryuf"
 
 # Banco (elo.db) e instaladores do app: sobrevivem a deploys e reinícios.
 [mounts]

@@ -1,8 +1,14 @@
 // Servidor do Elo:  npm run server   (Node 22.18+ roda .ts direto)
 import { config } from './config.ts';
 import { createEloServer } from './app.ts';
+import { announceReleases } from './announce.ts';
 
-const { server, hasWeb, hasSite } = createEloServer();
+const { server, hub, store, hasWeb, hasSite } = createEloServer();
+try {
+  announceReleases(store, { channelId: config.updatesChannel, backfill: config.updatesBackfill, hub });
+} catch (err) {
+  console.error('  novidades: não deu para postar no canal', err);
+}
 server.listen(config.port, config.host, () => {
   const turn = config.turn.urls.length ? 'TURN configurado' : 'sem TURN (defina TURN_URLS / TURN_USERNAME / TURN_CREDENTIAL)';
   console.log(`

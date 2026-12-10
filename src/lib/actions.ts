@@ -395,6 +395,19 @@ export async function startDm(userId: ID) {
 }
 
 // ------------------------------------------------------------ fixados ----
+/** Nova ordem dos fixados (a lista inteira). Muda na hora; o servidor confirma. */
+export async function reorderPins(ids: ID[]) {
+  const before = get().pins;
+  setState({ pins: ids });
+  try {
+    const res = await api<{ pins: ID[] }>('PUT', '/pins', { ids });
+    setState({ pins: res.pins });
+  } catch (err: any) {
+    setState({ pins: before });
+    toast(err.message, 'error');
+  }
+}
+
 export async function togglePin(channelId: ID) {
   const pinned = get().pins.includes(channelId);
   // Otimista: muda na hora; o servidor confirma (e avisa as outras janelas).

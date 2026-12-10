@@ -1,8 +1,8 @@
-// "O que mudou": as notas de versão vêm direto de src/lib/whatsNew.ts, a
+// "O que mudou": as notas de versão vêm direto de shared/releases.ts, a
 // mesma lista que abre a caixinha de novidades no app. Versão nova lá =
 // versão nova aqui, sem escrever duas vezes.
 
-import { RELEASES } from '../../src/lib/whatsNew.ts';
+import { RELEASES } from '../../shared/releases.ts';
 import { blip } from './audio.ts';
 import { crew } from './crew.ts';
 
@@ -26,7 +26,7 @@ function newer(a: string, b: string) {
 
 /**
  * `upTo`: a versão que já dá para baixar (do latest.yml). Versão escrita no
- * whatsNew.ts mas ainda não publicada não aparece no site.
+ * shared/releases.ts mas ainda não publicada não aparece no site.
  */
 export function mountReleases(root: HTMLElement, upTo?: string) {
   const list = RELEASES.filter((r) => !upTo || !newer(r.version, upTo)).reverse(); // mais antiga à esquerda, como uma escala

@@ -1,4 +1,4 @@
-import { ArrowDown, ChatCircleDots, Flag, Hash, LockSimple, PaperPlaneRight, PencilSimple, PushPin, Trash, UsersThree } from '@phosphor-icons/react';
+import { ArrowDown, ChatCircleDots, Flag, Hash, LockSimple, Megaphone, PaperPlaneRight, PencilSimple, PushPin, Trash, UsersThree } from '@phosphor-icons/react';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { LIMITS, type ID } from '../../../shared/protocol.ts';
@@ -45,12 +45,17 @@ export function ChatView({ channelId }: { channelId: ID }) {
 
   const drop = useImageDrop(channelId);
   const pinned = useStore((s) => s.pins.includes(channelId));
+  const news = useStore((s) => s.updatesChannel === channelId);
   if (!channel) return null;
   return (
     <div className="chat" {...drop.props}>
       <DropOverlay on={drop.over} where={`em #${channel.name}`} />
-      <header className="chat-head">
-        <Hash size={20} weight="bold" className="chat-head-icon" />
+      <header className={`chat-head${news ? ' is-news' : ''}`}>
+        {news ? (
+          <Megaphone size={20} weight="fill" className="chat-head-icon" aria-label="novidades da Sintonia" />
+        ) : (
+          <Hash size={20} weight="bold" className="chat-head-icon" />
+        )}
         <h1 className="chat-title">{channel.name}</h1>
         {channel.topic && (
           <>

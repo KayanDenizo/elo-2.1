@@ -490,6 +490,25 @@
   color: var(--phosphor);
   opacity: 1;
 }
+/* o canal de novidades da Sintonia: âmbar, como a luz de "no ar" de uma rádio */
+.ch-row.is-news {
+  --news: color-mix(in srgb, var(--idle) 74%, var(--paper-1));
+  color: var(--news);
+}
+.ch-row.is-news .ch-icon {
+  color: var(--idle);
+  opacity: 1;
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--idle) 45%, transparent));
+}
+.ch-row.is-news:hover {
+  background: color-mix(in srgb, var(--idle) 9%, var(--ink-3));
+  color: var(--news);
+}
+.ch-row.is-news.is-active {
+  background: color-mix(in srgb, var(--idle) 15%, var(--ink-4));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--idle) 32%, transparent);
+  color: var(--news);
+}
 .ch-name {
   flex: 1;
   min-width: 0;

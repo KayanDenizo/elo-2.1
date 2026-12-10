@@ -117,8 +117,10 @@ interface State {
   pings: Record<ID, ID[]>;
   /** conversas privadas (DmThread.id → conversa) */
   dms: Record<ID, DmThread>;
-  /** canais fixados no topo da lista, na ordem em que foram fixados */
+  /** canais fixados no topo da lista, na ordem da pessoa (dá para arrastar) */
   pins: ID[];
+  /** o canal de novidades da Sintonia (aparece com outra cor na lista) */
+  updatesChannel: ID | null;
   /** quem eu bloqueei */
   blocked: ID[];
   /** denúncias esperando resposta (só para quem cuida do serviço) */
@@ -210,6 +212,7 @@ export const useStore = create<State>(() => ({
   pings: loadJSON<Record<ID, ID[]>>(LS_PINGS, {}),
   dms: {},
   pins: [],
+  updatesChannel: null,
   blocked: [],
   openReports: 0,
   lightbox: null,
@@ -473,6 +476,7 @@ export function signOutLocal() {
     tasks: {},
     dms: {},
     pins: [],
+    updatesChannel: null,
     blocked: [],
     openReports: 0,
     lightbox: null,
@@ -647,6 +651,7 @@ export function applyEvent(e: ServerEvent) {
         history: {},
         dms,
         pins: e.pins ?? [],
+        updatesChannel: e.updatesChannel ?? null,
         blocked: e.blocked ?? [],
         openReports: e.openReports ?? 0,
         view:

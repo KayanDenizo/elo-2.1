@@ -256,6 +256,17 @@ const MIGRATIONS: string[] = [
   ALTER TABLE users ADD COLUMN avatar_anim TEXT;
   ALTER TABLE users ADD COLUMN banner TEXT;
   `,
+  // v9: anúncios de versão já postados no canal de novidades (um por
+  // canal e versão; a mensagem pode ter sido apagada depois, não volta).
+  `
+  CREATE TABLE release_posts (
+    channel_id TEXT NOT NULL,
+    version    TEXT NOT NULL,
+    message_id TEXT,
+    posted_at  INTEGER NOT NULL,
+    PRIMARY KEY (channel_id, version)
+  );
+  `,
 ];
 
 export interface UserRow {
@@ -1084,6 +1095,21 @@ export class Store {
     });
   }
 
+  // ------------------------------------------- anúncios de versão ----
+  /** versões já anunciadas neste canal */
+  announcedReleases(channelId: string): Set<string> {
+    return new Set(this.all<{ version: string }>('SELECT version FROM release_posts WHERE channel_id = ?', channelId).map((r) => r.version));
+  }
+  markReleaseAnnounced(channelId: string, version: string, messageId: string | null) {
+    this.run(
+      'INSERT OR IGNORE INTO release_posts (channel_id, version, message_id, posted_at) VALUES (?,?,?,?)',
+      channelId,
+      version,
+      messageId,
+      Date.now(),
+    );
+  }
+
   // --------------------------------------------------------- messages ----
   createMessage(channelId: string, authorId: string, content: string, mentions?: Mentions): Message {
     const id = newId();
@@ -1346,6 +1372,26 @@ export class Store {
 
   unpin(userId: string, channelId: string) {
     this.run('DELETE FROM channel_pins WHERE user_id = ? AND channel_id = ?', userId, channelId);
+  }
+
+  /**
+   * Nova ordem dos fixados. Reaproveita os mesmos horários, só trocando quem
+   * fica com qual: fixar um canal depois continua pondo ele no fim. O que não
+   * veio na lista (ou não é fixado) fica como estava, depois dos que vieram.
+   */
+  reorderPins(userId: string, ids: string[]) {
+    const rows = this.all<{ channel_id: string; pinned_at: number }>(
+      'SELECT channel_id, pinned_at FROM channel_pins WHERE user_id = ? ORDER BY pinned_at',
+      userId,
+    );
+    const have = new Set(rows.map((r) => r.channel_id));
+    const order = [...new Set(ids)].filter((id) => have.has(id));
+    for (const r of rows) if (!order.includes(r.channel_id)) order.push(r.channel_id);
+    const times = rows.map((r) => Number(r.pinned_at));
+    for (let i = 1; i < times.length; i++) if (times[i] <= times[i - 1]) times[i] = times[i - 1] + 1;
+    this.tx(() =>
+      order.forEach((id, i) => this.run('UPDATE channel_pins SET pinned_at = ? WHERE user_id = ? AND channel_id = ?', times[i], userId, id)),
+    );
   }
 
   // ---------------------------------------------------------- bloqueios ---

@@ -569,8 +569,10 @@ export type ServerEvent =
       latestApp: string | null;
       /** conversas privadas da pessoa */
       dms: DmThread[];
-      /** canais fixados no topo da lista (por pessoa) */
+      /** canais fixados no topo da lista (por pessoa), na ordem dela */
       pins: ID[];
+      /** o canal de novidades da Sintonia, se a pessoa está no servidor dele (aparece com outra cor) */
+      updatesChannel?: ID | null;
       /** quem eu bloqueei */
       blocked: ID[];
       /** denúncias esperando (só para quem é admin do servidor) */

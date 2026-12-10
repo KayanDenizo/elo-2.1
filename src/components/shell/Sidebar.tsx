@@ -8,6 +8,7 @@ import {
   Hash,
   ListChecks,
   Headphones,
+  Megaphone,
   House,
   Microphone,
   MicrophoneSlash,
@@ -26,7 +27,7 @@ import { useEffect, useRef, useState, type CSSProperties, type DragEvent } from 
 import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import { LIMITS, type Channel, type ChannelType, type ID, type PresenceStatus, type VoiceState } from '../../../shared/protocol.ts';
-import { reorderChannels, updateMe } from '../../lib/actions.ts';
+import { reorderChannels, reorderPins, updateMe } from '../../lib/actions.ts';
 import { PRESENCE_LABEL } from '../../lib/format.ts';
 import { useSpeaking } from '../../lib/hooks.ts';
 import { useExiting, usePresence } from '../../lib/motion.ts';
@@ -99,9 +100,13 @@ export function ServerSidebar({ serverId }: { serverId: ID }) {
         )}
 
         {pinned.length > 0 && (
-          <ChannelSection label="Fixados" icon={<PushPin size={11} weight="fill" />}>
+          <ChannelSection label="Fixados" icon={<PushPin size={11} weight="fill" />} serverId={serverId} type="pinned">
             {pinned.map((c) =>
-              c.type !== 'voice' ? <TextChannelRow key={c.id} channel={c} canSort={false} /> : <VoiceChannelRow key={c.id} channel={c} canSort={false} />,
+              c.type !== 'voice' ? (
+                <TextChannelRow key={c.id} channel={c} canSort={pinned.length > 1} section="pinned" />
+              ) : (
+                <VoiceChannelRow key={c.id} channel={c} canSort={pinned.length > 1} section="pinned" />
+              ),
             )}
           </ChannelSection>
         )}
@@ -128,7 +133,8 @@ export function ServerSidebar({ serverId }: { serverId: ID }) {
 // ================================================= ordenar canais arrastando ===
 // Dono/admin arrasta um canal dentro da própria seção (texto com texto, voz
 // com voz). Uma linha mostra onde ele vai cair; soltando, a ordem muda na hora
-// para todo mundo. Pelo teclado: foco no canal + Alt+Shift+↑/↓.
+// para todo mundo. Os fixados são de cada pessoa: qualquer um arrasta os seus,
+// e a ordem nova vale só para ela. Pelo teclado: foco no canal + Alt+Shift+↑/↓.
 
 interface ChannelDrag {
   id: ID;
@@ -136,13 +142,31 @@ interface ChannelDrag {
   type: Section;
 }
 
-/** Seção da barra: texto (com as listas de tarefas) ou voz. */
-type Section = 'text' | 'voice';
+/** Seção da barra: texto (com as listas de tarefas), voz ou os fixados. */
+type Section = 'text' | 'voice' | 'pinned';
 const sectionOf = (type: ChannelType): Section => (type === 'voice' ? 'voice' : 'text');
+
+/** Meus fixados deste servidor, na minha ordem. */
+function pinnedIn(serverId: ID) {
+  const here = new Set(channelsOf(get(), serverId).map((c) => c.id));
+  return get().pins.filter((id) => here.has(id));
+}
+
+function movePin(serverId: ID, id: ID, to: number) {
+  const list = pinnedIn(serverId);
+  if (!list.includes(id)) return;
+  const ids = list.filter((x) => x !== id);
+  ids.splice(Math.max(0, Math.min(ids.length, to)), 0, id);
+  if (ids.join() === list.join()) return;
+  // volta para os mesmos lugares da lista inteira: fixados de outros servidores não mexem
+  const mine = new Set(list);
+  let k = 0;
+  reorderPins(get().pins.map((x) => (mine.has(x) ? ids[k++] : x)));
+}
 
 const useChannelDrag = create<{ drag: ChannelDrag | null }>(() => ({ drag: null }));
 
-function moveChannel(serverId: ID, type: Section, id: ID, to: number) {
+function moveChannel(serverId: ID, type: 'text' | 'voice', id: ID, to: number) {
   const list = channelsOf(get(), serverId)
     .filter((c) => sectionOf(c.type) === type)
     .map((c) => c.id);
@@ -154,18 +178,21 @@ function moveChannel(serverId: ID, type: Section, id: ID, to: number) {
   reorderChannels(serverId, type, ids).catch((err) => toast(err.message, 'error'));
 }
 
-function useChannelSort(channel: Channel, canSort: boolean) {
+function useChannelSort(channel: Channel, canSort: boolean, section: Section = sectionOf(channel.type)) {
   const drag = useChannelDrag((s) => s.drag);
   const [edge, setEdge] = useState<'before' | 'after' | null>(null);
-  const ok = Boolean(drag && drag.serverId === channel.serverId && drag.type === sectionOf(channel.type) && drag.id !== channel.id);
+  const ok = Boolean(drag && drag.serverId === channel.serverId && drag.type === section && drag.id !== channel.id);
   useEffect(() => {
     if (!ok) setEdge(null);
   }, [ok]);
 
   const siblings = () =>
-    channelsOf(get(), channel.serverId)
-      .filter((c) => sectionOf(c.type) === sectionOf(channel.type))
-      .map((c) => c.id);
+    section === 'pinned'
+      ? pinnedIn(channel.serverId)
+      : channelsOf(get(), channel.serverId)
+          .filter((c) => sectionOf(c.type) === section)
+          .map((c) => c.id);
+  const move = (id: ID, to: number) => (section === 'pinned' ? movePin(channel.serverId, id, to) : moveChannel(channel.serverId, section, id, to));
 
   const handle = canSort
     ? {
@@ -173,14 +200,14 @@ function useChannelSort(channel: Channel, canSort: boolean) {
         onDragStart: (e: DragEvent) => {
           e.dataTransfer.effectAllowed = 'move';
           e.dataTransfer.setData('application/x-sintonia-channel', channel.id);
-          useChannelDrag.setState({ drag: { id: channel.id, serverId: channel.serverId, type: sectionOf(channel.type) } });
+          useChannelDrag.setState({ drag: { id: channel.id, serverId: channel.serverId, type: section } });
         },
         onDragEnd: () => useChannelDrag.setState({ drag: null }),
         onKeyDown: (e: React.KeyboardEvent) => {
           if (!e.altKey || !e.shiftKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
           e.preventDefault();
           const at = siblings().indexOf(channel.id);
-          moveChannel(channel.serverId, sectionOf(channel.type), channel.id, at + (e.key === 'ArrowUp' ? -1 : 1));
+          move(channel.id, at + (e.key === 'ArrowUp' ? -1 : 1));
         },
       }
     : {};
@@ -204,7 +231,7 @@ function useChannelSort(channel: Channel, canSort: boolean) {
             const at = ids.indexOf(channel.id) + (edge === 'after' ? 1 : 0);
             setEdge(null);
             useChannelDrag.setState({ drag: null });
-            moveChannel(channel.serverId, sectionOf(channel.type), drag.id, at);
+            move(drag.id, at);
           },
         }
       : {};
@@ -252,16 +279,18 @@ function ChannelSection({
   );
 }
 
-function TextChannelRow({ channel, canSort }: { channel: Channel; canSort: boolean }) {
+function TextChannelRow({ channel, canSort, section }: { channel: Channel; canSort: boolean; section?: Section }) {
   const active = useStore((s) => s.view.kind === 'server' && s.view.channelId === channel.id);
   const unread = useStore((s) => !active && isUnread(s, channel));
   const pings = useStore((s) => (active ? 0 : pingCount(s, channel.id)));
-  const sort = useChannelSort(channel, canSort);
+  // o canal de novidades da Sintonia: outra cor e um megafone no lugar do #
+  const news = useStore((s) => s.updatesChannel === channel.id);
+  const sort = useChannelSort(channel, canSort, section);
   return (
     <li className={sort.className.trim() || undefined} {...sort.target}>
       <button
         {...sort.handle}
-        className={`ch-row${active ? ' is-active' : ''}${unread ? ' is-unread' : ''}`}
+        className={`ch-row${active ? ' is-active' : ''}${unread ? ' is-unread' : ''}${news ? ' is-news' : ''}`}
         onClick={() => openChannel(channel.id)}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -270,6 +299,8 @@ function TextChannelRow({ channel, canSort }: { channel: Channel; canSort: boole
       >
         {channel.type === 'tasks' ? (
           <ListChecks size={17} weight="bold" className="ch-icon" aria-label="lista de tarefas" />
+        ) : news ? (
+          <Megaphone size={17} weight="fill" className="ch-icon" aria-label="novidades da Sintonia" />
         ) : (
           <Hash size={17} weight="bold" className="ch-icon" />
         )}
@@ -363,7 +394,7 @@ function VoiceUsers({ occupants }: { occupants: VoiceState[] }) {
   );
 }
 
-function VoiceChannelRow({ channel, canSort }: { channel: Channel; canSort: boolean }) {
+function VoiceChannelRow({ channel, canSort, section }: { channel: Channel; canSort: boolean; section?: Section }) {
   const occupants = useStore(useShallow((s) => voiceIn(s, channel.id)));
   const viewing = useStore((s) => s.view.kind === 'server' && s.view.channelId === channel.id);
   const mine = useVoice((s) => s.channelId === channel.id);
@@ -376,7 +407,7 @@ function VoiceChannelRow({ channel, canSort }: { channel: Channel; canSort: bool
     return m?.playing && m.queue[m.index] ? `${m.queue[m.index].name} · ${m.queue[m.index].artists}` : null;
   });
   const drop = useVoiceDrop(channel);
-  const sort = useChannelSort(channel, canSort);
+  const sort = useChannelSort(channel, canSort, section);
   return (
     <li
       className={`ch-voice${drop.className}${sort.className}`}

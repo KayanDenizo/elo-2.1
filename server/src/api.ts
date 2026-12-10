@@ -155,6 +155,7 @@ const schemas = {
   }),
   roleOrder: z.object({ ids: z.array(z.string().min(1).max(64)).max(LIMITS.rolesPerServer) }),
   basePerms: z.object({ perms }),
+  pinOrder: z.object({ ids: z.array(z.string().min(1).max(64)).max(200) }),
   channelOrder: z.object({
     type: z.enum(['text', 'voice']),
     ids: z.array(z.string().min(1).max(64)).min(1).max(LIMITS.channelsPerServer),
@@ -872,6 +873,16 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
       fail(403, 'limit', `No máximo ${LIMITS.pinsPerUser} canais fixados.`);
     }
     store.pin(me.id, ch.id);
+    const pins = store.pinsOf(me.id);
+    hub.toUser(me.id, { t: 'pins.update', pins });
+    return c.json({ pins });
+  });
+
+  // nova ordem dos fixados (arrastando na lista): a lista inteira, na ordem nova
+  app.put('/pins', async (c) => {
+    const me = c.get('user');
+    const { ids } = await body(c, schemas.pinOrder);
+    store.reorderPins(me.id, ids);
     const pins = store.pinsOf(me.id);
     hub.toUser(me.id, { t: 'pins.update', pins });
     return c.json({ pins });

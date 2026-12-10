@@ -21,6 +21,14 @@ export const config = {
   siteDir: process.env.SITE_DIR || join(ROOT, 'site-dist'),
   /** Versões novas do app (latest.yml + instalador). Servidas em /updates. */
   updatesDir: process.env.UPDATES_DIR || join(ROOT, 'server', 'updates'),
+  /**
+   * Canal de novidades (id de um canal de texto). Quando o servidor sobe com
+   * uma versão de shared/releases.ts que ainda não foi anunciada ali, posta o
+   * que mudou com o perfil do dono do servidor daquele canal. Vazio = desligado.
+   */
+  updatesChannel: (process.env.UPDATES_CHANNEL || '').trim(),
+  /** Primeira vez num canal: quantas versões (as mais novas) anunciar. */
+  updatesBackfill: Math.max(1, Number(process.env.UPDATES_BACKFILL) || 4),
   /** Imagens do chat. Ficam no mesmo disco do banco (o volume da Fly). */
   uploadsDir: process.env.UPLOADS_DIR || join(process.env.DATA_DIR || join(ROOT, 'server', 'data'), 'uploads'),
   /** Teto total das imagens. O volume da Fly tem 1 GB e divide espaço com os instaladores. */

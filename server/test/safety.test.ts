@@ -552,8 +552,9 @@ describe('banco antigo', () => {
   });
 });
 
-/** Volta o banco para antes dos cargos (v7) — e, antes disso, da foto animada e do banner (v8). */
+/** Volta o banco para antes dos cargos (v7) — e, antes disso, dos anúncios (v9) e da foto animada e do banner (v8). */
 function undoRoles(s: Store) {
+  s.db.exec('DROP TABLE release_posts');
   s.db.exec('ALTER TABLE users DROP COLUMN avatar_anim');
   s.db.exec('ALTER TABLE users DROP COLUMN banner');
   s.db.exec('DROP TABLE member_roles');

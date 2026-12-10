@@ -265,6 +265,8 @@ export class Hub {
       dms: this.store.dmThreadsOf(s.userId),
       // só fixados de canais que a pessoa ainda enxerga
       pins: this.store.pinsOf(s.userId).filter((id) => servers.some((srv) => srv.channels.some((ch) => ch.id === id))),
+      updatesChannel:
+        config.updatesChannel && servers.some((srv) => srv.channels.some((ch) => ch.id === config.updatesChannel)) ? config.updatesChannel : null,
       blocked: this.store.blockedBy(s.userId),
       openReports: isAdmin(user) ? this.store.openReports() : 0,
     });
