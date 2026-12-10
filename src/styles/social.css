@@ -223,20 +223,7 @@
 .composer-attach {
   flex: none;
   align-self: flex-end;
-  width: 32px;
-  height: 32px;
   margin: 0 2px 0 -8px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--r-sm);
-  color: var(--paper-3);
-  transition:
-    color var(--d-fast) var(--ease),
-    background var(--d-fast) var(--ease);
-}
-.composer-attach:hover {
-  color: var(--paper-1);
-  background: var(--ink-4);
 }
 .composer-send.is-waiting {
   opacity: 0.55;

@@ -549,25 +549,35 @@
 .composer-count.is-over {
   color: var(--signal);
 }
+/* enviar = a tecla acesa do rádio (mesma peça do botão principal) */
 .composer-send {
+  --drop: 3px;
   width: 34px;
-  height: 32px;
+  height: 30px;
+  margin-bottom: 3px;
   flex: none;
   display: grid;
   place-items: center;
   border-radius: var(--r-sm);
   color: var(--brand-ink);
   background: var(--brand);
+  box-shadow: 0 var(--drop) 0 color-mix(in srgb, var(--brand) 46%, #000);
   transition:
     opacity var(--d-fast) var(--ease),
     transform 360ms var(--ease-spring),
-    background var(--d-fast) var(--ease);
+    background var(--d-fast) var(--ease),
+    box-shadow 280ms var(--ease-spring),
+    translate 280ms var(--ease-spring);
 }
 .composer-send:hover {
+  --drop: 4px;
+  translate: 0 -1px;
   background: var(--brand-2);
 }
 .composer-send:active {
-  transform: scale(0.88);
+  --drop: 0px;
+  translate: 0 3px;
+  transition-duration: var(--d-fast), 360ms, var(--d-fast), 50ms, 50ms;
 }
 .composer-send:disabled {
   opacity: 0;

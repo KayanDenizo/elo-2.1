@@ -175,7 +175,7 @@ export function PendingTray({ channelId }: { channelId: ID }) {
 
 export function AttachButton({ onPick }: { onPick: () => void }) {
   return (
-    <button className="composer-attach" onClick={onPick} aria-label="Anexar imagem" data-tip="Anexar imagem (ou cole com Ctrl+V)" type="button">
+    <button className="icon-btn composer-attach" onClick={onPick} aria-label="Anexar imagem" data-tip="Anexar imagem (ou cole com Ctrl+V)" type="button">
       <ImageSquare size={20} weight="bold" />
     </button>
   );

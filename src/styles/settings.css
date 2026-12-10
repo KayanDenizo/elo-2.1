@@ -1022,11 +1022,18 @@
   margin-right: auto;
 }
 .btn.is-danger {
-  color: var(--signal-text);
+  --label: var(--signal-text);
+}
+.btn-ghost.is-danger {
+  --rim: inset 0 0 0 1px var(--signal-line);
+  --edge: color-mix(in srgb, var(--signal) 30%, var(--ink-0));
 }
 .btn.is-danger:hover:not(:disabled) {
-  background: var(--signal-wash);
-  color: var(--signal-soft);
+  --face: color-mix(in srgb, var(--signal) 14%, var(--ink-3));
+  --label: var(--signal-soft);
+}
+.btn-quiet.is-danger:hover:not(:disabled) {
+  --face: transparent;
 }
 .member-admin {
   list-style: none;

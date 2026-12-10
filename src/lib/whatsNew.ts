@@ -23,6 +23,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.11.2',
+    at: Date.parse('2026-12-10T19:00:00-03:00'),
+    items: [
+      {
+        kind: 'better',
+        title: 'Botões de rádio',
+        text: 'Os botões viraram teclas de rádio antigo: sobem quando o mouse passa e afundam quando você clica. Os de ícone viraram botões de volume, com uma escala que acende quando você passa o mouse. Na chamada, o que está ligado (mudo, câmera, tela) fica afundado, para dar para ver de longe. Carregando, um ponteiro procura estação.',
+      },
+    ],
+  },
+  {
     version: '3.11.1',
     at: Date.parse('2026-12-10T15:00:00-03:00'),
     items: [

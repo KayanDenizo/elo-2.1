@@ -372,36 +372,61 @@
   box-shadow: var(--lift), inset 0 0 0 1px var(--hair-2);
   z-index: 5;
 }
+/* O dock é uma fileira de teclas de rádio. Tecla ligada (mudo, câmera, tela,
+   ao vivo) fica travada lá embaixo, como as teclas de estação de antigamente:
+   dá para ver de longe o que está ligado sem ler os ícones. */
 .dock-btn,
 .dock-leave {
+  --face: var(--ink-3);
+  --edge: color-mix(in srgb, var(--ink-3) 50%, #000);
+  --drop: 5px;
+  --rise: 0px;
   width: 52px;
-  height: 48px;
+  height: 44px;
+  margin-bottom: 5px;
   display: grid;
   place-items: center;
-  border-radius: var(--r-lg);
-  background: var(--ink-3);
+  border-radius: var(--r-md);
+  background: var(--face);
   color: var(--paper-1);
+  box-shadow:
+    inset 0 0 0 1px var(--hair),
+    0 var(--drop) 0 var(--edge),
+    0 var(--drop) 0 1px var(--hair);
+  translate: 0 var(--rise);
   transition:
     background var(--d-fast) var(--ease),
-    transform var(--d-fast) var(--ease);
+    color var(--d-fast) var(--ease),
+    box-shadow 300ms var(--ease-spring),
+    translate 300ms var(--ease-spring);
 }
 .dock-btn:hover {
-  background: var(--ink-4);
+  --face: var(--ink-4);
 }
 .dock-btn:active,
 .dock-leave:active {
-  transform: translateY(1px) scale(0.98);
+  --drop: 0px;
+  --rise: 5px;
+  transition-duration: var(--d-fast), var(--d-fast), 50ms, 50ms;
+}
+/* travada: afundada, sobra só um fio da borda */
+.dock-btn:is(.is-off, .is-on, .is-live) {
+  --drop: 1px;
+  --rise: 4px;
 }
 .dock-btn.is-off {
-  background: var(--signal-wash);
+  --face: color-mix(in srgb, var(--signal) 16%, var(--ink-2));
+  --edge: color-mix(in srgb, var(--signal) 40%, #000);
   color: var(--signal);
 }
 .dock-btn.is-on {
-  background: var(--phosphor-wash);
+  --face: color-mix(in srgb, var(--phosphor) 15%, var(--ink-2));
+  --edge: color-mix(in srgb, var(--phosphor) 40%, #000);
   color: var(--phosphor);
 }
 .dock-btn.is-live {
-  background: var(--brand);
+  --face: var(--brand);
+  --edge: color-mix(in srgb, var(--brand) 46%, #000);
   color: var(--brand-ink);
 }
 .dock-sep {
@@ -411,12 +436,13 @@
   background: var(--hair-2);
 }
 .dock-leave {
+  --face: var(--signal);
+  --edge: color-mix(in srgb, var(--signal) 44%, #000);
   width: 64px;
-  background: var(--signal);
   color: var(--signal-ink);
 }
 .dock-leave:hover {
-  background: var(--signal-2);
+  --face: var(--signal-2);
 }
 
 /* ------------------------------------------------------------ go live ---- */
