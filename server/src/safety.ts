@@ -146,8 +146,11 @@ export function mountSafety(app: Hono<Env>, { store, hub, uploads, requireMember
     if (kind === 'user') {
       const u = store.publicUser(objectId);
       if (!u || !(store.sharesServer(me.id, objectId) || store.findDm(me.id, objectId))) fail(404, 'not_found', 'Essa pessoa não existe.');
-      const { displayName, username, bio, statusText, avatar } = u!;
-      return { targetId: u!.id, snapshot: { displayName, username, bio, statusText, avatar } };
+      const { displayName, username, bio, statusText, avatar, avatarAnim, banner } = u!;
+      return {
+        targetId: u!.id,
+        snapshot: { displayName, username, bio, statusText, avatar, avatarAnim: avatarAnim?.url ?? null, banner: banner?.url ?? null },
+      };
     }
     const s = store.serverRow(objectId);
     if (!s || !store.member(objectId, me.id)) fail(404, 'not_found', 'Servidor não encontrado.');

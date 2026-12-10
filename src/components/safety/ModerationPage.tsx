@@ -136,9 +136,15 @@ function ReportCard({ report: r, others, onDone }: { report: Report; others: Rep
               <div>
                 {s.statusText && <p>{s.statusText}</p>}
                 {s.bio && <blockquote>{s.bio}</blockquote>}
-                {!s.statusText && !s.bio && !s.avatar && <p className="field-hint">Sem foto, recado ou texto.</p>}
+                {!s.statusText && !s.bio && !s.avatar && !s.banner && <p className="field-hint">Sem foto, recado ou texto.</p>}
               </div>
             </div>
+            {(s.avatarAnim || s.banner) && (
+              <div className="report-media">
+                {s.avatarAnim && <img src={apiBase() + s.avatarAnim} alt="Foto animada denunciada (arquivo inteiro)" />}
+                {s.banner && <img src={apiBase() + s.banner} alt="Banner denunciado (arquivo inteiro)" />}
+              </div>
+            )}
           </>
         )}
         {r.kind === 'server' && (

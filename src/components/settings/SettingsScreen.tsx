@@ -5,6 +5,7 @@ import {
   Broadcast,
   Camera,
   GameController,
+  ImageSquare,
   Keyboard,
   Microphone,
   MusicNotes,
@@ -16,17 +17,17 @@ import {
   UserCircle,
   X,
 } from '@phosphor-icons/react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { LIMITS, PORTAL_COLORS, VOICE_EFFECTS, type Me, type VoiceEffect } from '../../../shared/protocol.ts';
-import { signOut, updateMe } from '../../lib/actions.ts';
+import { BANNER_SIZE, LIMITS, PORTAL_COLORS, VOICE_EFFECTS, type Crop as CropBox, type Me, type VoiceEffect } from '../../../shared/protocol.ts';
+import { signOut, updateMe, uploadProfileImage } from '../../lib/actions.ts';
 import { fmtDate } from '../../lib/format.ts';
 import { useCapabilities, useDevices } from '../../lib/hooks.ts';
-import { imageToAvatar, pickImage } from '../../lib/image.ts';
+import { cropToBlob, imageToAvatar, openPicked, pickImage, type PickedImage } from '../../lib/image.ts';
 import { usePresence } from '../../lib/motion.ts';
 import { QUALITY, useSettings, type NoiseMode, type StreamQuality } from '../../lib/settings.ts';
 import { play } from '../../lib/sounds.ts';
-import { setState, toast, useStore, type SettingsSection } from '../../lib/store.ts';
+import { openModal, setState, toast, useStore, type SettingsSection } from '../../lib/store.ts';
 import { editOverlay, previewOverlay } from '../../lib/overlay.ts';
 import { createDenoiser, DENOISE_SAMPLE_RATE, type Denoiser } from '../../lib/voice/denoise.ts';
 import { meter, unmeter } from '../../lib/voice/levels.ts';
@@ -38,6 +39,7 @@ import { Portal } from '../fx/Portal.tsx';
 import { EFFECT_INFO, TileFx, type FxPhase } from '../fx/VoiceFx.tsx';
 import { Swatches } from '../modals/Modals.tsx';
 import { ProfileCard, ProfileSection } from '../profile/ProfileCard.tsx';
+import { CroppedImg } from '../profile/Media.tsx';
 import { ModerationPage } from '../safety/ModerationPage.tsx';
 import { SecurityPage } from '../safety/SecurityPage.tsx';
 import { openWhatsNew } from '../shell/WhatsNew.tsx';
@@ -151,17 +153,21 @@ export function SettingsScreen() {
 }
 
 // ------------------------------------------------------------ conta ------
-type ProfileDraft = Pick<Me, 'displayName' | 'bio' | 'statusText' | 'accent' | 'avatar' | 'portalColor' | 'voiceEffect'>;
+type ProfileDraft = Pick<Me, 'displayName' | 'bio' | 'statusText' | 'accent' | 'avatar' | 'avatarAnim' | 'banner' | 'portalColor' | 'voiceEffect'>;
 const draftOf = (me: Me): ProfileDraft => ({
   displayName: me.displayName,
   bio: me.bio,
   statusText: me.statusText ?? '',
   accent: me.accent,
   avatar: me.avatar,
+  avatarAnim: me.avatarAnim ?? null,
+  banner: me.banner ?? null,
   portalColor: me.portalColor ?? PORTAL_COLORS[0],
   voiceEffect: me.voiceEffect ?? 'portal',
 });
-const DRAFT_KEYS = ['displayName', 'bio', 'statusText', 'accent', 'avatar', 'portalColor', 'voiceEffect'] as const;
+const DRAFT_KEYS = ['displayName', 'bio', 'statusText', 'accent', 'avatar', 'avatarAnim', 'banner', 'portalColor', 'voiceEffect'] as const;
+/** foto animada e banner são objetos: compara pelo conteúdo */
+const same = (a: unknown, b: unknown) => a === b || (a != null && b != null && typeof a === 'object' && JSON.stringify(a) === JSON.stringify(b));
 
 /**
  * Escolher o efeito de entrada/saída: cada cartão é uma salinha em miniatura
@@ -290,13 +296,13 @@ function AccountPage() {
     prevMe.current = me;
     setDraft((d) => {
       const next = { ...d };
-      for (const k of DRAFT_KEYS) if (d[k] === before[k]) (next as any)[k] = now[k];
+      for (const k of DRAFT_KEYS) if (same(d[k], before[k])) (next as any)[k] = now[k];
       return next;
     });
   }, [me]);
 
   const current = draftOf(me);
-  const changed = DRAFT_KEYS.filter((k) => draft[k] !== current[k]);
+  const changed = DRAFT_KEYS.filter((k) => !same(draft[k], current[k]));
   const dirty = changed.length > 0;
   const valid = draft.displayName.trim().length > 0;
   const edit = (patch: Partial<ProfileDraft>) => {
@@ -352,14 +358,56 @@ function AccountPage() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const changeAvatar = async () => {
-    const file = await pickImage();
-    if (!file) return;
-    try {
-      edit({ avatar: await imageToAvatar(file) });
-    } catch (err: any) {
-      toast(err.message, 'error');
+  // A imagem escolhida fica guardada enquanto a tela está aberta, para dar
+  // para voltar ao recorte ("Ajustar recorte") sem escolher o arquivo de novo.
+  const session = useRef<Partial<Record<'avatar' | 'banner', { picked: PickedImage; crop: CropBox }>>>({});
+  useEffect(
+    () => () => {
+      for (const v of Object.values(session.current)) URL.revokeObjectURL(v.picked.url);
+    },
+    [],
+  );
+
+  const choose = async (slot: 'avatar' | 'banner', again = false) => {
+    let picked = again ? session.current[slot]?.picked : undefined;
+    if (!picked) {
+      const file = await pickImage();
+      if (!file) return;
+      try {
+        picked = await openPicked(file);
+      } catch (err: any) {
+        return toast(err.message, 'error');
+      }
     }
+    const p = picked;
+    openModal({
+      kind: 'crop',
+      shape: slot,
+      image: p,
+      initial: again ? session.current[slot]?.crop : undefined,
+      onDone: async (crop) => {
+        const tooBig = p.animated && p.file.size > LIMITS.profileAnimBytesMax;
+        const anim = p.animated && !tooBig;
+        const media = async () => {
+          const up = await uploadProfileImage(p.file, p.width, p.height);
+          return { id: up.id, url: up.url, width: p.width, height: p.height, crop, animated: true };
+        };
+        if (slot === 'avatar') {
+          const avatar = await imageToAvatar(p.file, 160, crop);
+          edit({ avatar, avatarAnim: anim ? await media() : null });
+        } else if (anim) {
+          edit({ banner: await media() });
+        } else {
+          const { width, height } = BANNER_SIZE;
+          const up = await uploadProfileImage(await cropToBlob(p.file, crop, width, height, LIMITS.bannerBytesMax), width, height);
+          edit({ banner: { id: up.id, url: up.url, width, height, crop: { x: 0, y: 0, w: 1, h: 1 }, animated: false } });
+        }
+        const prev = session.current[slot];
+        if (prev && prev.picked !== p) URL.revokeObjectURL(prev.picked.url);
+        session.current[slot] = { picked: p, crop };
+        if (tooBig) toast(`Esse GIF passa de ${LIMITS.profileAnimBytesMax / 1024 / 1024} MB, então ficou parado (o primeiro quadro).`, 'info');
+      },
+    });
   };
 
   const errFor = (field: string) => (error?.field === field ? error.message : null);
@@ -371,18 +419,63 @@ function AccountPage() {
           <Block title="Perfil">
             <div className="form-stack">
               <div className="avatar-edit">
-                <Avatar user={{ ...me, ...draft }} size={56} ring="var(--ink-2)" />
+                <Avatar user={{ ...me, ...draft }} size={56} ring="var(--ink-2)" animate />
                 <div className="avatar-edit-actions">
-                  <Button size="sm" variant="ghost" icon={<Camera size={15} weight="bold" />} onClick={changeAvatar}>
+                  <Button size="sm" variant="ghost" icon={<Camera size={15} weight="bold" />} onClick={() => choose('avatar')}>
                     {draft.avatar ? 'Trocar foto' : 'Escolher foto'}
                   </Button>
+                  {draft.avatar && session.current.avatar && (
+                    <Button size="sm" variant="quiet" onClick={() => choose('avatar', true)}>
+                      Ajustar recorte
+                    </Button>
+                  )}
                   {draft.avatar && (
-                    <Button size="sm" variant="quiet" onClick={() => edit({ avatar: null })}>
+                    <Button size="sm" variant="quiet" onClick={() => edit({ avatar: null, avatarAnim: null })}>
                       Remover
                     </Button>
                   )}
-                  <p className="field-hint">PNG, JPG, WEBP ou GIF. A gente corta quadrado, no centro.</p>
+                  <p className="field-hint">
+                    PNG, JPG, WEBP ou GIF. Você escolhe o pedaço; GIF fica animado quando abrem seu perfil (até {LIMITS.profileAnimBytesMax / 1024 / 1024} MB).
+                  </p>
                 </div>
+              </div>
+
+              <div className="field">
+                <span className="label field-label">Banner</span>
+                <div className="banner-edit">
+                  <button
+                    type="button"
+                    className={`banner-edit-tile${draft.banner ? ' has-image' : ''}`}
+                    style={{ '--accent': draft.accent } as CSSProperties}
+                    onClick={() => choose('banner')}
+                    aria-label={draft.banner ? 'Trocar banner' : 'Escolher banner'}
+                  >
+                    {draft.banner ? (
+                      <CroppedImg media={draft.banner} />
+                    ) : (
+                      <span className="banner-edit-empty">
+                        <ImageSquare size={18} weight="bold" />
+                        imagem ou GIF
+                      </span>
+                    )}
+                  </button>
+                  <div className="avatar-edit-actions">
+                    <Button size="sm" variant="ghost" icon={<ImageSquare size={15} weight="bold" />} onClick={() => choose('banner')}>
+                      {draft.banner ? 'Trocar banner' : 'Escolher banner'}
+                    </Button>
+                    {draft.banner && session.current.banner && (
+                      <Button size="sm" variant="quiet" onClick={() => choose('banner', true)}>
+                        Ajustar recorte
+                      </Button>
+                    )}
+                    {draft.banner && (
+                      <Button size="sm" variant="quiet" onClick={() => edit({ banner: null })}>
+                        Remover
+                      </Button>
+                    )}
+                  </div>
+                </div>
+                <p className="field-hint">Fica no topo do seu perfil, no formato 3 por 1. Sem banner, vale a sua cor.</p>
               </div>
 
               <Field label="Nome de exibição" htmlFor="me-name" error={errFor('displayName')}>
@@ -452,7 +545,7 @@ function AccountPage() {
 
         <aside className="account-preview">
           <p className="label">prévia</p>
-          <ProfileCard user={{ ...me, ...draft }} status={status} onAvatarClick={changeAvatar}>
+          <ProfileCard user={{ ...me, ...draft }} status={status} onAvatarClick={() => choose('avatar')} onBannerClick={() => choose('banner')}>
             {draft.bio.trim() && (
               <ProfileSection label="sobre">
                 <div className="pcard-bio">{renderMarkdown(draft.bio, me.username)}</div>

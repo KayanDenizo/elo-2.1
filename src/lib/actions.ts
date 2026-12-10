@@ -76,7 +76,9 @@ export async function signOut(callServer = true) {
   signOutLocal();
 }
 
-export async function updateMe(patch: Partial<Pick<Me, 'displayName' | 'accent' | 'avatar' | 'bio' | 'statusText' | 'portalColor' | 'voiceEffect'>>) {
+export async function updateMe(
+  patch: Partial<Pick<Me, 'displayName' | 'accent' | 'avatar' | 'avatarAnim' | 'banner' | 'bio' | 'statusText' | 'portalColor' | 'voiceEffect'>>,
+) {
   const me = await api<Me>('PATCH', '/me', patch);
   setState((s) => ({ me, users: { ...s.users, [me.id]: { ...s.users[me.id], ...me } } }));
   return me;
@@ -365,6 +367,12 @@ export function sendMessage(channelId: ID, content: string, attachments: Attachm
 }
 
 /** Comprime e envia uma imagem; `onProgress` vai de 0 a 1. */
+/** Sobe uma imagem do perfil do jeito que ela é (GIF inteiro, ou o banner já recortado). */
+export function uploadProfileImage(blob: Blob, width: number, height: number, onProgress?: (fraction: number) => void): Promise<Attachment> {
+  const q = new URLSearchParams({ w: String(width), h: String(height), name: 'perfil' });
+  return apiUpload<Attachment>(`/uploads?${q}`, blob, onProgress);
+}
+
 export async function uploadImage(file: Blob & { name?: string }, onProgress?: (fraction: number) => void): Promise<Attachment> {
   const img = await prepareChatImage(file);
   const q = new URLSearchParams({ w: String(img.width), h: String(img.height), name: img.name });

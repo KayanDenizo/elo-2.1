@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type {
+  Crop,
   Channel,
   ChannelType,
   ChessGame,
@@ -63,7 +64,14 @@ export type Modal =
   | { kind: 'new-recovery' }
   | { kind: 'delete-account' }
   | { kind: 'whats-new'; releases: string[] }
-  | { kind: 'confirm'; title: string; body: string; confirm: string; danger?: boolean; onConfirm: () => unknown };
+  | { kind: 'confirm'; title: string; body: string; confirm: string; danger?: boolean; onConfirm: () => unknown }
+  | {
+      kind: 'crop';
+      image: { url: string; width: number; height: number; animated: boolean };
+      shape: 'avatar' | 'banner';
+      initial?: Crop;
+      onDone: (crop: Crop) => unknown;
+    };
 
 export type SettingsSection = 'account' | 'security' | 'moderation' | 'voice' | 'stream' | 'overlay' | 'notifications' | 'appearance' | 'accessibility' | 'keys' | 'connection';
 

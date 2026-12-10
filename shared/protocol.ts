@@ -35,7 +35,39 @@ export const LIMITS = {
   tasksPerChannel: 500,
   rolesPerServer: 30,
   roleNameMax: 24,
+  /** GIF (ou WebP/PNG animado) de foto ou banner, guardado do jeito que veio */
+  profileAnimBytesMax: 6 * 1024 * 1024,
+  /** banner parado, já recortado pelo app */
+  bannerBytesMax: 1024 * 1024,
 } as const;
+
+/** Banner do perfil: largura ÷ altura. O recorte é sempre nesse formato. */
+export const BANNER_RATIO = 3;
+/** Tamanho em que o app grava o banner parado (já recortado). */
+export const BANNER_SIZE = { width: 960, height: 320 } as const;
+
+/** Pedaço escolhido de uma imagem, em frações dela (0 a 1). */
+export interface Crop {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * Imagem do perfil guardada no servidor (banner, ou a foto animada).
+ * O arquivo fica inteiro; o recorte é aplicado na hora de mostrar — é o
+ * único jeito de cortar um GIF sem perder a animação.
+ */
+export interface ProfileMedia {
+  /** id do upload */
+  id: ID;
+  url: string;
+  width: number;
+  height: number;
+  crop: Crop;
+  animated: boolean;
+}
 
 /** Motivos de denúncia, na ordem em que aparecem. */
 export const REPORT_CATEGORIES = ['harassment', 'hate', 'violence', 'sexual', 'minors', 'illegal', 'impersonation', 'spam', 'other'] as const;
@@ -129,6 +161,10 @@ export interface PublicUser {
   displayName: string;
   accent: string;
   avatar: string | null;
+  /** Foto animada (GIF): roda quando abrem o perfil. `avatar` fica com o 1º quadro. */
+  avatarAnim?: ProfileMedia | null;
+  /** Banner do topo do perfil (parado ou animado). */
+  banner?: ProfileMedia | null;
   bio: string;
   /** Recado curto ao lado do nome ("jogando CS", "de volta às 22h"). Vazio = nenhum. */
   statusText: string;
@@ -271,6 +307,8 @@ export interface Report {
     bio?: string;
     statusText?: string;
     avatar?: string | null;
+    avatarAnim?: string | null;
+    banner?: string | null;
     serverName?: string;
     serverIcon?: string | null;
     memberCount?: number;

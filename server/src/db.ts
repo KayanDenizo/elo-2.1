@@ -17,6 +17,7 @@ import type {
   Member,
   Mentions,
   Message,
+  ProfileMedia,
   PublicUser,
   Report,
   ReportCategory,
@@ -249,6 +250,12 @@ const MIGRATIONS: string[] = [
     SELECT server_id, user_id, 'adm' || server_id FROM members WHERE role = 'admin';
   UPDATE members SET role = 'member' WHERE role = 'admin';
   `,
+  // Foto animada e banner. Guardam o upload (JSON com id, url, tamanho e o
+  // recorte). O upload fica preso ao perfil com message_id = 'profile:<id>'.
+  `
+  ALTER TABLE users ADD COLUMN avatar_anim TEXT;
+  ALTER TABLE users ADD COLUMN banner TEXT;
+  `,
 ];
 
 export interface UserRow {
@@ -258,6 +265,8 @@ export interface UserRow {
   password_hash: string;
   accent: string;
   avatar: string | null;
+  avatar_anim: string | null;
+  banner: string | null;
   bio: string;
   status_text: string;
   portal_color: string;
@@ -270,12 +279,27 @@ export interface UserRow {
   recovery_hash: string | null;
 }
 
+function toMedia(json: string | null | undefined): ProfileMedia | null {
+  if (!json) return null;
+  try {
+    return JSON.parse(json) as ProfileMedia;
+  } catch {
+    return null;
+  }
+}
+
+/** Marca de "preso ao perfil" no message_id do upload (e a de "já foi do perfil"). */
+export const profileClaim = (userId: string) => `profile:${userId}`;
+const oldProfileClaim = (userId: string) => `old-profile:${userId}`;
+
 const toPublicUser = (r: Row): PublicUser => ({
   id: r.id,
   username: r.username,
   displayName: r.display_name,
   accent: r.accent,
   avatar: r.avatar ?? null,
+  avatarAnim: toMedia(r.avatar_anim),
+  banner: toMedia(r.banner),
   bio: r.bio ?? '',
   statusText: r.status_text ?? '',
   portalColor: r.portal_color ?? DEFAULT_PORTAL_COLOR,
@@ -511,6 +535,8 @@ export class Store {
       displayName?: string;
       accent?: string;
       avatar?: string | null;
+      avatarAnim?: ProfileMedia | null;
+      banner?: ProfileMedia | null;
       bio?: string;
       statusText?: string;
       portalColor?: string;
@@ -519,6 +545,20 @@ export class Store {
   ) {
     const sets: string[] = [];
     const vals: any[] = [];
+    // foto animada e banner: prende o upload novo ao perfil e solta o antigo
+    const before = this.userById(id)!;
+    for (const [key, col] of [
+      ['avatarAnim', 'avatar_anim'],
+      ['banner', 'banner'],
+    ] as const) {
+      const next = patch[key];
+      if (next === undefined) continue;
+      const prev = toMedia(before[col]);
+      if (prev && prev.id !== next?.id) this.releaseProfileUpload(id, prev.id);
+      if (next) this.run('UPDATE attachments SET message_id = ? WHERE id = ? AND uploader_id = ?', profileClaim(id), next.id, id);
+      sets.push(`${col} = ?`);
+      vals.push(next ? JSON.stringify(next) : null);
+    }
     if (patch.displayName !== undefined) (sets.push('display_name = ?'), vals.push(patch.displayName));
     if (patch.accent !== undefined) (sets.push('accent = ?'), vals.push(patch.accent));
     if (patch.avatar !== undefined) (sets.push('avatar = ?'), vals.push(patch.avatar));
@@ -528,6 +568,26 @@ export class Store {
     if (patch.voiceEffect !== undefined) (sets.push('voice_effect = ?'), vals.push(patch.voiceEffect));
     if (sets.length) this.run(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`, ...vals, id);
     return this.userById(id)!;
+  }
+
+  /** Upload que a pessoa pode pôr no perfil: dela, e solto ou já do próprio perfil. */
+  profileUpload(uploadId: string, userId: string): AttachmentRow | null {
+    return (
+      this.get<AttachmentRow>(
+        'SELECT * FROM attachments WHERE id = ? AND uploader_id = ? AND (message_id IS NULL OR message_id = ?)',
+        uploadId,
+        userId,
+        profileClaim(userId),
+      ) ?? null
+    );
+  }
+
+  /**
+   * Foto ou banner trocado: o arquivo velho sai na próxima faxina — a não ser
+   * que haja denúncia aberta sobre o perfil (aí fica para quem for avaliar).
+   */
+  private releaseProfileUpload(userId: string, uploadId: string) {
+    this.run('UPDATE attachments SET message_id = ? WHERE id = ? AND uploader_id = ?', oldProfileClaim(userId), uploadId, userId);
   }
 
   setPassword(id: string, passwordHash: string) {
@@ -1240,6 +1300,11 @@ export class Store {
       `SELECT * FROM attachments
        WHERE (message_id IS NULL AND created_at < ?)
           OR (message_id IS NOT NULL
+              -- foto/banner em uso no perfil
+              AND message_id NOT LIKE 'profile:%'
+              -- foto/banner antigo de perfil denunciado: fica até a denúncia ser avaliada
+              AND NOT (message_id LIKE 'old-profile:%'
+                       AND uploader_id IN (SELECT object_id FROM reports WHERE status = 'open' AND kind = 'user'))
               AND message_id NOT IN (SELECT id FROM messages)
               AND message_id NOT IN (SELECT id FROM dm_messages)
               -- denunciada e ainda sem resposta: fica para quem for avaliar
@@ -1435,7 +1500,11 @@ export class Store {
 
   /** Perfil ofensivo: volta ao básico (o nome de usuário continua). */
   resetProfile(userId: string) {
-    this.run("UPDATE users SET display_name = username, avatar = NULL, bio = '', status_text = '' WHERE id = ?", userId);
+    this.run('UPDATE attachments SET message_id = ? WHERE uploader_id = ? AND message_id = ?', oldProfileClaim(userId), userId, profileClaim(userId));
+    this.run(
+      "UPDATE users SET display_name = username, avatar = NULL, avatar_anim = NULL, banner = NULL, bio = '', status_text = '' WHERE id = ?",
+      userId,
+    );
   }
 
   // ------------------------------------------------------- apagar conta ---

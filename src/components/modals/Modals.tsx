@@ -22,6 +22,7 @@ import { LeavingContext, usePresence } from '../../lib/motion.ts';
 import { listBans, unbanMember } from '../../lib/safety.ts';
 import { openModal, toast, useStore, type Modal as ModalState } from '../../lib/store.ts';
 import { ProfileModal } from '../profile/ProfileModal.tsx';
+import { CropModal } from '../profile/CropModal.tsx';
 import { BanModal, DeleteAccountModal, NewRecoveryModal, RecoveryModal, ReportModal } from '../safety/SafetyModals.tsx';
 import { WhatsNewModal } from '../shell/WhatsNew.tsx';
 import { GoLiveModal } from '../voice/GoLiveModal.tsx';
@@ -77,6 +78,8 @@ function ModalSwitch({ modal }: { modal: ModalState }) {
       return <DeleteAccountModal onClose={close} />;
     case 'whats-new':
       return <WhatsNewModal onClose={close} versions={modal.releases} />;
+    case 'crop':
+      return <CropModal onClose={close} modal={modal} />;
   }
 }
 

@@ -1,11 +1,13 @@
 // Cartão de perfil — o mesmo desenho no modal de perfil e na prévia ao vivo
 // da tela "Minha conta". O que você vê enquanto edita é o que os outros veem.
-import { Camera, ChatCircleDots, Radio } from '@phosphor-icons/react';
+import { Camera, ChatCircleDots, ImageSquare, Radio } from '@phosphor-icons/react';
 import type { CSSProperties, ReactNode } from 'react';
 import { isFirstWave, type PresenceStatus, type PublicUser } from '../../../shared/protocol.ts';
 import { Avatar } from '../ui/index.tsx';
+import { CroppedImg } from './Media.tsx';
 
-type CardUser = Pick<PublicUser, 'displayName' | 'username' | 'accent' | 'avatar'> & {
+type CardUser = Pick<PublicUser, 'displayName' | 'username' | 'accent' | 'avatar'> &
+  Partial<Pick<PublicUser, 'avatarAnim' | 'banner'>> & {
   statusText?: string;
   createdAt?: number;
 };
@@ -15,6 +17,7 @@ export function ProfileCard({
   status,
   actions,
   onAvatarClick,
+  onBannerClick,
   children,
   className = '',
 }: {
@@ -24,13 +27,28 @@ export function ProfileCard({
   actions?: ReactNode;
   /** Na edição: clicar na foto troca a foto. */
   onAvatarClick?: () => void;
+  /** Na edição: clicar no banner troca o banner. */
+  onBannerClick?: () => void;
   children?: ReactNode;
   className?: string;
 }) {
-  const avatar = <Avatar user={user} size={88} status={status} ring="var(--pcard-bg)" />;
+  const avatar = <Avatar user={user} size={88} status={status} ring="var(--pcard-bg)" animate />;
+  const banner = user.banner ? <CroppedImg media={user.banner} /> : null;
   return (
     <div className={`pcard ${className}`} style={{ '--accent': user.accent } as CSSProperties}>
-      <div className="pcard-banner" aria-hidden="true" />
+      {onBannerClick ? (
+        <button type="button" className={`pcard-banner is-editable${banner ? ' has-image' : ''}`} onClick={onBannerClick} aria-label="Trocar banner">
+          {banner}
+          <span className="pcard-banner-hover">
+            <ImageSquare size={18} weight="bold" />
+            {banner ? 'Trocar banner' : 'Pôr um banner'}
+          </span>
+        </button>
+      ) : (
+        <div className={`pcard-banner${banner ? ' has-image' : ''}`} aria-hidden="true">
+          {banner}
+        </div>
+      )}
       <div className="pcard-top">
         {onAvatarClick ? (
           <button type="button" className="pcard-avatar is-editable" onClick={onAvatarClick} aria-label="Trocar foto">

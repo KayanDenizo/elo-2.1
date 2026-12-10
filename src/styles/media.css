@@ -1,0 +1,214 @@
+/* ===========================================================================
+   Foto animada, banner do perfil e a janela de recorte.
+   =========================================================================== */
+
+/* imagem com o recorte aplicado (ver profile/Media.tsx): maior que a caixa e
+   deslocada até o pedaço escolhido */
+.cropped {
+  position: absolute;
+  max-width: none;
+  object-fit: fill;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity var(--d-mid) var(--ease);
+}
+
+/* a foto animada fica por cima do primeiro quadro (que já estava ali) */
+.avatar-anim {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  overflow: hidden;
+}
+.avatar .avatar-anim > .cropped {
+  border-radius: 0;
+}
+
+/* ---------------------------------------------------------------- banner -- */
+.pcard-banner {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 1;
+  overflow: hidden;
+}
+.pcard-banner.has-image {
+  background: var(--ink-1);
+}
+/* a régua do dial continua no pé, agora por cima da imagem */
+.pcard-banner::after {
+  z-index: 1;
+}
+.pcard-banner.is-editable {
+  cursor: pointer;
+}
+.pcard-banner-hover {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding-bottom: 22px;
+  font-size: var(--t-sm);
+  font-weight: 650;
+  font-variation-settings: 'wdth' 108;
+  color: var(--paper-1);
+  background: color-mix(in srgb, var(--ink-0) 58%, transparent);
+  opacity: 0;
+  transition: opacity var(--d-fast) var(--ease);
+}
+.pcard-banner.is-editable:hover .pcard-banner-hover,
+.pcard-banner.is-editable:focus-visible .pcard-banner-hover {
+  opacity: 1;
+}
+
+/* o quadrinho do banner em "Meu perfil" */
+.banner-edit {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.banner-edit-tile {
+  --pc: var(--accent);
+  position: relative;
+  flex: none;
+  width: 150px;
+  aspect-ratio: 3 / 1;
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  background:
+    radial-gradient(90% 140% at 0% 0%, color-mix(in oklab, var(--pc) 80%, white 6%), transparent 62%),
+    linear-gradient(135deg, color-mix(in oklab, var(--pc) 58%, var(--ink-1)), color-mix(in oklab, var(--pc) 14%, var(--ink-1)));
+  box-shadow: inset 0 0 0 1px var(--hair-2);
+  transition: box-shadow var(--d-fast) var(--ease);
+}
+.banner-edit-tile.has-image {
+  background: var(--ink-1);
+}
+.banner-edit-tile:hover {
+  box-shadow:
+    inset 0 0 0 1px var(--hair-2),
+    0 0 0 2px var(--brand-line);
+}
+.banner-edit-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: var(--t-xs);
+  font-weight: 650;
+  color: color-mix(in srgb, var(--paper-1) 88%, transparent);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+.banner-edit .avatar-edit-actions {
+  flex: 1;
+}
+
+/* ------------------------------------------------------------- recorte -- */
+.crop-modal .modal-body {
+  align-items: center;
+  gap: 14px;
+}
+.crop-stage {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  border-radius: var(--r-md);
+  background:
+    repeating-conic-gradient(var(--ink-1) 0 25%, var(--ink-0) 0 50%) 0 0 / 16px 16px;
+  box-shadow: inset 0 0 0 1px var(--hair);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.crop-stage.is-dragging {
+  cursor: grabbing;
+}
+.crop-img {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: none;
+  pointer-events: none;
+}
+/* o buraco do recorte: tudo em volta escurece */
+.crop-frame {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+  box-shadow: 0 0 0 999px color-mix(in srgb, var(--ink-0) 74%, transparent);
+  outline: 1.5px solid color-mix(in srgb, var(--paper-1) 82%, transparent);
+  outline-offset: -1px;
+  transition: outline-color var(--d-fast) var(--ease);
+}
+.crop-stage.is-avatar .crop-frame {
+  border-radius: 50%;
+}
+.crop-stage.is-banner .crop-frame {
+  border-radius: 4px;
+}
+.crop-stage.is-dragging .crop-frame {
+  outline-color: var(--brand);
+}
+/* régua do dial no pé do quadro, como no banner do cartão */
+.crop-stage.is-banner .crop-frame::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 12px;
+  background: repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.22) 0 1px, transparent 1px 8px);
+  mask: linear-gradient(transparent, #000);
+}
+/* onde a foto fica por cima do banner */
+.crop-ghost {
+  position: absolute;
+  border-radius: 50%;
+  border: 1.5px dashed color-mix(in srgb, var(--paper-1) 75%, transparent);
+  background: color-mix(in srgb, var(--ink-0) 35%, transparent);
+}
+.crop-tag {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 3px 8px;
+  border-radius: var(--r-full);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--brand-2);
+  background: color-mix(in srgb, var(--ink-0) 82%, transparent);
+  pointer-events: none;
+}
+.crop-zoom {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.crop-zoom .slider {
+  flex: 1;
+}
+.crop-hint {
+  max-width: 58ch;
+  text-align: center;
+  font-size: var(--t-xs);
+  color: var(--paper-3);
+  line-height: 1.5;
+}
+
+/* denúncia de perfil: a foto animada e o banner aparecem inteiros, sem recorte */
+.report-media {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.report-media img {
+  max-height: 120px;
+  max-width: 100%;
+  border-radius: var(--r-sm);
+  box-shadow: inset 0 0 0 1px var(--hair);
+}

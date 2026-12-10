@@ -1,24 +1,69 @@
-import { LIMITS } from '../../shared/protocol.ts';
+import { isAnimatedImage } from '../../shared/animated.ts';
+import { LIMITS, type Crop } from '../../shared/protocol.ts';
 
 /**
- * Lê uma imagem escolhida pela pessoa, corta quadrado no centro e reduz para
- * 160×160 em WebP. Fica bem abaixo do limite de 96 KB do servidor.
+ * Lê uma imagem escolhida pela pessoa, corta (o pedaço escolhido, ou um
+ * quadrado no centro) e reduz para 160×160 em WebP. De GIF, sai o primeiro
+ * quadro. Fica bem abaixo do limite de 96 KB do servidor.
  */
-export async function imageToAvatar(file: File, size = 160): Promise<string> {
+export async function imageToAvatar(file: Blob, size = 160, crop?: Crop): Promise<string> {
   if (!file.type.startsWith('image/')) throw new Error('Escolha um arquivo de imagem.');
   const bitmap = await createImageBitmap(file).catch(() => {
     throw new Error('Não consegui abrir essa imagem.');
   });
   const side = Math.min(bitmap.width, bitmap.height);
+  const src = crop
+    ? { x: crop.x * bitmap.width, y: crop.y * bitmap.height, w: crop.w * bitmap.width, h: crop.h * bitmap.height }
+    : { x: (bitmap.width - side) / 2, y: (bitmap.height - side) / 2, w: side, h: side };
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d')!;
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, size, size);
+  ctx.drawImage(bitmap, src.x, src.y, src.w, src.h, 0, 0, size, size);
   bitmap.close();
   for (const quality of [0.86, 0.72, 0.55]) {
     const url = canvas.toDataURL('image/webp', quality);
     if (url.length * 0.75 < LIMITS.imageBytesMax) return url;
+  }
+  throw new Error('Imagem pesada demais, tente outra.');
+}
+
+/** Imagem escolhida para o perfil, pronta para o recorte. */
+export interface PickedImage {
+  file: File;
+  /** endereço local (blob:) para mostrar no recorte — anima se for GIF */
+  url: string;
+  width: number;
+  height: number;
+  animated: boolean;
+}
+
+export async function openPicked(file: File): Promise<PickedImage> {
+  if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) throw new Error('Escolha uma imagem PNG, JPG, WEBP ou GIF.');
+  const bitmap = await createImageBitmap(file).catch(() => {
+    throw new Error('Não consegui abrir essa imagem.');
+  });
+  const { width, height } = bitmap;
+  bitmap.close();
+  const animated = isAnimatedImage(new Uint8Array(await file.arrayBuffer()));
+  return { file, url: URL.createObjectURL(file), width, height, animated };
+}
+
+/** Recorta e reduz para um tamanho fixo, em WebP (o banner parado). */
+export async function cropToBlob(file: Blob, crop: Crop, width: number, height: number, maxBytes: number): Promise<Blob> {
+  const bitmap = await createImageBitmap(file).catch(() => {
+    throw new Error('Não consegui abrir essa imagem.');
+  });
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d')!;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(bitmap, crop.x * bitmap.width, crop.y * bitmap.height, crop.w * bitmap.width, crop.h * bitmap.height, 0, 0, width, height);
+  bitmap.close();
+  for (const quality of [0.88, 0.76, 0.6]) {
+    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/webp', quality));
+    if (blob && blob.size <= maxBytes) return blob;
   }
   throw new Error('Imagem pesada demais, tente outra.');
 }

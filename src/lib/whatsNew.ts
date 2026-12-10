@@ -23,6 +23,27 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.12.0',
+    at: Date.parse('2026-12-10T20:00:00-03:00'),
+    items: [
+      {
+        kind: 'new',
+        title: 'Banner no perfil',
+        text: 'Agora dá para pôr uma imagem no topo do seu perfil. Você escolhe o pedaço da foto que quer mostrar, e pode ser um GIF animado. Vá em Configurações > Meu perfil, ou clique no topo da prévia.',
+      },
+      {
+        kind: 'new',
+        title: 'Foto em GIF',
+        text: 'Pode usar GIF como foto. Ele roda quando alguém abre o seu perfil; na lista e no chat fica o primeiro quadro, parado.',
+      },
+      {
+        kind: 'better',
+        title: 'Recorte da foto',
+        text: 'A foto não é mais cortada sempre no meio: arraste e dê zoom para escolher o pedaço. Na hora do banner, um círculo mostra onde a sua foto fica por cima.',
+      },
+    ],
+  },
+  {
     version: '3.11.2',
     at: Date.parse('2026-12-10T19:00:00-03:00'),
     items: [

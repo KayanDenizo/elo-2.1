@@ -15,6 +15,7 @@ import { initials } from '../../lib/format.ts';
 import { USER_VOLUME_MAX } from '../../lib/settings.ts';
 import { useLeaving } from '../../lib/motion.ts';
 import { subscribeLevel } from '../../lib/voice/levels.ts';
+import { CroppedImg } from '../profile/Media.tsx';
 
 // ------------------------------------------------------------- Avatar -----
 export function Avatar({
@@ -24,8 +25,9 @@ export function Avatar({
   speaking,
   levelKey,
   ring = 'var(--ink-1)',
+  animate,
 }: {
-  user: Pick<PublicUser, 'displayName' | 'accent' | 'avatar'> | null | undefined;
+  user: (Pick<PublicUser, 'displayName' | 'accent' | 'avatar'> & Partial<Pick<PublicUser, 'avatarAnim'>>) | null | undefined;
   size?: number;
   status?: PresenceStatus;
   /** Liga o balãozinho de fala. */
@@ -33,6 +35,8 @@ export function Avatar({
   /** Fonte de nível que mexe as barrinhas do balão (ex.: "self", "voice:<sessão>"). */
   levelKey?: string | null;
   ring?: string;
+  /** Roda a foto animada (GIF), se a pessoa tiver. Fora daqui fica o 1º quadro. */
+  animate?: boolean;
 }) {
   const name = user?.displayName || '?';
   const style = {
@@ -43,6 +47,11 @@ export function Avatar({
   return (
     <span className={`avatar${speaking ? ' is-speaking' : ''}`} style={style} aria-hidden="true">
       {user?.avatar ? <img src={user.avatar} alt="" draggable={false} /> : <span className="avatar-initials">{initials(name)}</span>}
+      {animate && user?.avatarAnim && (
+        <span className="avatar-anim">
+          <CroppedImg media={user.avatarAnim} />
+        </span>
+      )}
       {status && <i className={`status-dot status-${status}`} />}
       {levelKey !== undefined && <SpeechBubble on={Boolean(speaking)} levelKey={levelKey} />}
     </span>

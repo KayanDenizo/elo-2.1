@@ -7,7 +7,10 @@ import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { z } from 'zod';
-import { ACCENTS, LIMITS, PORTAL_COLORS, TERMS_VERSION, VOICE_EFFECTS, type ApiError, type Message } from '../../shared/protocol.ts';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { isAnimatedImage } from '../../shared/animated.ts';
+import { ACCENTS, BANNER_RATIO, LIMITS, PORTAL_COLORS, TERMS_VERSION, VOICE_EFFECTS, type ApiError, type Message, type ProfileMedia } from '../../shared/protocol.ts';
 import { ALL_PERMS, cleanRoleName, hasPerm, RESERVED_USERNAMES, SPECIAL_MENTIONS, type PermKey } from '../../shared/perms.ts';
 import { allow, burnPasswordTime, hashPassword, hashRecovery, hashToken, newRecoveryCode, newToken, sameHash, verifyPassword } from './auth.ts';
 import { config } from './config.ts';
@@ -25,6 +28,17 @@ const imageData = z
   .regex(/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/, 'Formato de imagem inválido.');
 
 const accent = z.enum(ACCENTS as unknown as [string, ...string[]]);
+
+/** Foto animada ou banner: um upload da pessoa + o pedaço escolhido dele. */
+const profileMedia = z.object({
+  id: z.string().min(1).max(64),
+  crop: z.object({
+    x: z.number().min(0).max(1),
+    y: z.number().min(0).max(1),
+    w: z.number().min(0.01).max(1),
+    h: z.number().min(0.01).max(1),
+  }),
+});
 
 const username = z
   .string()
@@ -76,6 +90,8 @@ const schemas = {
     displayName: displayName.optional(),
     accent: accent.optional(),
     avatar: imageData.nullable().optional(),
+    avatarAnim: profileMedia.nullable().optional(),
+    banner: profileMedia.nullable().optional(),
     bio: z.string().trim().max(LIMITS.bioMax, `No máximo ${LIMITS.bioMax} caracteres.`).optional(),
     statusText: z
       .string()
@@ -314,8 +330,13 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
 
   app.patch('/me', async (c) => {
     const me = c.get('user');
-    const patch = await body(c, schemas.updateMe);
-    const updated = store.updateUser(me.id, patch);
+    const { avatarAnim, banner, ...patch } = await body(c, schemas.updateMe);
+    const media: { avatarAnim?: ProfileMedia | null; banner?: ProfileMedia | null } = {};
+    if (avatarAnim !== undefined) media.avatarAnim = avatarAnim && toProfileMedia(me.id, avatarAnim, 'avatar');
+    // trocou ou tirou a foto parada sem mandar a animada (app antigo): a animada era da foto velha
+    else if (patch.avatar !== undefined) media.avatarAnim = null;
+    if (banner !== undefined) media.banner = banner && toProfileMedia(me.id, banner, 'banner');
+    const updated = store.updateUser(me.id, { ...patch, ...media });
     const pub = store.publicUser(me.id)!;
     hub.toUsers(store.audienceOf(me.id), { t: 'user.update', user: pub });
     return c.json(toMe(updated));
@@ -331,6 +352,41 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     store.deleteOtherSessions(me.id, c.get('tokenHash'));
     return c.json({ ok: true });
   });
+
+  /**
+   * Confere o upload que vai para o perfil: é da pessoa, cabe no limite, o
+   * recorte está dentro da imagem e no formato certo (quadrado ou 3:1). A
+   * url sai daqui, nunca do que o app mandou.
+   */
+  function toProfileMedia(userId: string, input: z.infer<typeof profileMedia>, slot: 'avatar' | 'banner'): ProfileMedia {
+    const field = slot === 'avatar' ? 'avatarAnim' : 'banner';
+    const row = store.profileUpload(input.id, userId);
+    if (!row) fail(400, 'bad_upload', 'Essa imagem não está mais disponível. Escolha de novo.', field);
+    let bytes: Uint8Array;
+    try {
+      bytes = readFileSync(join(uploads.dir, row!.file));
+    } catch {
+      fail(400, 'bad_upload', 'Essa imagem não está mais disponível. Escolha de novo.', field);
+    }
+    const animated = isAnimatedImage(bytes!);
+    if (slot === 'avatar' && !animated) fail(400, 'not_animated', 'Essa imagem não é animada.', field);
+    const max = animated ? LIMITS.profileAnimBytesMax : LIMITS.bannerBytesMax;
+    if (row!.size > max) fail(413, 'too_big', `Imagem grande demais (máx. ${Math.round(max / 1024 / 1024)} MB).`, field);
+    const { x, y, w, h } = input.crop;
+    if (x + w > 1.001 || y + h > 1.001) fail(400, 'bad_crop', 'O recorte saiu da imagem.', field);
+    const ratio = (w * row!.width) / (h * row!.height);
+    const want = slot === 'avatar' ? 1 : BANNER_RATIO;
+    if (Math.abs(ratio / want - 1) > 0.04) fail(400, 'bad_crop', 'O recorte está no formato errado.', field);
+    const r = (v: number) => Math.round(v * 1e5) / 1e5;
+    return {
+      id: row!.id,
+      url: `/uploads/${row!.file}`,
+      width: row!.width,
+      height: row!.height,
+      crop: { x: r(x), y: r(y), w: r(Math.min(w, 1 - x)), h: r(Math.min(h, 1 - y)) },
+      animated,
+    };
+  }
 
   // ------------------------------------------------------------ helpers ---
   /** Membro do servidor; com `perm`, também precisa ter a permissão. */
