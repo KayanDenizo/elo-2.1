@@ -15,6 +15,7 @@ import './styles/voicefx.css';
 import './styles/safety.css';
 import './styles/rps.css';
 import './styles/theme.css';
+import './styles/chess.css';
 
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -26,6 +27,7 @@ import { startNotifications } from './lib/notify.ts';
 import { startOverlayBridge } from './lib/overlay.ts';
 import { startDj } from './lib/radioDj.ts';
 import { startRps } from './lib/rps.ts';
+import { startChess } from './lib/chess.ts';
 import { startSpotifySync } from './lib/spotify.ts';
 import { startTheme } from './lib/theme.ts';
 import { startA11y } from './lib/a11y.ts';
@@ -49,6 +51,7 @@ startSpotifySync();
 startDj();
 startFx();
 startRps();
+startChess();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

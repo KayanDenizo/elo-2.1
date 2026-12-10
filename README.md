@@ -28,9 +28,12 @@ servidor próprio.
   toca a fila e só o som dele vai pela chamada, para todo mundo (sem Premium).
   Quem dá play numa sala sem DJ vira o DJ sozinho, se puder. Sem DJ, cada
   pessoa com Premium ouve no próprio Spotify, sincronizado.
-- **Pedra, papel e tesoura** na chamada: desafie alguém da sala (rodada única,
-  melhor de 3 ou de 5). O servidor é o juiz e só mostra as jogadas quando as
-  duas chegam; o resto da sala assiste.
+- **Jogos na chamada**: o botão **Jogos** do dock abre a lista; escolhe o
+  jogo e chama alguém da sala. **Xadrez** (com ou sem relógio de 3, 5 ou 10
+  minutos; a sala assiste no palco) e **pedra, papel e tesoura** (rodada
+  única, melhor de 3 ou de 5). O servidor é o juiz: confere cada lance com as
+  regras de `shared/chess.ts` (testadas com perft) e só mostra as jogadas do
+  pedra, papel e tesoura quando as duas chegam.
 - **Novidades**: cada versão nova abre uma caixa contando o que mudou
   (`src/lib/whatsNew.ts`).
 - **Perfil** com foto, cor, recado e bio. O editor mostra uma prévia ao vivo.

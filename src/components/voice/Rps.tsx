@@ -3,12 +3,11 @@
 import { Check, HandFist, HandPalm, HandPeace, HourglassSimple, Trophy, X } from '@phosphor-icons/react';
 import { useEffect, useReducer, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { RPS_FORMATS, RPS_MOVES, RPS_TIMES, type ID, type RpsGame, type RpsMove } from '../../../shared/protocol.ts';
+import { RPS_MOVES, RPS_TIMES, type ID, type RpsGame, type RpsMove } from '../../../shared/protocol.ts';
 import { reducedMotion, usePresence } from '../../lib/motion.ts';
 import {
   againRps,
   answerRps,
-  challenge,
   myRpsGame,
   pickRps,
   quitRps,
@@ -16,7 +15,6 @@ import {
   RPS_NAME,
   RPS_VERB,
   rpsFoe,
-  rpsSeats,
   serverNow,
   SHAKE_MS,
   turnKey,
@@ -24,7 +22,7 @@ import {
   useRpsOthers,
 } from '../../lib/rps.ts';
 import { get, useStore } from '../../lib/store.ts';
-import { Avatar, Button, Kbd, Modal, Segmented } from '../ui/index.tsx';
+import { Avatar, Button, Kbd } from '../ui/index.tsx';
 
 const ICON = { rock: HandFist, paper: HandPalm, scissors: HandPeace } as const;
 type Seat = 0 | 1;
@@ -38,53 +36,6 @@ function MoveIcon({ move, size = 24 }: { move: RpsMove; size?: number }) {
 function resultClass(game: RpsGame, shown: boolean, seat: Seat) {
   if (!shown || game.winner === null) return '';
   return game.winner === seat ? ' is-winner' : ' is-loser';
-}
-
-// ------------------------------------------------------ com quem jogar ----
-export function RpsPickerModal({ onClose }: { onClose: () => void }) {
-  const format = useRps((s) => s.format);
-  const seats = useStore(useShallow(rpsSeats));
-  const blocked = useStore((s) => s.blocked);
-  const users = useStore((s) => s.users);
-  const busyIds = useStore(useShallow((s) => Object.values(s.rps).filter((g) => g.phase !== 'over').flatMap((g) => g.players)));
-  const people = seats.filter((v) => !blocked.includes(v.userId));
-
-  return (
-    <Modal title="Com quem você quer jogar?" eyebrow="pedra, papel e tesoura" onClose={onClose} width={440}>
-      <Segmented
-        label="Formato da partida"
-        value={String(format)}
-        onChange={(v) => useRps.setState({ format: RPS_FORMATS.find((f) => String(f) === v) ?? 3 })}
-        options={RPS_FORMATS.map((f) => ({ value: String(f), label: RPS_FORMAT_LABEL[f][0].toUpperCase() + RPS_FORMAT_LABEL[f].slice(1) }))}
-      />
-      <ul className="rps-people">
-        {people.length === 0 && <li className="dm-pick-empty">Só você na sala. Chama a galera para jogar!</li>}
-        {people.map((v) => {
-          const why = !v.rps ? 'a versão desta pessoa ainda não tem o jogo' : busyIds.includes(v.userId) ? 'já está numa partida' : null;
-          return (
-            <li key={v.userId}>
-              <Avatar user={users[v.userId]} size={38} ring="var(--ink-2)" />
-              <span className="grow">
-                <strong>{users[v.userId]?.displayName}</strong>
-                <small>{why ?? 'pode jogar'}</small>
-              </span>
-              <Button
-                variant="primary"
-                size="sm"
-                disabled={Boolean(why)}
-                onClick={() => {
-                  onClose();
-                  challenge(v.userId);
-                }}
-              >
-                Desafiar
-              </Button>
-            </li>
-          );
-        })}
-      </ul>
-    </Modal>
-  );
 }
 
 // --------------------------------------------------------------- tempo ----

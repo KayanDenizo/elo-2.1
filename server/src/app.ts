@@ -18,12 +18,13 @@ import { config } from './config.ts';
 import { Store } from './db.ts';
 import { Hub } from './hub.ts';
 import { privacyPage, termsPage } from './legal.ts';
+import type { ChessTimes } from './chess.ts';
 import type { RpsTimes } from './rps.ts';
 import { Uploads } from './uploads.ts';
 
 export function createEloServer(
   store = new Store(config.dataDir),
-  opts: { watchUpdates?: boolean; uploadsDir?: string; uploadsMaxBytes?: number; rpsTimes?: Partial<RpsTimes> } = {},
+  opts: { watchUpdates?: boolean; uploadsDir?: string; uploadsMaxBytes?: number; rpsTimes?: Partial<RpsTimes>; chessTimes?: Partial<ChessTimes> & { minute?: number } } = {},
 ) {
   const hub = new Hub(store, opts);
   const uploads = new Uploads(store, opts.uploadsDir ?? config.uploadsDir, opts.uploadsMaxBytes ?? config.uploadsMaxBytes);

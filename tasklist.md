@@ -26,3 +26,12 @@
       mensagem no painel do Discord). Mensagens de quem ainda não tem conta aparecem como "importado do Discord".
     → o que NÃO dá pra trazer: as contas e os cargos personalizados (aqui só tem dono/admin/membro). Cada amigo
       cria a conta e entra pelo convite da Sintonia, que dá pra mandar no próprio Discord.
+[ ] assinar o instalador do site de graça pela SignPath Foundation
+    → por quê: o Controle Inteligente de Aplicativos do Windows barra o instalador sem assinatura no PC de alguns
+      amigos (a atualização pra 3.8.0 falhou assim). Certificado pago custa uns US$ 150-300 por ano.
+    → é grátis, mas só pra projeto de código aberto: o repositório precisa ser público, com licença aberta (o
+      package.json já diz MIT), e o instalador tem que sair de um build automatizado (ex.: GitHub Actions), não do PC.
+    → antes de abrir o código: conferir se não tem segredo nenhum no repositório nem no histórico do git.
+    → assinar tudo: o instalador, o Sintonia.exe e os helpers nativos (native/bin/*.exe).
+    → conferir os requisitos e a inscrição em signpath.org (o levantamento foi em 2026-12-02).
+    → enquanto isso, quem tem o Controle Inteligente ligado instala pela Microsoft Store.

@@ -249,6 +249,8 @@ export interface VoiceState {
   joinedAt: number;
   /** o app desta pessoa sabe jogar pedra, papel e tesoura (apps antigos não mandam isto) */
   rps?: true;
+  /** o app desta pessoa sabe jogar xadrez */
+  chess?: true;
 }
 
 // ------------------------------------------- pedra, papel e tesoura -----
@@ -290,6 +292,49 @@ export interface RpsGame {
 
 /** declined: não quis · cancelled: quem chamou desistiu · expired: não respondeu · left: saiu no meio · idle: ninguém jogou · closed: já tinha acabado */
 export type RpsEnd = 'declined' | 'cancelled' | 'expired' | 'left' | 'idle' | 'closed';
+
+// -------------------------------------------------------------- xadrez -----
+// Partida entre duas pessoas da MESMA sala de voz. O servidor confere cada
+// lance com as regras (shared/chess.ts) e cuida do relógio; a sala assiste.
+
+/** minutos para cada um; 0 = sem relógio */
+export const CHESS_CLOCKS = [0, 3, 5, 10] as const;
+export type ChessClock = (typeof CHESS_CLOCKS)[number];
+/** convite, tela do resultado e quanto tempo sem lance (sem relógio) até a partida cair */
+export const CHESS_TIMES = { invite: 30_000, over: 60_000, idle: 15 * 60_000 } as const;
+
+export type ChessResult = 'mate' | 'resign' | 'time' | 'stalemate' | 'material' | 'fifty' | 'repetition' | 'agreement' | 'left' | 'idle';
+
+export interface ChessGame {
+  id: ID;
+  serverId: ID;
+  channelId: ID;
+  /** [quem desafiou, quem foi desafiado] */
+  players: [ID, ID];
+  /** quem joga de brancas (0 ou 1); troca na revanche */
+  white: 0 | 1;
+  minutes: ChessClock;
+  /** esperando aceitar → jogando → acabou (dá para pedir revanche) */
+  phase: 'invite' | 'play' | 'over';
+  fen: string;
+  /** os lances em UCI ("e2e4", "e7e8q"), do primeiro ao último */
+  moves: string[];
+  /** tempo que sobrava para cada um (ms) quando começou a vez atual; null = sem relógio */
+  clock: [number, number] | null;
+  /** quando começou a vez de quem joga agora, no relógio do servidor */
+  turnSince: number;
+  /** quem ofereceu empate e espera resposta */
+  drawOffer: 0 | 1 | null;
+  /** como acabou: quem ganhou (null = empate) e por quê */
+  result: { winner: 0 | 1 | null; reason: ChessResult } | null;
+  /** quem pediu revanche */
+  again: [boolean, boolean];
+  /** fim do convite ou da tela de resultado */
+  until: number;
+}
+
+/** declined: não quis · cancelled: quem chamou desistiu · expired: não respondeu · left: saiu antes de começar · closed: fechou o resultado */
+export type ChessEnd = 'declined' | 'cancelled' | 'expired' | 'left' | 'closed';
 
 // ------------------------------------------------------------- rádio -----
 // Música na sala de voz: a FILA é compartilhada (vive no servidor do Elo). O
@@ -389,7 +434,15 @@ export type ClientOp =
   | { op: 'rps.answer'; id: ID; accept: boolean }
   | { op: 'rps.pick'; id: ID; move: RpsMove }
   | { op: 'rps.again'; id: ID }
-  | { op: 'rps.quit'; id: ID };
+  | { op: 'rps.quit'; id: ID }
+  | { op: 'chess.challenge'; to: ID; minutes: ChessClock }
+  | { op: 'chess.answer'; id: ID; accept: boolean }
+  | { op: 'chess.move'; id: ID; uci: string }
+  | { op: 'chess.resign'; id: ID }
+  /** true: oferece (ou aceita a oferta do outro) · false: recusa (ou retira a sua) */
+  | { op: 'chess.draw'; id: ID; offer: boolean }
+  | { op: 'chess.again'; id: ID }
+  | { op: 'chess.quit'; id: ID };
 
 /** Mensagens de sinalização WebRTC — o servidor só repassa. */
 export type RtcSignal =
@@ -463,4 +516,6 @@ export type ServerEvent =
   | { t: 'user.delete'; userId: ID }
   | { t: 'reports.update'; open: number }
   | { t: 'rps.state'; game: RpsGame }
-  | { t: 'rps.end'; id: ID; channelId: ID; players: [ID, ID]; reason: RpsEnd; by: ID | null };
+  | { t: 'rps.end'; id: ID; channelId: ID; players: [ID, ID]; reason: RpsEnd; by: ID | null }
+  | { t: 'chess.state'; game: ChessGame }
+  | { t: 'chess.end'; id: ID; channelId: ID; players: [ID, ID]; reason: ChessEnd; by: ID | null };

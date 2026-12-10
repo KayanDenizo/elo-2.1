@@ -23,6 +23,27 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.9.0',
+    at: Date.parse('2026-12-10T01:00:00-03:00'),
+    items: [
+      {
+        kind: 'new',
+        title: 'Xadrez na call',
+        text: 'Chame alguém da sala para uma partida de xadrez, com relógio de 3, 5 ou 10 minutos ou sem relógio. O tabuleiro aparece no palco e quem está na sala assiste. Tem empate, desistência e revanche com as cores trocadas.',
+      },
+      {
+        kind: 'new',
+        title: 'Aba de jogos',
+        text: 'O botão Jogos, nos controles da sala de voz, junta os jogos num lugar só: escolha xadrez ou pedra, papel e tesoura e convide quem quiser. Lá também aparecem as partidas rolando, para assistir.',
+      },
+      {
+        kind: 'better',
+        title: 'Xadrez sem trapaça e sem mouse',
+        text: 'O servidor confere cada lance e cuida do relógio. Dá para jogar só pelo teclado: setas andam pelo tabuleiro e Enter escolhe a peça e a casa.',
+      },
+    ],
+  },
+  {
     version: '3.8.0',
     at: Date.parse('2026-12-09T19:35:00-03:00'),
     items: [

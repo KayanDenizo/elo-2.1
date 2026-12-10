@@ -16,6 +16,7 @@ import { TermsGate } from './safety/TermsGate.tsx';
 import { SettingsScreen } from './settings/SettingsScreen.tsx';
 import { AppShell } from './shell/AppShell.tsx';
 import { RpsLayer } from './voice/Rps.tsx';
+import { ChessLayer } from './voice/Chess.tsx';
 
 export function App() {
   const token = useStore((s) => s.token);
@@ -42,6 +43,7 @@ export function App() {
           <TermsGate />
           <WhatsNewGate />
           <RpsLayer />
+          <ChessLayer />
         </>
       )}
       {window.eloDesktop && <UpdateNotice />}

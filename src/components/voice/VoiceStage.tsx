@@ -3,7 +3,7 @@ import {
   ArrowsOut,
   ChatCircleDots,
   CornersOut,
-  HandPeace,
+  GameController,
   Headphones,
   Microphone,
   MicrophoneSlash,
@@ -22,11 +22,14 @@ import { useSpeaking } from '../../lib/hooks.ts';
 import { useExiting, usePresence } from '../../lib/motion.ts';
 import { useSettings } from '../../lib/settings.ts';
 import { get as getStore, isUnread, openMenu, openModal, setRadioPanel, setVoiceChat, useStore, voiceIn } from '../../lib/store.ts';
-import { myRpsGame, rpsSupported, useRpsActive } from '../../lib/rps.ts';
+import { chessSupported } from '../../lib/chess.ts';
+import { rpsSupported, useRpsActive } from '../../lib/rps.ts';
 import { useVoice, voice } from '../../lib/voice/engine.ts';
 import { StageFx, TileFx } from '../fx/VoiceFx.tsx';
 import { Avatar, Button, Slider, SpeechBubble, VuMeter } from '../ui/index.tsx';
 import { Equalizer, RadioPanel } from './RadioPanel.tsx';
+import { ChessTable, ChessWatch, useChessTable } from './Chess.tsx';
+import { GamesPanel, toggleGames, useGames, usePlaying } from './Games.tsx';
 import { RpsSpectator, RpsStage } from './Rps.tsx';
 import { VoiceChatPanel } from './VoiceChat.tsx';
 
@@ -47,6 +50,7 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
   const myPortal = useStore((s) => s.me?.portalColor);
   const myEffect = useStore((s) => s.me?.voiceEffect ?? 'portal');
   const duel = useRpsActive();
+  const table = useChessTable(channelId);
   const chatOpen = useStore((s) => s.voiceChatOpen);
   // Quem sai da sala é sugado pelo portal antes de o cartão sumir.
   const tiles = useExiting(occupants, (o) => o.sessionId, TILE_LEAVE_MS);
@@ -96,7 +100,7 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
   const focused = focus ? occupants.find((o) => o.sessionId === focus && o.streaming) : null;
 
   return (
-    <div className={`stage${focused ? ' is-focus' : ''}${duel ? ' has-rps' : ''}`}>
+    <div className={`stage${focused || table ? ' is-focus' : ''}${duel ? ' has-rps' : ''}${table ? ' has-chess' : ''}`}>
       <div className="stage-main">
       <header className="stage-head">
         <SpeakerHigh size={20} weight="fill" className="stage-head-icon" />
@@ -105,7 +109,20 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
         <span className="stage-count label">{occupants.length} na sala</span>
       </header>
 
-      {focused ? (
+      {table ? (
+        // xadrez rolando: o tabuleiro no palco e as pessoas numa faixa embaixo
+        <div className="stage-focus is-chess">
+          <ChessTable key={table.id} game={table} />
+          <div className="stage-strip">
+            {streamers.map((s) => (
+              <StreamTile key={`s-${s.sessionId}`} state={s} isMe={s.sessionId === mySession} />
+            ))}
+            {tiles.map(({ item: o, leaving }) => (
+              <ParticipantTile key={o.sessionId} state={o} isMe={o.sessionId === mySession} leaving={leaving} />
+            ))}
+          </div>
+        </div>
+      ) : focused ? (
         <div className="stage-focus">
           <StreamTile state={focused} isMe={focused.sessionId === mySession} big />
           <div className="stage-strip">
@@ -131,7 +148,9 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
       )}
 
       <RpsSpectator channelId={channelId} />
+      <ChessWatch channelId={channelId} />
       <RpsStage />
+      <GamesPanel channelId={channelId} />
       <Dock />
       <JoinPortal key={channelId} channelId={channelId} />
       </div>
@@ -336,8 +355,9 @@ function Dock() {
     return Boolean(ch && !s.voiceChatOpen && isUnread(s, ch));
   });
   const radioPlaying = useStore((s) => Boolean(myChannel && s.music[myChannel]?.playing));
-  const rps = useStore(rpsSupported);
-  const playing = useStore((s) => Boolean(myRpsGame(s, true)));
+  const games = useStore((s) => rpsSupported(s) || chessSupported(s));
+  const playing = usePlaying();
+  const gamesOpen = useGames((s) => s.open);
   return (
     <div className="dock" role="toolbar" aria-label="Controles da voz">
       <DockBtn label={muted ? 'Ligar microfone' : 'Silenciar'} off={muted} onClick={() => voice.setMuted(!muted)} hint={micError ?? 'Ctrl+Shift+M'}>
@@ -362,14 +382,12 @@ function Dock() {
       <DockBtn label={radioOpen ? 'Esconder a rádio' : 'Rádio da sala'} on={radioOpen} onClick={() => setRadioPanel(!radioOpen)}>
         {radioPlaying && !radioOpen ? <Equalizer on small /> : <MusicNotes size={22} weight={radioOpen ? 'fill' : 'bold'} />}
       </DockBtn>
-      {rps && (
-        <DockBtn
-          label={playing ? 'Você já está jogando' : 'Pedra, papel e tesoura'}
-          on={playing}
-          onClick={() => !playing && openModal({ kind: 'rps' })}
-        >
-          <HandPeace size={22} weight={playing ? 'fill' : 'bold'} />
-        </DockBtn>
+      {games && (
+        <span data-games-toggle className="dock-toggle">
+          <DockBtn label={gamesOpen ? 'Fechar jogos' : playing ? 'Jogos · partida rolando' : 'Jogos'} on={gamesOpen || playing} onClick={toggleGames}>
+            <GameController size={22} weight={gamesOpen || playing ? 'fill' : 'bold'} />
+          </DockBtn>
+        </span>
       )}
       <i className="dock-sep" />
       <button className="dock-leave" onClick={() => voice.leave()} aria-label="Sair da voz" data-tip="Sair da voz">

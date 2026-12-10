@@ -63,6 +63,12 @@ export class Rps {
     return [...this.games.values()].filter((m) => m.channelId === channelId && m.phase !== 'invite').map(publicView);
   }
 
+  /** Está numa partida que ainda não acabou? */
+  busy(userId: ID) {
+    const m = this.of(userId);
+    return Boolean(m && m.phase !== 'over');
+  }
+
   /** Devolve por que não deu, ou null se o desafio saiu. */
   challenge(serverId: ID, channelId: ID, from: ID, to: ID, bestOf: unknown): 'me' | 'busy' | 'cooldown' | null {
     const pending = this.of(from);

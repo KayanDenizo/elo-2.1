@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type {
   Channel,
+  ChessGame,
   DmThread,
   ID,
   IceConfig,
@@ -58,7 +59,6 @@ export type Modal =
   | { kind: 'recovery'; code: string }
   | { kind: 'new-recovery' }
   | { kind: 'delete-account' }
-  | { kind: 'rps' }
   | { kind: 'whats-new'; releases: string[] }
   | { kind: 'confirm'; title: string; body: string; confirm: string; danger?: boolean; onConfirm: () => unknown };
 
@@ -114,6 +114,8 @@ interface State {
   music: Record<ID, MusicState>;
   /** partidas de pedra, papel e tesoura da minha sala de voz */
   rps: Record<ID, RpsGame>;
+  /** partidas de xadrez da minha sala de voz */
+  chess: Record<ID, ChessGame>;
   /** relógio do servidor − relógio daqui (ms) */
   clockOffset: number;
   spotifyClientId: string | null;
@@ -195,6 +197,7 @@ export const useStore = create<State>(() => ({
   lightbox: null,
   music: {},
   rps: {},
+  chess: {},
   clockOffset: 0,
   spotifyClientId: null,
   spotifySearch: false,
@@ -397,6 +400,7 @@ export function signOutLocal() {
     voice: {},
     music: {},
     rps: {},
+    chess: {},
     dms: {},
     pins: [],
     blocked: [],
@@ -563,6 +567,7 @@ export function applyEvent(e: ServerEvent) {
         music,
         // caí da sala: a partida acabou junto
         rps: {},
+        chess: {},
         clockOffset: typeof e.now === 'number' ? e.now - Date.now() : 0,
         spotifyClientId: e.spotify?.clientId ?? null,
         spotifySearch: Boolean(e.spotify?.search),
@@ -684,11 +689,11 @@ export function applyEvent(e: ServerEvent) {
         const voice = { ...s.voice };
         delete voice[e.sessionId];
         // Saí da sala: as partidas dela não são mais comigo.
-        return e.sessionId === s.sessionId ? { voice, rps: {} } : { voice };
+        return e.sessionId === s.sessionId ? { voice, rps: {}, chess: {} } : { voice };
       });
       break;
     case 'voice.kicked':
-      set({ rps: {} });
+      set({ rps: {}, chess: {} });
       break;
     case 'rps.state':
       set((s) => ({ rps: { ...s.rps, [e.game.id]: e.game } }));
@@ -699,6 +704,17 @@ export function applyEvent(e: ServerEvent) {
         const rps = { ...s.rps };
         delete rps[e.id];
         return { rps };
+      });
+      break;
+    case 'chess.state':
+      set((s) => ({ chess: { ...s.chess, [e.game.id]: e.game } }));
+      break;
+    case 'chess.end':
+      set((s) => {
+        if (!s.chess[e.id]) return {};
+        const chess = { ...s.chess };
+        delete chess[e.id];
+        return { chess };
       });
       break;
     case 'music.state':
