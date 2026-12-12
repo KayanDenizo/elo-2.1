@@ -31,6 +31,7 @@ import { HeadNews } from '../shell/WhatsNew.tsx';
 import { Avatar, Button, Slider, SpeechBubble, VuMeter } from '../ui/index.tsx';
 import { Equalizer, RadioPanel } from './RadioPanel.tsx';
 import { ChessTable, ChessWatch, useChessTable } from './Chess.tsx';
+import { SnakeArena, useSnakeStage } from './Snake.tsx';
 import { GamesPanel, toggleGames, useGames, usePlaying } from './Games.tsx';
 import { RpsSpectator, RpsStage } from './Rps.tsx';
 import { VoiceChatPanel } from './VoiceChat.tsx';
@@ -53,6 +54,7 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
   const myEffect = useStore((s) => s.me?.voiceEffect ?? 'portal');
   const duel = useRpsActive();
   const table = useChessTable(channelId);
+  const arena = useSnakeStage(channelId) && !table;
   const chatOpen = useStore((s) => s.voiceChatOpen);
   // Quem sai da sala é sugado pelo portal antes de o cartão sumir.
   const tiles = useExiting(occupants, (o) => o.sessionId, TILE_LEAVE_MS);
@@ -102,7 +104,7 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
   const focused = focus ? occupants.find((o) => o.sessionId === focus && o.streaming) : null;
 
   return (
-    <div className={`stage${focused || table ? ' is-focus' : ''}${duel ? ' has-rps' : ''}${table ? ' has-chess' : ''}`}>
+    <div className={`stage${focused || table || arena ? ' is-focus' : ''}${duel ? ' has-rps' : ''}${table ? ' has-chess' : ''}`}>
       <div className="stage-main">
       <header className="stage-head">
         <SpeakerHigh size={20} weight="fill" className="stage-head-icon" />
@@ -112,10 +114,10 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
         <HeadNews />
       </header>
 
-      {table ? (
-        // xadrez rolando: o tabuleiro no palco e as pessoas numa faixa embaixo
+      {table || arena ? (
+        // jogo rolando: o tabuleiro no palco e as pessoas numa faixa embaixo
         <div className="stage-focus is-chess">
-          <ChessTable key={table.id} game={table} />
+          {table ? <ChessTable key={table.id} game={table} /> : <SnakeArena />}
           <div className="stage-strip">
             {streamers.map((s) => (
               <StreamTile key={`s-${s.sessionId}`} state={s} isMe={s.sessionId === mySession} />

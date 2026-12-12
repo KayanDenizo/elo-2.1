@@ -21,11 +21,12 @@ import { privacyPage, termsPage } from './legal.ts';
 import type { CallTimes } from './calls.ts';
 import type { ChessTimes } from './chess.ts';
 import type { RpsTimes } from './rps.ts';
+import type { SnakeTimes } from './snake.ts';
 import { Uploads } from './uploads.ts';
 
 export function createEloServer(
   store = new Store(config.dataDir),
-  opts: { watchUpdates?: boolean; uploadsDir?: string; uploadsMaxBytes?: number; rpsTimes?: Partial<RpsTimes>; chessTimes?: Partial<ChessTimes> & { minute?: number }; callTimes?: Partial<CallTimes> } = {},
+  opts: { watchUpdates?: boolean; uploadsDir?: string; uploadsMaxBytes?: number; rpsTimes?: Partial<RpsTimes>; chessTimes?: Partial<ChessTimes> & { minute?: number }; snakeTimes?: Partial<SnakeTimes>; callTimes?: Partial<CallTimes> } = {},
 ) {
   const hub = new Hub(store, opts);
   const uploads = new Uploads(store, opts.uploadsDir ?? config.uploadsDir, opts.uploadsMaxBytes ?? config.uploadsMaxBytes);

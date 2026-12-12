@@ -11,7 +11,10 @@ import { challenge, myRpsGame, RPS_FORMAT_LABEL, useRps } from '../../lib/rps.ts
 import { get, roomName, useStore } from '../../lib/store.ts';
 import { Avatar, Button, Segmented } from '../ui/index.tsx';
 import { Piece } from './ChessPieces.tsx';
+import { enterSnake, inSnake, useSnake } from '../../lib/snake.ts';
+import { plural } from '../../lib/format.ts';
 
+/** os que se jogam a dois, por convite (a cobrinha é uma arena aberta) */
 type GameKind = 'rps' | 'chess';
 
 export const useGames = create<{ open: boolean; pick: GameKind | null }>(() => ({ open: false, pick: null }));
@@ -19,7 +22,11 @@ export const toggleGames = () => useGames.setState((s) => ({ open: !s.open, pick
 const closeGames = () => useGames.setState({ open: false, pick: null });
 
 /** Estou numa partida (de qualquer jogo) que ainda não acabou? */
-export const usePlaying = () => useStore((s) => Boolean(myRpsGame(s, true) || myChessGame(s, true)));
+export function usePlaying() {
+  const duel = useStore((s) => Boolean(myRpsGame(s, true) || myChessGame(s, true)));
+  const snake = useSnake((s) => inSnake(s.game, true));
+  return duel || snake;
+}
 
 const GAMES: { id: GameKind; name: string; note: string }[] = [
   { id: 'chess', name: 'Xadrez', note: 'Partida de verdade, com ou sem relógio. A sala assiste no palco.' },
@@ -96,6 +103,7 @@ function List({ channelId }: { channelId: ID }) {
             </button>
           </li>
         ))}
+        <SnakeItem channelId={channelId} playing={playing} />
       </ul>
       {others.length > 0 && (
         <>
@@ -127,6 +135,54 @@ function List({ channelId }: { channelId: ID }) {
         </>
       )}
     </>
+  );
+}
+
+function SnakeItem({ channelId, playing }: { channelId: ID; playing: boolean }) {
+  const game = useSnake((s) => (s.game?.channelId === channelId ? s.game.phase : null));
+  const people = useSnake((s) => (s.game?.channelId === channelId ? s.game.players.length : 0));
+  const inside = useSnake((s) => inSnake(s.game));
+  const running = game === 'play' || game === 'count';
+  const note = running
+    ? `Rolando com ${plural(people, 'pessoa', 'pessoas')}. Clique para assistir.`
+    : game && !inside
+      ? `Arena aberta, com ${plural(people, 'pessoa', 'pessoas')} dentro. Clique para entrar.`
+      : 'De 1 a 6 pessoas na mesma arena. Quem ficar por último ganha.';
+  return (
+    <li>
+      <button
+        type="button"
+        className="games-item"
+        disabled={playing && !running}
+        onClick={() => {
+          closeGames();
+          if (running || inside) useSnake.setState({ hidden: null });
+          else enterSnake();
+        }}
+      >
+        <span className="games-icon" aria-hidden="true">
+          <SnakeGlyph />
+        </span>
+        <span className="grow">
+          <strong>Cobrinha</strong>
+          <small>{note}</small>
+        </span>
+        <CaretRight size={16} weight="bold" aria-hidden="true" />
+      </button>
+    </li>
+  );
+}
+
+/** Uma cobra de pontos, como no visor. */
+function SnakeGlyph() {
+  const cells = [20, 15, 10, 5, 0, 1, 2, 7, 12, 17, 22, 23, 24, 19];
+  return (
+    <svg width={30} height={30} viewBox="0 0 20 20" fill="currentColor">
+      {cells.map((c) => (
+        <rect key={c} x={(c % 5) * 4 + 0.35} y={Math.floor(c / 5) * 4 + 0.35} width={3.3} height={3.3} rx={1} />
+      ))}
+      <circle cx={18} cy={4.5} r={1.5} opacity={0.7} />
+    </svg>
   );
 }
 

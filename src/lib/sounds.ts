@@ -73,10 +73,11 @@ function whoosh(c: AudioContext, at: number, dur: number, from: number, to: numb
   lfo.stop(at + dur + 0.02);
 }
 
-export type Sound = 'join' | 'leave' | 'selfJoin' | 'selfLeave' | 'mute' | 'unmute' | 'message' | 'mention' | 'live' | 'liveEnd' | 'portal' | RpsSound | ChessSound;
+export type Sound = 'join' | 'leave' | 'selfJoin' | 'selfLeave' | 'mute' | 'unmute' | 'message' | 'mention' | 'live' | 'liveEnd' | 'portal' | RpsSound | ChessSound | SnakeSound;
 /** Pedra, papel e tesoura. */
 export type RpsSound = 'rpsInvite' | 'rpsPick' | 'rpsShake' | 'rpsWin' | 'rpsLose' | 'rpsDraw' | 'rpsChampion' | 'rpsDefeat';
 export type ChessSound = 'chessMove' | 'chessCapture' | 'chessCheck';
+export type SnakeSound = 'snakeEat' | 'snakeCrash';
 
 /** Ruído branco (para whoosh, lâmina, poeira). */
 function noise(c: AudioContext, dur: number) {
@@ -363,6 +364,13 @@ export function play(sound: Sound, effect: VoiceEffect = 'portal') {
       break;
     case 'rpsDefeat':
       [392, 349, 311, 262].forEach((f, i) => blip(c, t + i * 0.14, f, i === 3 ? 0.5 : 0.16, 0.09, 'triangle'));
+      break;
+    case 'snakeEat':
+      blip(c, t, 740, 0.04, 0.05, 'square');
+      blip(c, t + 0.04, 1109, 0.06, 0.045, 'square');
+      break;
+    case 'snakeCrash':
+      [330, 247, 165].forEach((f, i) => blip(c, t + i * 0.07, f, 0.08, 0.07, 'square'));
       break;
     // xadrez: a peça batendo na madeira (captura: duas batidas; xeque: um sininho por cima)
     case 'chessMove':

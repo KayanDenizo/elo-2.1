@@ -23,6 +23,7 @@ import './styles/picker.css';
 import './styles/call.css';
 import './styles/reply.css';
 import './styles/commands.css';
+import './styles/snake.css';
 import { startShortcuts } from './lib/shortcuts.ts';
 import { watchShift } from './lib/shiftHeld.ts';
 
@@ -38,6 +39,7 @@ import { startOverlayBridge } from './lib/overlay.ts';
 import { startDj } from './lib/radioDj.ts';
 import { startRps } from './lib/rps.ts';
 import { startChess } from './lib/chess.ts';
+import { startSnake } from './lib/snake.ts';
 import { startSpotifySync } from './lib/spotify.ts';
 import { startTheme } from './lib/theme.ts';
 import { startA11y } from './lib/a11y.ts';
@@ -65,6 +67,7 @@ startDj();
 startFx();
 startRps();
 startChess();
+startSnake();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

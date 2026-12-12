@@ -4,6 +4,7 @@
 // ============================================================================
 
 import type { ChatRoll } from './commands.ts';
+import type { SnakeDir, SnakeGame, SnakeTick } from './snake.ts';
 
 export type ID = string;
 
@@ -390,6 +391,8 @@ export interface VoiceState {
   rps?: true;
   /** o app desta pessoa sabe jogar xadrez */
   chess?: true;
+  /** o app desta pessoa tem a cobrinha */
+  snake?: true;
 }
 
 // ----------------------------------------------- ligação no privado -----
@@ -599,7 +602,13 @@ export type ClientOp =
   /** true: oferece (ou aceita a oferta do outro) · false: recusa (ou retira a sua) */
   | { op: 'chess.draw'; id: ID; offer: boolean }
   | { op: 'chess.again'; id: ID }
-  | { op: 'chess.quit'; id: ID };
+  | { op: 'chess.quit'; id: ID }
+  /** abre a arena da sala ou entra na que está aberta */
+  | { op: 'snake.enter' }
+  /** começa, ou joga outra rodada */
+  | { op: 'snake.start' }
+  | { op: 'snake.turn'; dir: SnakeDir }
+  | { op: 'snake.quit' };
 
 /** Mensagens de sinalização WebRTC — o servidor só repassa. */
 export type RtcSignal =
@@ -686,4 +695,7 @@ export type ServerEvent =
   | { t: 'rps.state'; game: RpsGame }
   | { t: 'rps.end'; id: ID; channelId: ID; players: [ID, ID]; reason: RpsEnd; by: ID | null }
   | { t: 'chess.state'; game: ChessGame }
-  | { t: 'chess.end'; id: ID; channelId: ID; players: [ID, ID]; reason: ChessEnd; by: ID | null };
+  | { t: 'chess.end'; id: ID; channelId: ID; players: [ID, ID]; reason: ChessEnd; by: ID | null }
+  | { t: 'snake.state'; game: SnakeGame }
+  | { t: 'snake.tick'; id: ID; step: SnakeTick }
+  | { t: 'snake.end'; id: ID; channelId: ID };

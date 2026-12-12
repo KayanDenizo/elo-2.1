@@ -35,6 +35,8 @@ import { Calls, type CallTimes } from './calls.ts';
 import { cleanTrack, Radio } from './music.ts';
 import { Chess, type ChessTimes } from './chess.ts';
 import { Rps, type RpsTimes } from './rps.ts';
+import { SNAKE } from '../../shared/snake.ts';
+import { Snake, type SnakeTimes } from './snake.ts';
 import { catalogAvailable } from './spotify.ts';
 import { readLatestVersion, watchLatest } from './updates.ts';
 
@@ -48,6 +50,7 @@ interface Session {
   rps: boolean;
   /** este app sabe jogar xadrez */
   chess: boolean;
+  snake: boolean;
   /** este app refaz a conexão de voz quando recebe um pedido (sem fingir saída) */
   rtcReset: boolean;
   /** este app liga e atende no privado */
@@ -67,12 +70,13 @@ export class Hub {
   readonly radio: Radio;
   readonly rps: Rps;
   readonly chess: Chess;
+  readonly snake: Snake;
   readonly calls: Calls;
   private store: Store;
   private latestApp: string | null;
   private stopWatching: () => void;
 
-  constructor(store: Store, opts: { watchUpdates?: boolean; rpsTimes?: Partial<RpsTimes>; chessTimes?: Partial<ChessTimes> & { minute?: number }; callTimes?: Partial<CallTimes> } = {}) {
+  constructor(store: Store, opts: { watchUpdates?: boolean; rpsTimes?: Partial<RpsTimes>; chessTimes?: Partial<ChessTimes> & { minute?: number }; snakeTimes?: Partial<SnakeTimes>; callTimes?: Partial<CallTimes> } = {}) {
     this.store = store;
     this.wss = new WebSocketServer({ noServer: true, maxPayload: 512 * 1024 });
     this.wss.on('connection', (ws, req) => this.onConnection(ws, req));
@@ -93,6 +97,13 @@ export class Hub {
       (game) => this.toRoom(game, { t: 'chess.state', game }, 'chess'),
       (game, reason, by) => this.toRoom(game, { t: 'chess.end', id: game.id, channelId: game.channelId, players: game.players, reason, by }, 'chess'),
       opts.chessTimes,
+    );
+
+    this.snake = new Snake(
+      (game) => this.toArena(game.channelId, { t: 'snake.state', game }),
+      (game, step) => this.toArena(game.channelId, { t: 'snake.tick', id: game.id, step }),
+      (game) => this.toArena(game.channelId, { t: 'snake.end', id: game.id, channelId: game.channelId }),
+      opts.snakeTimes,
     );
 
     this.calls = new Calls(
@@ -212,6 +223,7 @@ export class Hub {
         const features: unknown[] = Array.isArray(op.features) ? op.features : [];
         session.rps = features.includes('rps');
         session.chess = features.includes('chess');
+        session.snake = features.includes('snake');
         session.rtcReset = features.includes('rtc-reset');
         session.calls = features.includes('calls');
         this.sendReady(session);
@@ -237,7 +249,7 @@ export class Hub {
   }
 
   private register(ws: WebSocket, userId: ID): Session {
-    const s: Session = { id: newId(), ws, userId, alive: true, lastTyping: new Map(), rps: false, chess: false, rtcReset: false, calls: false };
+    const s: Session = { id: newId(), ws, userId, alive: true, lastTyping: new Map(), rps: false, chess: false, snake: false, rtcReset: false, calls: false };
     // Uma conta não ocupa todas as conexões do servidor: sai a janela mais antiga.
     const open = this.byUser.get(userId);
     if (open && open.size >= MAX_SESSIONS_PER_USER) this.sessions.get([...open][0])?.ws.close(4000, 'too-many-sessions');
@@ -335,6 +347,26 @@ export class Hub {
     }
   }
 
+  /** A sala inteira vê a cobrinha: quem joga e quem assiste. */
+  private toArena(channelId: ID, event: ServerEvent) {
+    const payload = JSON.stringify(event);
+    for (const s of this.sessions.values()) {
+      if (s.snake && s.ws.readyState === WebSocket.OPEN && this.voice.get(s.id)?.channelId === channelId) s.ws.send(payload);
+    }
+  }
+
+  private enterSnake(s: Session) {
+    const fail = (message: string) => this.send(s.ws, { t: 'error', message });
+    const mine = this.voice.get(s.id);
+    if (!mine?.serverId) return fail('Entre na sala de voz para jogar.');
+    if (!allow(`snake:${s.userId}`, 8, 0.5)) return fail('Calma! Espere um pouquinho.');
+    if (this.chess.busy(s.userId)) return fail('Termine a sua partida de xadrez antes de entrar na cobrinha.');
+    if (this.rps.busy(s.userId)) return fail('Termine o pedra, papel e tesoura antes de entrar na cobrinha.');
+    const err = this.snake.enter(mine.serverId, mine.channelId, s.userId);
+    if (err === 'full') return fail(`A arena está cheia (${SNAKE.players} pessoas).`);
+    if (err === 'playing') return fail('A partida já começou. Assista e entre na próxima.');
+  }
+
   /** Estado de voz de alguém numa sala, se o app dessa pessoa sabe jogar. */
   private rpsSeat(userId: ID, channelId: ID) {
     const v = this.inVoiceChannel(userId, channelId);
@@ -354,6 +386,8 @@ export class Hub {
     if (this.store.isBlocking(s.userId, to) || this.store.isBlocking(to, s.userId)) return fail(`Não deu para desafiar ${name} agora.`);
     if (this.chess.busy(s.userId)) return fail('Termine a sua partida de xadrez antes de chamar outra pessoa.');
     if (this.chess.busy(to)) return fail(`${name} está jogando xadrez agora.`);
+    if (this.snake.busy(s.userId)) return fail('Termine a cobrinha antes de chamar outra pessoa.');
+    if (this.snake.busy(to)) return fail(`${name} está jogando cobrinha agora.`);
     const err = this.rps.challenge(mine.serverId, mine.channelId, s.userId, to, bestOf);
     if (err === 'me') return fail('Termine a sua partida antes de chamar outra pessoa.');
     if (err === 'busy') return fail(`${name} já está numa partida.`);
@@ -373,6 +407,8 @@ export class Hub {
     if (this.store.isBlocking(s.userId, to) || this.store.isBlocking(to, s.userId)) return fail(`Não deu para chamar ${name} agora.`);
     if (this.rps.busy(s.userId)) return fail('Termine o pedra, papel e tesoura antes de chamar outra pessoa.');
     if (this.rps.busy(to)) return fail(`${name} está jogando pedra, papel e tesoura agora.`);
+    if (this.snake.busy(s.userId)) return fail('Termine a cobrinha antes de chamar outra pessoa.');
+    if (this.snake.busy(to)) return fail(`${name} está jogando cobrinha agora.`);
     const err = this.chess.challenge(mine.serverId, mine.channelId, s.userId, to, minutes);
     if (err === 'me') return fail('Termine a sua partida antes de chamar outra pessoa.');
     if (err === 'busy') return fail(`${name} já está numa partida.`);
@@ -524,6 +560,25 @@ export class Hub {
         if (this.voice.has(s.id)) this.rps.quit(op.id, s.userId);
         return;
 
+      case 'snake.enter':
+        return this.enterSnake(s);
+
+      case 'snake.start': {
+        const at = this.voice.get(s.id);
+        if (at && allow(`snake:${s.userId}`, 8, 0.5)) this.snake.start(at.channelId, s.userId);
+        return;
+      }
+
+      case 'snake.turn': {
+        const at = this.voice.get(s.id);
+        if (at && allow(`snake-turn:${s.userId}`, 30, 20)) this.snake.turn(at.channelId, s.userId, op.dir);
+        return;
+      }
+
+      case 'snake.quit':
+        if (this.voice.has(s.id)) this.snake.leave(s.userId);
+        return;
+
       case 'chess.challenge':
         return this.challengeChess(s, op.to, op.minutes);
 
@@ -576,6 +631,8 @@ export class Hub {
     // Chegou no meio de um duelo: acompanha a partida que está rolando.
     if (s.rps) for (const game of this.rps.playingIn(channelId)) this.send(s.ws, { t: 'rps.state', game });
     if (s.chess) for (const game of this.chess.playingIn(channelId)) this.send(s.ws, { t: 'chess.state', game });
+    const arena = s.snake && this.snake.in(channelId);
+    if (arena) this.send(s.ws, { t: 'snake.state', game: arena });
   }
 
   /** Sai de onde estava e entra (serverId '' = ligação no privado). */
@@ -594,6 +651,7 @@ export class Hub {
       // jogos são das salas dos servidores
       ...(s.rps && serverId ? { rps: true as const } : {}),
       ...(s.chess && serverId ? { chess: true as const } : {}),
+      ...(s.snake && serverId ? { snake: true as const } : {}),
     };
     // Registra a sessão nova ANTES de tirar as outras: senão a sala fica vazia
     // por um instante e a rádio dela seria apagada.
@@ -683,6 +741,7 @@ export class Hub {
     this.voice.delete(sessionId);
     this.rps.leave(v.userId);
     this.chess.leave(v.userId);
+    this.snake.leave(v.userId);
     this.toVoice(v, { t: 'voice.leave', sessionId, userId: v.userId, channelId: v.channelId });
     if (!v.serverId) return this.calls.left(v.channelId, v.userId, dropped);
     // Último a sair apaga a luz: a rádio da sala acaba junto.
@@ -720,6 +779,7 @@ export class Hub {
         this.voice.delete(sid);
         this.rps.leave(v.userId);
         this.chess.leave(v.userId);
+        this.snake.leave(v.userId);
         const s = this.sessions.get(sid);
         if (s) this.send(s.ws, { t: 'voice.kicked', reason: 'removed' });
       }

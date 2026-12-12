@@ -50,8 +50,13 @@ export const RELEASES: Release[] = [
         title: 'Atalhos para sair e para a câmera',
         text: 'Dá para escolher uma tecla para sair da chamada e outra para ligar a câmera.',
       },
+      {
+        kind: 'new',
+        title: 'Cobrinha na call',
+        text: 'Abra em Jogos, na sala de voz. Cabem até 6 pessoas na mesma arena, e quem ficar por último ganha.',
+      },
     ],
-    post: `**Sintonia 3.16.0 · Atalhos do seu jeito**
+    post: `**Sintonia 3.16.0 · Atalhos do seu jeito e cobrinha na call**
 
 **Mutar no meio do jogo (no aplicativo)**
 • Em chamada, \`Ctrl+Shift+M\` silencia e \`Ctrl+Shift+D\` ensurdece mesmo com o jogo na frente ou com a Sintonia minimizada.
@@ -66,7 +71,13 @@ export const RELEASES: Release[] = [
 **Novos**
 • Uma tecla para sair da chamada e outra para ligar ou desligar a câmera. Elas vêm vazias: você escolhe.
 
-No site, os atalhos valem com a aba da Sintonia na frente.`,
+No site, os atalhos valem com a aba da Sintonia na frente.
+
+**Cobrinha**
+• Na sala de voz, clique em **Jogos → Cobrinha**. A arena abre no palco e quem está na sala entra, até 6 pessoas, ou só assiste.
+• Setas ou \`WASD\` para virar. Coma para crescer; bateu na parede ou em alguém, caiu e virou comida.
+• Quem ficar por último ganha. Sozinho também dá: o jogo guarda seu recorde.
+• Todo mundo da sala precisa estar na versão nova para jogar.`,
   },
   {
     version: '3.15.0',
