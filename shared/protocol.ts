@@ -3,6 +3,8 @@
 // Só tipos e constantes — importado pelos dois lados.
 // ============================================================================
 
+import type { ChatRoll } from './commands.ts';
+
 export type ID = string;
 
 /** Muda quando as regras de uso mudam de verdade: quem já tem conta aceita de novo. */
@@ -294,6 +296,8 @@ export interface Message {
   gif?: Gif;
   call?: CallLog;
   reply?: ReplyRef;
+  /** veio de um comando (/dado, /moeda...): o servidor sorteou */
+  roll?: ChatRoll;
 }
 
 /** Conversa privada entre duas pessoas. `userId` é sempre a OUTRA pessoa. */

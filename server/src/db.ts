@@ -31,6 +31,7 @@ import type {
   Task,
   VoiceEffect,
 } from '../../shared/protocol.ts';
+import type { ChatRoll } from '../../shared/commands.ts';
 import { DEFAULT_PORTAL_COLOR, LIMITS, VOICE_EFFECTS } from '../../shared/protocol.ts';
 import {
   DEFAULT_BASE_PERMS,
@@ -284,6 +285,7 @@ export interface MessageExtra {
   call?: CallLog;
   /** só o endereço da original: o texto é lido de novo a cada vez (editou ou apagou, muda aqui também) */
   reply?: { id: string; ping?: boolean };
+  roll?: ChatRoll;
 }
 
 export interface UserRow {
@@ -394,7 +396,7 @@ function parseExtra(raw: unknown): Pick<Message, 'gif' | 'call' | 'reply'> {
   if (typeof raw !== 'string' || !raw) return {};
   try {
     const x = JSON.parse(raw) as MessageExtra;
-    return { ...(x.gif ? { gif: x.gif } : {}), ...(x.call ? { call: x.call } : {}), ...(x.reply ? { reply: { id: x.reply.id, authorId: null, text: '', ...(x.reply.ping ? { ping: true } : {}) } } : {}) };
+    return { ...(x.gif ? { gif: x.gif } : {}), ...(x.call ? { call: x.call } : {}), ...(x.roll ? { roll: x.roll } : {}), ...(x.reply ? { reply: { id: x.reply.id, authorId: null, text: '', ...(x.reply.ping ? { ping: true } : {}) } } : {}) };
   } catch {
     return {};
   }
@@ -1259,6 +1261,13 @@ export class Store {
   }
   deleteMessage(id: string) {
     this.run('DELETE FROM messages WHERE id = ?', id);
+  }
+  /** As últimas mensagens do canal (de todo mundo ou de uma pessoa), da mais nova para a mais antiga. */
+  lastMessages(channelId: string, count: number, authorId: string | null): Message[] {
+    const rows = authorId
+      ? this.all('SELECT * FROM messages WHERE channel_id = ? AND author_id = ? ORDER BY id DESC LIMIT ?', channelId, authorId, count)
+      : this.all('SELECT * FROM messages WHERE channel_id = ? ORDER BY id DESC LIMIT ?', channelId, count);
+    return rows.map(toMessage);
   }
 
   // ---------------------------------------------------------- invites ----

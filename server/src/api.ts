@@ -12,6 +12,8 @@ import { join } from 'node:path';
 import { isAnimatedImage } from '../../shared/animated.ts';
 import { ACCENTS, BANNER_RATIO, LIMITS, PORTAL_COLORS, TERMS_VERSION, VOICE_EFFECTS, type ApiError, type Mentions, type Message, type ProfileMedia } from '../../shared/protocol.ts';
 import { isGifUrl } from '../../shared/gifs.ts';
+import { CLEAR_MAX } from '../../shared/commands.ts';
+import { runCommand } from './commands.ts';
 import { ALL_PERMS, cleanRoleName, hasPerm, RESERVED_USERNAMES, SPECIAL_MENTIONS, type PermKey } from '../../shared/perms.ts';
 import { allow, burnPasswordTime, hashPassword, hashRecovery, hashToken, newRecoveryCode, newToken, sameHash, verifyPassword } from './auth.ts';
 import { config } from './config.ts';
@@ -145,6 +147,14 @@ const schemas = {
     })
     .transform((m) => (m.gif ? { ...m, content: m.gif.url, attachments: [] as string[] } : m))
     .refine((m) => m.content.length > 0 || m.attachments.length > 0, { message: 'Mensagem vazia.', path: ['content'] }),
+  command: z.object({
+    name: z.enum(['dado', 'moeda', 'sortear', 'eu']),
+    args: z.string().trim().max(LIMITS.messageMax).default(''),
+  }),
+  clear: z.object({
+    count: z.number().int().min(1).max(CLEAR_MAX, `No máximo ${CLEAR_MAX} por vez.`),
+    userId: z.string().min(1).max(64).nullable().default(null),
+  }),
   edit: z.object({
     content: z.string().trim().max(LIMITS.messageMax, `No máximo ${LIMITS.messageMax} caracteres.`),
   }),
@@ -736,6 +746,34 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     return c.json(message, 201);
   });
 
+  // ----------------------------------------------------------- comandos ---
+  /** /dado, /moeda, /sortear e /eu: o servidor sorteia e escreve a mensagem. */
+  app.post('/channels/:id/command', async (c) => {
+    const me = c.get('user');
+    const { ch } = requireChannel(c.req.param('id'), me.id, 'send');
+    if (ch.type === 'tasks') fail(400, 'tasks', 'Comando não funciona na lista de tarefas.');
+    if (!allow(`msg:${me.id}`, 8, 2)) fail(429, 'slow_down', 'Calma! Você está mandando mensagens rápido demais.');
+    const input = await body(c, schemas.command);
+    const online = store.membersOf(ch.serverId).filter((m) => m.userId === me.id || hub.presenceOf(m.userId) !== 'offline');
+    const { content, roll } = runCommand(input.name, input.args, () => online.map((m) => m.nick || store.publicUser(m.userId)?.displayName || ''));
+    const mentions = input.name === 'eu' ? store.resolveMentions(ch.serverId, me.id, content) : undefined;
+    const message = store.createMessage(ch.id, me.id, content, mentions, { roll });
+    hub.toServer(ch.serverId, { t: 'message.create', message, author: store.publicUser(me.id)! });
+    return c.json(message, 201);
+  });
+
+  /** /limpar: apaga as últimas mensagens (de todo mundo ou de uma pessoa). */
+  app.post('/channels/:id/clear', async (c) => {
+    const me = c.get('user');
+    const { ch } = requireChannel(c.req.param('id'), me.id, 'manageMessages');
+    if (!allow(`clear:${me.id}`, 5, 0.1)) fail(429, 'slow_down', 'Calma! Espere um pouco para limpar de novo.');
+    const { count, userId } = await body(c, schemas.clear);
+    const list = store.lastMessages(ch.id, count, userId);
+    for (const msg of list) removeMessage(store, hub, msg);
+    setImmediate(() => uploads.gc());
+    return c.json({ deleted: list.length });
+  });
+
   // ----------------------------------------------------- lista de tarefas ---
   // Qualquer membro adiciona e marca; editar o texto e apagar: quem criou,
   // ou dono e admins.
@@ -925,6 +963,18 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     return c.json(message, 201);
   });
 
+  app.post('/dms/:id/command', async (c) => {
+    const me = c.get('user');
+    const t = requireDm(c.req.param('id'), me.id);
+    refuseBlocked(me.id, t.userId);
+    if (!allow(`msg:${me.id}`, 8, 2)) fail(429, 'slow_down', 'Calma! Você está mandando mensagens rápido demais.');
+    const input = await body(c, schemas.command);
+    const { content, roll } = runCommand(input.name, input.args, () => [me.id, t.userId].map((id) => store.publicUser(id)?.displayName ?? ''));
+    const message = store.createDmMessage(t.id, me.id, content, { roll });
+    hub.toUsers([me.id, t.userId], { t: 'message.create', message, author: store.publicUser(me.id)! });
+    return c.json(message, 201);
+  });
+
   // ------------------------------------------------------------ fixados ---
   app.put('/pins/:channelId', (c) => {
     const me = c.get('user');
@@ -985,6 +1035,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
   /** Texto vazio só vale se a mensagem tiver imagem. */
   function checkEdit(msg: Message, content: string) {
     if (msg.gif || msg.call) fail(400, 'fixed', msg.gif ? 'GIF não dá para editar. Apague e mande outro.' : 'Registro de ligação não dá para editar.');
+    if (msg.roll) fail(400, 'fixed', 'Resultado de comando não dá para editar.');
     if (!content && !msg.attachments.length) fail(400, 'invalid', 'Mensagem vazia.', 'content');
   }
 

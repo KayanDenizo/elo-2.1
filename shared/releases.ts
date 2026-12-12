@@ -50,8 +50,18 @@ export const RELEASES: Release[] = [
         title: 'Esc sai da conversa',
         text: 'Aperte Esc para sair do canal ou do privado. Em chamada, ele leva de volta para a sala.',
       },
+      {
+        kind: 'new',
+        title: 'Comandos no chat',
+        text: 'Digite / no campo de mensagem: /dado, /moeda, /sortear e /eu. Todo mundo vê o resultado, e ninguém escolhe a sorte.',
+      },
+      {
+        kind: 'new',
+        title: 'Limpar o canal de uma vez',
+        text: 'Quem pode apagar mensagens usa /limpar 20 para tirar as 20 últimas, ou /limpar 20 @pessoa.',
+      },
     ],
-    post: `**Sintonia 3.15.0 · Chat mais esperto**
+    post: `**Sintonia 3.15.0 · Chat mais esperto, com comandos**
 
 **Títulos e listas**
 • Comece a linha com \`# \` para um título grande. \`## \` e \`### \` fazem os menores.
@@ -63,7 +73,16 @@ export const RELEASES: Release[] = [
 **Esc sai da conversa**
 • Aperte **Esc** no canal ou no privado para sair dele. Se você está em chamada, volta para a sala; se não, vai para o Início.
 • Se tiver algo aberto por cima (menu, GIFs, uma resposta pela metade), o primeiro Esc só fecha isso.
-• O que você estava escrevendo fica guardado.`,
+• O que você estava escrevendo fica guardado.
+
+**Comandos**
+• Digite \`/\` no campo de mensagem e escolha na lista. Vale nos canais, no chat da sala e no privado.
+• \`/dado 2d6+1\` rola os dados, \`/moeda\` dá cara ou coroa, e \`/eu foi buscar café\` conta o que você está fazendo.
+• \`/sortear pizza, sushi, lanche\` escolhe por vocês. Sem opções, sorteia alguém que está online.
+• Quem sorteia é o servidor, então ninguém escolhe o próprio resultado.
+
+**Moderação**
+• \`/limpar 20\` apaga as 20 últimas mensagens do canal, e \`/limpar 20 @pessoa\` só as dela (até 100 por vez). Precisa do cargo que apaga mensagens dos outros.`,
   },
   {
     version: '3.14.0',

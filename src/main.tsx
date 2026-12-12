@@ -22,6 +22,7 @@ import './styles/media.css';
 import './styles/picker.css';
 import './styles/call.css';
 import './styles/reply.css';
+import './styles/commands.css';
 import { watchShift } from './lib/shiftHeld.ts';
 
 import { StrictMode } from 'react';

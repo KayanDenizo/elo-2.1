@@ -1,6 +1,7 @@
 // Tudo que a interface pede ao servidor passa por aqui.
 import { LIMITS, TERMS_VERSION } from '../../shared/protocol.ts';
 import type { Attachment, AuthResponse, Channel, ChannelType, DmThread, Gif, ID, Invite, InvitePreview, Me, Member, Message, ReplyRef, Server, ServerRole, Task } from '../../shared/protocol.ts';
+import type { CommandName } from '../../shared/commands.ts';
 import { api, apiUpload, configureApi } from './api.ts';
 import { prepareChatImage } from './image.ts';
 import { connectSocket, disconnectSocket } from './socket.ts';
@@ -474,6 +475,18 @@ export function sendMessage(channelId: ID, text: string, attachments: Attachment
     },
   );
 }
+
+/** /dado, /moeda... O servidor sorteia e a mensagem chega pronta, na ordem certa. */
+export function runChatCommand(channelId: ID, name: CommandName, args: string): Promise<Message> {
+  if (get().history[channelId]?.detached) void backToLatest(channelId);
+  const run = outbox.then(() => api<Message>('POST', messagesPath(channelId).replace(/messages$/, 'command'), { name, args }));
+  outbox = run.catch(() => {});
+  return run;
+}
+
+/** /limpar: devolve quantas mensagens saíram. */
+export const clearChannel = (channelId: ID, count: number, userId: ID | null) =>
+  api<{ deleted: number }>('POST', `/channels/${channelId}/clear`, { count, userId }).then((r) => r.deleted);
 
 /** Comprime e envia uma imagem; `onProgress` vai de 0 a 1. */
 /** Sobe uma imagem do perfil do jeito que ela é (GIF inteiro, ou o banner já recortado). */

@@ -16,6 +16,8 @@ import { renderMarkdown } from './markdown.tsx';
 import { isJumbo } from '../../lib/emoji.ts';
 import { CallLogLine } from '../dm/Call.tsx';
 import { ReplyBar, ReplyQuote, startReply } from './Reply.tsx';
+import { commandOptions, CommandHint, CommandPicker, RollCard, submitCommand } from './Commands.tsx';
+import type { CommandInfo } from '../../../shared/commands.ts';
 import { MessageGif, Picker, PickerButtons, type PickerTab } from './Picker.tsx';
 import { activeMention, mentionOptions, MentionPicker, ReachStrip, useReach, type MentionOption } from './Mentions.tsx';
 import { decodeRoleMentions, encodeRoleMentions } from '../../../shared/perms.ts';
@@ -404,6 +406,14 @@ const MessageItem = memo(function MessageItem({ message: m, head, fresh, found }
           <MessageGif gif={m.gif} />
         ) : m.call ? (
           <CallLogLine call={m.call} mine={mine} threadId={m.channelId} />
+        ) : m.roll ? (
+          <RollCard
+            roll={m.roll}
+            name={name}
+            color={author?.accent}
+            fresh={animate}
+            text={m.roll.kind === 'eu' ? renderMarkdown(m.content, { me: me?.username, serverId, mentions: m.mentions }) : m.content}
+          />
         ) : (
           (m.content || m.editedAt) && (
             <div className={`msg-text${isJumbo(m.content) ? ' is-jumbo' : ''}`}>
@@ -430,7 +440,7 @@ const MessageItem = memo(function MessageItem({ message: m, head, fresh, found }
               <Flag size={16} weight="bold" />
             </IconButton>
           )}
-          {mine && !m.gif && !m.call && (
+          {mine && !m.gif && !m.call && !m.roll && (
             <IconButton label="Editar" onClick={() => setState({ editing: m.id })}>
               <PencilSimple size={16} weight="bold" />
             </IconButton>
@@ -616,6 +626,21 @@ export function Composer({
   }, [typed, dismissed]);
   const reach = useReach(serverId, text);
 
+  // ----- "/" -----
+  const [cmdActive, setCmdActive] = useState(0);
+  const [cmdShut, setCmdShut] = useState(false);
+  const cmds = cmdShut || images.length ? [] : commandOptions(text, serverId);
+  useEffect(() => setCmdActive(0), [cmds.length]);
+  useEffect(() => {
+    if (!text.startsWith('/')) setCmdShut(false);
+  }, [text]);
+  const pickCommand = (c: CommandInfo) => {
+    const next = `/${c.name} `;
+    setText(next);
+    setCaret(next.length);
+    ref.current?.focus({ preventScroll: true });
+  };
+
   const pick = (o: MentionOption) => {
     if (!mention || o.locked) return;
     const insert = `@${o.insert} `;
@@ -712,6 +737,15 @@ export function Composer({
     if (content.length > LIMITS.messageMax) return;
     if (uploading) return toast('Espera as imagens terminarem de subir.', 'info');
     if (!content && !readyImages) return;
+    if (!images.length) {
+      const ran = submitCommand(channelId, content, () => setText((t) => t || content));
+      if (typeof ran === 'string') return toast(ran, 'info');
+      if (ran) {
+        setText('');
+        setCaret(0);
+        return setReplying(channelId, null);
+      }
+    }
     const attachments = takeReadyImages(channelId);
     setText('');
     setCaret(0);
@@ -751,6 +785,24 @@ export function Composer({
         return setDismissed(mention.start);
       }
     }
+    if (cmds.length) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        return setCmdActive((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + cmds.length) % cmds.length);
+      }
+      const c = cmds[Math.min(cmdActive, cmds.length - 1)]!;
+      // o nome já está completo e ele roda sozinho: Enter manda; Tab só completa
+      const whole = text === `/${c.name}` && (c.name === 'dado' || c.name === 'moeda' || c.name === 'sortear');
+      if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !whole)) {
+        e.preventDefault();
+        return pickCommand(c);
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        return setCmdShut(true);
+      }
+    }
     if (e.key === 'Escape' && replying) {
       e.preventDefault();
       e.stopPropagation();
@@ -761,7 +813,7 @@ export function Composer({
       submit();
     } else if (e.key === 'ArrowUp' && !text) {
       const me = get().me?.id;
-      const mine = [...(get().history[channelId]?.items ?? [])].reverse().find((m) => m.authorId === me && !m.pending && !m.gif && !m.call);
+      const mine = [...(get().history[channelId]?.items ?? [])].reverse().find((m) => m.authorId === me && !m.pending && !m.gif && !m.call && !m.roll);
       if (mine) {
         e.preventDefault();
         setState({ editing: mine.id });
@@ -786,6 +838,7 @@ export function Composer({
   return (
     <div className="composer">
       {mention && flat.length > 0 && <MentionPicker groups={groups} active={active} onPick={pick} onHover={setActive} />}
+      {cmds.length > 0 && <CommandPicker items={cmds} active={Math.min(cmdActive, cmds.length - 1)} onPick={pickCommand} onHover={setCmdActive} />}
       {pickerView.item && (
         <Picker
           tab={pickerView.item === 'gif' && !canGif ? 'emoji' : pickerView.item}
@@ -799,6 +852,7 @@ export function Composer({
         />
       )}
       <PendingTray channelId={channelId} />
+      {!images.length && <CommandHint text={text} />}
       {reach && <ReachStrip reach={reach} />}
       <ReplyBar channelId={channelId} serverId={serverId} />
       <div className={`composer-box${canSend ? ' has-text' : ''}`}>
@@ -834,7 +888,7 @@ export function Composer({
       </div>
       {!compact && (
       <p className="composer-hint">
-        <b>Enter</b> envia · <b>Shift+Enter</b> quebra linha · <b>↑</b> edita a última · <b>@</b> marca alguém · <code>**negrito**</code> <code>`código`</code> <code>||spoiler||</code> <code># título</code>
+        <b>Enter</b> envia · <b>Shift+Enter</b> quebra linha · <b>↑</b> edita a última · <b>@</b> marca alguém · <b>/</b> comandos · <code>**negrito**</code> <code>||spoiler||</code> <code># título</code>
       </p>
       )}
     </div>
