@@ -8,6 +8,7 @@ import { reducedMotion, usePresence } from '../../lib/motion.ts';
 import { useSettings } from '../../lib/settings.ts';
 import { send } from '../../lib/socket.ts';
 import { get, markRead, nameOf, openMenu, openModal, pingsMe, setReplying, setState, takeUnreadMarker, toast, useStore, type ChatMessage } from '../../lib/store.ts';
+import { HeadNews } from '../shell/WhatsNew.tsx';
 import { Avatar, IconButton } from '../ui/index.tsx';
 import { AttachButton, DropOverlay, MessageImages, PendingTray, addImages, takeReadyImages, useImageDrop, usePendingImages } from './Attachments.tsx';
 import { pickImages } from '../../lib/image.ts';
@@ -81,6 +82,7 @@ export function ChatView({ channelId }: { channelId: ID }) {
         >
           <UsersThree size={20} weight="bold" />
         </IconButton>
+        <HeadNews />
       </header>
       <MessageList channelId={channelId} marker={marker} />
       <Composer channelId={channelId} channelName={channel.name} />

@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { downloadUpdate, installUpdate, useUpdate } from '../lib/updates.ts';
 import { UpdateNotice } from './shell/UpdateNotice.tsx';
-import { WhatsNewGate } from './shell/WhatsNew.tsx';
+import { NewsButton, WhatsNewGate } from './shell/WhatsNew.tsx';
 import { useSettings } from '../lib/settings.ts';
 import { get, openChannel, channelsOf, dismissToast, setState, useStore } from '../lib/store.ts';
 import { useVoice, voice } from '../lib/voice/engine.ts';
@@ -69,6 +69,7 @@ function TitleBar() {
   });
   const connection = useStore((s) => s.connection);
   const live = useVoice((s) => s.streaming);
+  const signedIn = useStore((s) => Boolean(s.token && s.me));
   return (
     <div className={`titlebar is-${window.eloDesktop?.platform}`}>
       <span className="titlebar-mark">sintonia</span>
@@ -76,6 +77,7 @@ function TitleBar() {
       {connection === 'reconnecting' && <span className="titlebar-flag label">reconectando…</span>}
       <span className="titlebar-right">
         <UpdatePill />
+        {signedIn && <NewsButton size={16} />}
         {live && <span className="titlebar-live label">no ar</span>}
       </span>
     </div>

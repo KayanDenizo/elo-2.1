@@ -15,4 +15,7 @@ export function pendingReleases(me: Me): Release[] {
   return RELEASES.filter((r) => !newer(r.version, __APP_VERSION__) && r.at > me.createdAt && (!seen || newer(r.version, seen)));
 }
 
+/** A versão que está aberta agora (ou a mais nova antes dela, se ela não tiver texto próprio). */
+export const currentRelease = (): Release => RELEASES.find((r) => !newer(r.version, __APP_VERSION__)) ?? RELEASES[0]!;
+
 export const markReleasesSeen = () => localStorage.setItem(KEY, __APP_VERSION__);

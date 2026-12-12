@@ -9,6 +9,7 @@ import { LIMITS, type ID, type Task } from '../../../shared/protocol.ts';
 import { addTask, deleteTask, editTask, loadTasks, moveTask, toggleTask } from '../../lib/actions.ts';
 import { nameOf, toast, useStore } from '../../lib/store.ts';
 import { canI } from '../../lib/perms.ts';
+import { HeadNews } from '../shell/WhatsNew.tsx';
 
 const day = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'short' });
 const fail = (err: unknown) => toast((err as Error).message || 'Não deu certo agora.', 'error');
@@ -82,6 +83,7 @@ export function TasksView({ channelId }: { channelId: ID }) {
         <button type="button" className={`tasks-filter${hideDone ? ' is-on' : ''}`} aria-pressed={hideDone} onClick={() => setHideDone(!hideDone)}>
           {hideDone ? 'Mostrar feitas' : 'Esconder feitas'}
         </button>
+        <HeadNews />
       </header>
 
       <div className="tasks-scroll">

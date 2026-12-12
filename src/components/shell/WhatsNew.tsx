@@ -1,12 +1,12 @@
 // A caixa de novidades: o que mudou nesta versão (veja lib/whatsNew.ts).
-import { Sparkle, TrendUp, Wrench } from '@phosphor-icons/react';
-import { useEffect } from 'react';
+import { Newspaper, Sparkle, TrendUp, Wrench } from '@phosphor-icons/react';
+import { useEffect, useState } from 'react';
 import { TERMS_VERSION } from '../../../shared/protocol.ts';
 import { get, openModal, useStore } from '../../lib/store.ts';
 import { oldCopyPostponed, useUpdate } from '../../lib/updates.ts';
 import { useVoice } from '../../lib/voice/engine.ts';
-import { markReleasesSeen, pendingReleases, RELEASES, type ReleaseItem } from '../../lib/whatsNew.ts';
-import { Button, Modal } from '../ui/index.tsx';
+import { currentRelease, markReleasesSeen, pendingReleases, RELEASES, type ReleaseItem } from '../../lib/whatsNew.ts';
+import { Button, IconButton, Modal } from '../ui/index.tsx';
 
 const KIND: Record<ReleaseItem['kind'], { label: string; icon: typeof Sparkle }> = {
   new: { label: 'novo', icon: Sparkle },
@@ -46,8 +46,33 @@ export function WhatsNewGate() {
 /** Todas as novidades, pelo botão das configurações. */
 export const openWhatsNew = () => openModal({ kind: 'whats-new', releases: RELEASES.map((r) => r.version) });
 
+/** O botão do topo: abre de novo o que mudou na versão de agora. */
+export function NewsButton({ size = 19 }: { size?: number }) {
+  // `modal` só está aqui para o aviso sumir assim que a caixa é aberta
+  const fresh = useStore((s) => s.modal?.kind !== 'whats-new' && s.me != null && pendingReleases(s.me).length > 0);
+  return (
+    <IconButton
+      label={fresh ? 'Novidades desta versão (você ainda não viu)' : 'Novidades desta versão'}
+      tipSide="bottom"
+      className={`news-btn${fresh ? ' is-fresh' : ''}`}
+      onClick={() => {
+        const me = get().me;
+        const list = me ? pendingReleases(me) : [];
+        markReleasesSeen();
+        openModal({ kind: 'whats-new', releases: (list.length ? list : [currentRelease()]).map((r) => r.version) });
+      }}
+    >
+      <Newspaper size={size} weight="bold" />
+    </IconButton>
+  );
+}
+
+/** No aplicativo o botão já mora na barra de cima; no site, no cabeçalho de cada tela. */
+export const HeadNews = () => (window.eloDesktop ? null : <NewsButton />);
+
 export function WhatsNewModal({ versions, onClose }: { versions: string[]; onClose: () => void }) {
-  const list = RELEASES.filter((r) => versions.includes(r.version));
+  const [all, setAll] = useState(false);
+  const list = RELEASES.filter((r) => all || versions.includes(r.version));
   return (
     <Modal
       title="O que mudou na Sintonia"
@@ -56,9 +81,16 @@ export function WhatsNewModal({ versions, onClose }: { versions: string[]; onClo
       width={500}
       className="whatsnew"
       footer={
-        <Button variant="primary" onClick={onClose}>
-          Entendi
-        </Button>
+        <>
+          {list.length < RELEASES.length && (
+            <Button variant="quiet" onClick={() => setAll(true)}>
+              Ver as anteriores
+            </Button>
+          )}
+          <Button variant="primary" onClick={onClose}>
+            Entendi
+          </Button>
+        </>
       }
     >
       {list.map((r) => (

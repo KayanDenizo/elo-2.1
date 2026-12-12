@@ -41,6 +41,30 @@
   font-weight: 700;
 }
 
+/* o jornal do topo: as novidades da versão, sempre à mão */
+.titlebar .news-btn {
+  -webkit-app-region: no-drag;
+  width: 26px;
+  height: 26px;
+}
+.news-btn.is-fresh::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow: 0 0 0 2px var(--ink-1);
+}
+.home-news {
+  position: absolute;
+  z-index: 1;
+  top: 10px;
+  right: 14px;
+}
+
 .tuning {
   height: 100%;
   display: grid;

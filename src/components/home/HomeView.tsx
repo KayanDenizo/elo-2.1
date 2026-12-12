@@ -6,6 +6,7 @@ import { useTilt } from '../../lib/hooks.ts';
 import { useSettings } from '../../lib/settings.ts';
 import { openModal, openServer, useStore } from '../../lib/store.ts';
 import { RadioScene } from '../auth/LazyRadioScene.tsx';
+import { HeadNews } from '../shell/WhatsNew.tsx';
 import { Avatar, ServerIcon } from '../ui/index.tsx';
 
 export function HomeView() {
@@ -18,6 +19,9 @@ export function HomeView() {
     <div className="home">
       <header className="home-hero">
         {scene3d && <RadioScene className="home-scene" animate={!reduceMotion} />}
+        <span className="home-news">
+          <HeadNews />
+        </span>
         <p className="label">início</p>
         <h1 className="display">{greeting(me?.displayName ?? '')}</h1>
         <p className="home-sub">

@@ -55,6 +55,11 @@ export const RELEASES: Release[] = [
         title: 'Parar e transmitir de novo',
         text: 'Quem assistia ficava em "Esperando imagem" na segunda transmissão. Agora ela aparece na hora.',
       },
+      {
+        kind: 'new',
+        title: 'Novidades sempre à mão',
+        text: 'O jornalzinho no alto da tela abre esta caixa de novo, com as versões antigas também.',
+      },
     ],
     post: `**Sintonia 3.14.0 · Responder mensagem e transmissão nítida**
 
@@ -72,6 +77,9 @@ export const RELEASES: Release[] = [
 
 **Notificação**
 • Clicar numa notificação abre direto na mensagem que chegou. No aplicativo, funciona até com a janela minimizada.
+
+**Novidades à mão**
+• O jornalzinho no alto da tela abre de novo o que mudou na versão de agora. Lá dentro dá para ver as anteriores.
 
 **Dica:** para jogo, transmita em *1080p · 60*. Para texto ou código, *1080p · 30* gasta menos internet.`,
   },

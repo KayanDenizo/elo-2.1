@@ -26,6 +26,7 @@ import { chessSupported } from '../../lib/chess.ts';
 import { rpsSupported, useRpsActive } from '../../lib/rps.ts';
 import { useVoice, voice } from '../../lib/voice/engine.ts';
 import { StageFx, TileFx } from '../fx/VoiceFx.tsx';
+import { HeadNews } from '../shell/WhatsNew.tsx';
 import { Avatar, Button, Slider, SpeechBubble, VuMeter } from '../ui/index.tsx';
 import { Equalizer, RadioPanel } from './RadioPanel.tsx';
 import { ChessTable, ChessWatch, useChessTable } from './Chess.tsx';
@@ -107,6 +108,7 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
         <h1>{channel.name}</h1>
         <NowPlayingChip channelId={channelId} />
         <span className="stage-count label">{occupants.length} na sala</span>
+        <HeadNews />
       </header>
 
       {table ? (
