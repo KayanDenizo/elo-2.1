@@ -27,7 +27,7 @@ export function connectSocket() {
   ws = socket;
 
   socket.onopen = () => {
-    socket.send(JSON.stringify({ op: 'auth', token, features: ['rps', 'chess', 'rtc-reset'] } satisfies ClientOp));
+    socket.send(JSON.stringify({ op: 'auth', token, features: ['rps', 'chess', 'rtc-reset', 'calls'] } satisfies ClientOp));
   };
 
   socket.onmessage = (msg) => {

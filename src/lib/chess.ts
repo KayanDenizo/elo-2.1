@@ -7,7 +7,7 @@ import type { ChessClock, ChessGame, ID, VoiceState } from '../../shared/protoco
 import { settings } from './settings.ts';
 import { send } from './socket.ts';
 import { play } from './sounds.ts';
-import { get, onServerEvent, openModal, toast, useStore, voiceIn } from './store.ts';
+import { get, onServerEvent, openModal, roomName, toast, useStore, voiceIn } from './store.ts';
 
 type State = ReturnType<typeof get>;
 type Seat = 0 | 1;
@@ -37,7 +37,10 @@ export const useChess = create<ChessUi>(() => ({ minutes: 10, watching: null }))
 const serverNow = () => Date.now() + get().clockOffset;
 
 // ------------------------------------------------------------- seletores --
-const mySeat = (s: State) => (s.sessionId ? s.voice[s.sessionId] : undefined);
+const mySeat = (s: State) => {
+  const v = s.sessionId ? s.voice[s.sessionId] : undefined;
+  return v?.serverId ? v : undefined; // em ligação no privado não tem jogo
+};
 
 export const chessSupported = (s: State) => Boolean(mySeat(s)?.chess);
 
@@ -155,7 +158,7 @@ export function startChess() {
       if (again) askedAgain = null;
       if (!e.players.includes(me) || e.by === me || mySeat(s)?.channelId !== e.channelId) return;
       const challenger = e.players[0] === me;
-      const name = s.users[e.players[challenger ? 1 : 0]]?.displayName ?? 'A pessoa';
+      const name = roomName(s, e.players[challenger ? 1 : 0], 'A pessoa');
       if (e.reason === 'declined') toast(`${name} não quis jogar xadrez agora.`);
       else if (e.reason === 'expired' && challenger) toast(`${name} não respondeu ao convite.`);
       else if (e.reason === 'cancelled') toast(`${name} retirou o convite.`);
@@ -175,7 +178,7 @@ function invited(g: ChessGame) {
   if (cfg.flashTaskbar) window.eloDesktop?.flashFrame();
   if (!cfg.desktopNotifications || !('Notification' in window) || Notification.permission !== 'granted') return;
   const from = s.users[g.players[0]];
-  const n = new Notification(`${from?.displayName ?? 'Alguém'} te chamou para o xadrez`, {
+  const n = new Notification(`${roomName(s, g.players[0], 'Alguém')} te chamou para o xadrez`, {
     body: g.minutes ? `${g.minutes} minutos para cada um` : 'Sem relógio',
     silent: true,
     tag: 'chess',

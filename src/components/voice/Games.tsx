@@ -8,7 +8,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { CHESS_CLOCKS, RPS_FORMATS, type ChessClock, type ID } from '../../../shared/protocol.ts';
 import { challengeChess, chessSeats, CLOCK_LABEL, myChessGame, useChess, useChessOthers } from '../../lib/chess.ts';
 import { challenge, myRpsGame, RPS_FORMAT_LABEL, useRps } from '../../lib/rps.ts';
-import { useStore } from '../../lib/store.ts';
+import { get, roomName, useStore } from '../../lib/store.ts';
 import { Avatar, Button, Segmented } from '../ui/index.tsx';
 import { Piece } from './ChessPieces.tsx';
 
@@ -71,7 +71,6 @@ export function GamesPanel({ channelId }: { channelId: ID }) {
 function List({ channelId }: { channelId: ID }) {
   const playing = usePlaying();
   const others = useChessOthers(channelId);
-  const users = useStore((s) => s.users);
   const watching = useChess((s) => s.watching);
   return (
     <>
@@ -117,7 +116,7 @@ function List({ channelId }: { channelId: ID }) {
                   </span>
                   <span className="grow">
                     <strong>
-                      {users[g.players[0]]?.displayName} × {users[g.players[1]]?.displayName}
+                      {roomName(get(), g.players[0])} × {roomName(get(), g.players[1])}
                     </strong>
                     <small>{watching === g.id ? 'você está assistindo' : 'xadrez · assistir no palco'}</small>
                   </span>
@@ -192,7 +191,7 @@ function Invite({ kind }: { kind: GameKind }) {
             <li key={v.userId}>
               <Avatar user={users[v.userId]} size={34} ring="var(--ink-2)" />
               <span className="grow">
-                <strong>{users[v.userId]?.displayName}</strong>
+                <strong>{roomName(get(), v.userId)}</strong>
                 <small>{why ?? 'pode jogar'}</small>
               </span>
               <Button

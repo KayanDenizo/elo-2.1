@@ -1,6 +1,6 @@
 // Tudo que a interface pede ao servidor passa por aqui.
 import { TERMS_VERSION } from '../../shared/protocol.ts';
-import type { Attachment, AuthResponse, Channel, ChannelType, DmThread, ID, Invite, InvitePreview, Me, Member, Message, Server, ServerRole, Task } from '../../shared/protocol.ts';
+import type { Attachment, AuthResponse, Channel, ChannelType, DmThread, Gif, ID, Invite, InvitePreview, Me, Member, Message, Server, ServerRole, Task } from '../../shared/protocol.ts';
 import { api, apiUpload, configureApi } from './api.ts';
 import { prepareChatImage } from './image.ts';
 import { connectSocket, disconnectSocket } from './socket.ts';
@@ -194,6 +194,11 @@ export async function setMemberHasRole(serverId: ID, userId: ID, roleId: ID, has
   return member;
 }
 
+/** Apelido neste servidor; vazio volta ao nome da pessoa. */
+export async function setNick(serverId: ID, userId: ID, nick: string) {
+  applyMember(await api<Member>('PUT', `/servers/${serverId}/members/${userId}/nick`, { nick }));
+}
+
 export function kickMember(serverId: ID, userId: ID) {
   return api('DELETE', `/servers/${serverId}/members/${userId}`);
 }
@@ -259,6 +264,24 @@ export async function toggleTask(task: Task) {
 }
 export async function editTask(task: Task, text: string) {
   upsertTask(await api<Task>('PATCH', `/tasks/${task.id}`, { text }));
+}
+/** Põe a tarefa antes de `before` (null = no fim). Aparece na hora; se não der, volta. */
+export async function moveTask(task: Task, before: ID | null) {
+  const rest = (get().tasks[task.channelId] ?? []).filter((t) => t.id !== task.id);
+  const at = before === null ? rest.length : rest.findIndex((t) => t.id === before);
+  if (at < 0) return;
+  // a mesma conta do servidor: só ela muda, para o meio das duas vizinhas
+  const prev = rest[at - 1]?.position;
+  const next = rest[at]?.position;
+  const position = prev === undefined ? (next ?? 1) - 1 : next === undefined ? prev + 1 : (prev + next) / 2;
+  upsertTask({ ...task, position });
+  try {
+    const r = await api<{ tasks: Task[] }>('POST', `/tasks/${task.id}/move`, { before });
+    r.tasks.forEach(upsertTask); // as que mudaram de posição (quase sempre, só ela)
+  } catch (err) {
+    await loadTasks(task.channelId).catch(() => upsertTask(task));
+    throw err;
+  }
 }
 export async function deleteTask(task: Task) {
   await api('DELETE', `/tasks/${task.id}`);
@@ -345,14 +368,16 @@ export async function loadMessages(channelId: ID, older = false) {
 let outbox: Promise<unknown> = Promise.resolve();
 let localSeq = 0;
 
-export function sendMessage(channelId: ID, content: string, attachments: Attachment[] = []): Promise<Message> {
+export function sendMessage(channelId: ID, text: string, attachments: Attachment[] = [], gif?: Gif): Promise<Message> {
+  // o GIF vai sozinho e o texto é o endereço dele (é o que o app antigo mostra)
+  const content = gif ? gif.url : text;
   const me = get().me;
   // '~' ordena depois de qualquer id do servidor: a otimista fica sempre no fim.
   const localId = `~${Date.now().toString(36)}${(++localSeq).toString(36).padStart(4, '0')}`;
   if (me) {
-    addLocalMessage({ id: localId, channelId, authorId: me.id, content, createdAt: Date.now(), editedAt: null, attachments, pending: true });
+    addLocalMessage({ id: localId, channelId, authorId: me.id, content, createdAt: Date.now(), editedAt: null, attachments, ...(gif ? { gif } : {}), pending: true });
   }
-  const run = outbox.then(() => api<Message>('POST', messagesPath(channelId), { content, attachments: attachments.map((a) => a.id) }));
+  const run = outbox.then(() => api<Message>('POST', messagesPath(channelId), { content, attachments: attachments.map((a) => a.id), ...(gif ? { gif } : {}) }));
   outbox = run.catch(() => {});
   return run.then(
     (msg) => {

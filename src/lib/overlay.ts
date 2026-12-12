@@ -9,7 +9,7 @@
 // ============================================================================
 
 import { settings, useSettings, type Settings } from './settings.ts';
-import { get, onServerEvent, useStore, voiceIn } from './store.ts';
+import { get, nameOf, onServerEvent, useStore, voiceIn } from './store.ts';
 import { useVoice } from './voice/engine.ts';
 import { levelOf } from './voice/levels.ts';
 
@@ -32,15 +32,16 @@ function currentState(): EloOverlayState {
   const s = get();
   if (!v.channelId || v.status === 'idle') return { channel: null, server: null, participants: [] };
   const ch = s.channels[v.channelId];
+  const dm = s.dms[v.channelId];
   return {
-    channel: ch?.name ?? null,
+    channel: ch?.name ?? (dm ? `Ligação com ${nameOf(s, dm.userId)}` : null),
     server: ch ? (s.servers[ch.serverId]?.name ?? null) : null,
     participants: voiceIn(s, v.channelId).map((st) => {
       const u = s.users[st.userId];
       const me = st.sessionId === s.sessionId;
       return {
         id: st.sessionId,
-        name: u?.displayName ?? 'alguém',
+        name: nameOf(s, st.userId, st.serverId),
         accent: u?.accent ?? '#7f897f',
         avatar: u?.avatar ?? null,
         me,
@@ -104,7 +105,7 @@ export function startOverlayBridge() {
   };
   useStore.subscribe((s, prev) => {
     // O store muda a cada mensagem e "digitando…": só recalcula o que importa.
-    if (s.voice !== prev.voice || s.users !== prev.users || s.channels !== prev.channels || s.sessionId !== prev.sessionId) pushState();
+    if (s.voice !== prev.voice || s.users !== prev.users || s.members !== prev.members || s.channels !== prev.channels || s.sessionId !== prev.sessionId) pushState();
   });
   useVoice.subscribe((v, prev) => {
     if (v.channelId !== prev.channelId || v.status !== prev.status || v.muted !== prev.muted || v.deafened !== prev.deafened) pushState();
@@ -121,10 +122,10 @@ export function startOverlayBridge() {
     if (get().blocked.includes(e.message.authorId)) return;
     bridge.overlayMessage({
       id: e.message.id,
-      name: e.author.displayName,
+      name: nameOf(get(), e.author.id, get().channels[mine]?.serverId, e.author.displayName),
       accent: e.author.accent,
       avatar: e.author.avatar,
-      text: e.message.content.slice(0, 160),
+      text: e.message.gif ? 'mandou um GIF' : e.message.content.slice(0, 160),
     });
   });
 }

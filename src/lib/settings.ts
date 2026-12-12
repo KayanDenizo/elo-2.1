@@ -48,6 +48,8 @@ export interface Settings {
 
   soundJoinLeave: boolean;
   soundMessages: boolean;
+  /** toque de quando ligam para mim no privado */
+  soundCalls: boolean;
   desktopNotifications: boolean;
   flashTaskbar: boolean;
 
@@ -111,6 +113,7 @@ const DEFAULTS: Settings = {
 
   soundJoinLeave: true,
   soundMessages: true,
+  soundCalls: true,
   desktopNotifications: true,
   flashTaskbar: true,
 

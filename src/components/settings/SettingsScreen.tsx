@@ -1062,6 +1062,7 @@ function NotificationsPage() {
       <Block title="Sons">
         <Switch label="Entradas e saídas na voz" description="Bipe curto quando alguém entra ou sai da sua sala." checked={s.soundJoinLeave} onChange={(v) => (s.set({ soundJoinLeave: v }), v && play('join'))} />
         <Switch label="Mensagens novas" description="Toca quando chega mensagem num canal que você não está olhando." checked={s.soundMessages} onChange={(v) => (s.set({ soundMessages: v }), v && play('message'))} />
+        <Switch label="Ligações" description="Toca quando alguém te liga no privado. Em Não perturbe, não toca." checked={s.soundCalls} onChange={(v) => s.set({ soundCalls: v })} />
       </Block>
       <Block title="Fora do app">
         <Switch

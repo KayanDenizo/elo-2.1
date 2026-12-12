@@ -1,12 +1,13 @@
 // Canal de lista de tarefas: marca, risca, edita e apaga, como uma lista do
 // Notion. Todo mundo do servidor vê o check na hora (task.upsert pelo socket).
 // Qualquer membro adiciona e marca; editar o texto e apagar: quem criou a
-// tarefa, ou dono e admins (o servidor confere também).
-import { Check, ListChecks, Trash } from '@phosphor-icons/react';
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+// tarefa, ou dono e admins (o servidor confere também). A ordem muda arrastando
+// pela alça da esquerda, ou com Alt+Shift+seta em cima dela.
+import { Check, DotsSixVertical, ListChecks, Trash } from '@phosphor-icons/react';
+import { useEffect, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent } from 'react';
 import { LIMITS, type ID, type Task } from '../../../shared/protocol.ts';
-import { addTask, deleteTask, editTask, loadTasks, toggleTask } from '../../lib/actions.ts';
-import { toast, useStore } from '../../lib/store.ts';
+import { addTask, deleteTask, editTask, loadTasks, moveTask, toggleTask } from '../../lib/actions.ts';
+import { nameOf, toast, useStore } from '../../lib/store.ts';
 import { canI } from '../../lib/perms.ts';
 
 const day = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'short' });
@@ -21,6 +22,7 @@ export function TasksView({ channelId }: { channelId: ID }) {
   const [draft, setDraft] = useState('');
   const [adding, setAdding] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const [drag, setDrag] = useState<ID | null>(null);
 
   useEffect(() => {
     loadTasks(channelId).catch(fail);
@@ -31,6 +33,18 @@ export function TasksView({ channelId }: { channelId: ID }) {
   const done = list.filter((t) => t.done).length;
   const shown = hideDone ? list.filter((t) => !t.done) : list;
   const canEdit = (t: Task) => t.createdBy === me || manage;
+
+  /** Vai para o lugar `to` entre as que aparecem na tela (as feitas podem estar escondidas). */
+  const moveTo = (id: ID, to: number) => {
+    const task = list.find((t) => t.id === id);
+    const others = shown.filter((t) => t.id !== id);
+    if (!task || to < 0 || to > others.length || shown[to]?.id === id) return;
+    // no fim do que aparece: logo depois da última visível, não depois das escondidas
+    const last = others[to - 1];
+    const all = list.filter((t) => t.id !== id);
+    const before = others[to] ?? (last ? all[all.indexOf(last) + 1] : undefined);
+    moveTask(task, before?.id ?? null).catch(fail);
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -80,8 +94,21 @@ export function TasksView({ channelId }: { channelId: ID }) {
             <p className="tasks-empty">Tudo feito por aqui.</p>
           ) : (
             <ul className="tasks-list" aria-label={`Tarefas de ${channel.name}`}>
-              {shown.map((t) => (
-                <TaskRow key={t.id} task={t} editable={canEdit(t)} />
+              {shown.map((t, i) => (
+                <TaskRow
+                  key={t.id}
+                  task={t}
+                  editable={canEdit(t)}
+                  drag={drag}
+                  onDrag={setDrag}
+                  onStep={(by) => moveTo(t.id, i + by)}
+                  onDropHere={(after) => {
+                    if (!drag) return;
+                    const at = shown.filter((x) => x.id !== drag).findIndex((x) => x.id === t.id);
+                    setDrag(null);
+                    moveTo(drag, at + (after ? 1 : 0));
+                  }}
+                />
               ))}
             </ul>
           )}
@@ -105,9 +132,25 @@ export function TasksView({ channelId }: { channelId: ID }) {
   );
 }
 
-function TaskRow({ task, editable }: { task: Task; editable: boolean }) {
-  const doneBy = useStore((s) => (task.doneBy ? s.users[task.doneBy]?.displayName : null));
-  const author = useStore((s) => (task.createdBy ? s.users[task.createdBy]?.displayName : null));
+interface RowProps {
+  task: Task;
+  editable: boolean;
+  /** a tarefa que está sendo arrastada agora */
+  drag: ID | null;
+  onDrag: (id: ID | null) => void;
+  onStep: (by: -1 | 1) => void;
+  onDropHere: (after: boolean) => void;
+}
+
+function TaskRow({ task, editable, drag, onDrag, onStep, onDropHere }: RowProps) {
+  const row = useRef<HTMLLIElement>(null);
+  const [edge, setEdge] = useState<'before' | 'after' | null>(null);
+  const over = drag !== null && drag !== task.id;
+  useEffect(() => {
+    if (!over) setEdge(null);
+  }, [over]);
+  const doneBy = useStore((s) => (task.doneBy && s.users[task.doneBy] ? nameOf(s, task.doneBy, s.channels[task.channelId]?.serverId) : null));
+  const author = useStore((s) => (task.createdBy && s.users[task.createdBy] ? nameOf(s, task.createdBy, s.channels[task.channelId]?.serverId) : null));
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(task.text);
   useEffect(() => {
@@ -143,7 +186,48 @@ function TaskRow({ task, editable }: { task: Task; editable: boolean }) {
       : '';
 
   return (
-    <li className={`task${task.done ? ' is-done' : ''}`}>
+    <li
+      ref={row}
+      className={`task${task.done ? ' is-done' : ''}${drag === task.id ? ' is-dragging' : ''}${over && edge ? ` is-drop-${edge}` : ''}`}
+      onDragOver={(e) => {
+        if (!over) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        const r = e.currentTarget.getBoundingClientRect();
+        setEdge(e.clientY < r.top + r.height / 2 ? 'before' : 'after');
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setEdge(null);
+      }}
+      onDrop={(e) => {
+        if (!over) return;
+        e.preventDefault();
+        onDropHere(edge === 'after');
+      }}
+    >
+      {editable && !editing && (
+        <button
+          type="button"
+          className="task-grip"
+          aria-label={`Mudar ${task.text} de lugar. Alt, Shift e seta para cima ou para baixo`}
+          data-tip="Arraste para mudar de lugar"
+          draggable
+          onDragStart={(e: DragEvent) => {
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('application/x-sintonia-task', task.id);
+            if (row.current) e.dataTransfer.setDragImage(row.current, 12, 16);
+            onDrag(task.id);
+          }}
+          onDragEnd={() => onDrag(null)}
+          onKeyDown={(e) => {
+            if (!e.altKey || !e.shiftKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+            e.preventDefault();
+            onStep(e.key === 'ArrowUp' ? -1 : 1);
+          }}
+        >
+          <DotsSixVertical size={16} weight="bold" />
+        </button>
+      )}
       <button
         type="button"
         role="checkbox"

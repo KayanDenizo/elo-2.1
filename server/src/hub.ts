@@ -17,7 +17,10 @@ import type { IncomingMessage } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
 import {
   LIMITS,
+  type CallEnd,
+  type CallLog,
   type ClientOp,
+  type DmThread,
   type ID,
   type PresenceStatus,
   type ServerEvent,
@@ -28,6 +31,7 @@ import { allow, hashToken } from './auth.ts';
 import { config, iceConfig } from './config.ts';
 import { isAdmin, toMe, type Store } from './db.ts';
 import { newId } from './ids.ts';
+import { Calls, type CallTimes } from './calls.ts';
 import { cleanTrack, Radio } from './music.ts';
 import { Chess, type ChessTimes } from './chess.ts';
 import { Rps, type RpsTimes } from './rps.ts';
@@ -46,6 +50,8 @@ interface Session {
   chess: boolean;
   /** este app refaz a conexão de voz quando recebe um pedido (sem fingir saída) */
   rtcReset: boolean;
+  /** este app liga e atende no privado */
+  calls: boolean;
 }
 
 const AUTH_TIMEOUT_MS = 8000;
@@ -61,11 +67,12 @@ export class Hub {
   readonly radio: Radio;
   readonly rps: Rps;
   readonly chess: Chess;
+  readonly calls: Calls;
   private store: Store;
   private latestApp: string | null;
   private stopWatching: () => void;
 
-  constructor(store: Store, opts: { watchUpdates?: boolean; rpsTimes?: Partial<RpsTimes>; chessTimes?: Partial<ChessTimes> & { minute?: number } } = {}) {
+  constructor(store: Store, opts: { watchUpdates?: boolean; rpsTimes?: Partial<RpsTimes>; chessTimes?: Partial<ChessTimes> & { minute?: number }; callTimes?: Partial<CallTimes> } = {}) {
     this.store = store;
     this.wss = new WebSocketServer({ noServer: true, maxPayload: 512 * 1024 });
     this.wss.on('connection', (ws, req) => this.onConnection(ws, req));
@@ -86,6 +93,18 @@ export class Hub {
       (game) => this.toRoom(game, { t: 'chess.state', game }, 'chess'),
       (game, reason, by) => this.toRoom(game, { t: 'chess.end', id: game.id, channelId: game.channelId, players: game.players, reason, by }, 'chess'),
       opts.chessTimes,
+    );
+
+    this.calls = new Calls(
+      {
+        emit: (threadId, event) => this.toCall(threadId, event),
+        present: (threadId, userId) => Boolean(this.inVoiceChannel(userId, threadId)),
+        hangUp: (threadId) => {
+          for (const [sid, v] of [...this.voice]) if (v.channelId === threadId) this.leaveVoice(sid);
+        },
+        log: (threadId, from, call) => this.logCall(threadId, from, call),
+      },
+      opts.callTimes,
     );
 
     // Versão nova publicada em /updates: avisa todo mundo que está com o app aberto.
@@ -144,6 +163,22 @@ export class Hub {
     this.toUsers(this.store.memberIds(serverId), event, exceptSession);
   }
 
+  /** As duas pessoas de uma conversa privada, só nos apps que conhecem ligação. */
+  private toCall(threadId: ID, event: ServerEvent) {
+    const t = this.store.dmThreadRow(threadId);
+    if (!t) return;
+    const payload = JSON.stringify(event);
+    for (const s of this.sessions.values()) {
+      if (s.calls && (s.userId === t.user_a || s.userId === t.user_b) && s.ws.readyState === WebSocket.OPEN) s.ws.send(payload);
+    }
+  }
+
+  /** Quem precisa saber da voz desta pessoa: o servidor, ou só a outra ponta da ligação. */
+  private toVoice(v: Pick<VoiceState, 'serverId' | 'channelId'>, event: ServerEvent) {
+    if (v.serverId) this.toServer(v.serverId, event);
+    else this.toCall(v.channelId, event);
+  }
+
   // --------------------------------------------------------- presença -----
   presenceOf(userId: ID): PresenceStatus {
     if (!this.byUser.get(userId)?.size) return 'offline';
@@ -178,6 +213,7 @@ export class Hub {
         session.rps = features.includes('rps');
         session.chess = features.includes('chess');
         session.rtcReset = features.includes('rtc-reset');
+        session.calls = features.includes('calls');
         this.sendReady(session);
         return;
       }
@@ -195,13 +231,13 @@ export class Hub {
 
     ws.on('close', () => {
       clearTimeout(authTimer);
-      if (session) this.unregister(session);
+      if (session) this.unregister(session, true);
     });
     ws.on('error', () => {});
   }
 
   private register(ws: WebSocket, userId: ID): Session {
-    const s: Session = { id: newId(), ws, userId, alive: true, lastTyping: new Map(), rps: false, chess: false, rtcReset: false };
+    const s: Session = { id: newId(), ws, userId, alive: true, lastTyping: new Map(), rps: false, chess: false, rtcReset: false, calls: false };
     // Uma conta não ocupa todas as conexões do servidor: sai a janela mais antiga.
     const open = this.byUser.get(userId);
     if (open && open.size >= MAX_SESSIONS_PER_USER) this.sessions.get([...open][0])?.ws.close(4000, 'too-many-sessions');
@@ -214,9 +250,10 @@ export class Hub {
     return s;
   }
 
-  private unregister(s: Session) {
+  /** dropped = a conexão caiu (numa ligação, a outra pessoa espera um pouco ela voltar). */
+  private unregister(s: Session, dropped = false) {
     if (!this.sessions.has(s.id)) return;
-    this.leaveVoice(s.id);
+    this.leaveVoice(s.id, dropped);
     this.sessions.delete(s.id);
     const set = this.byUser.get(s.userId);
     set?.delete(s.id);
@@ -248,6 +285,8 @@ export class Hub {
     const presence: Record<ID, PresenceStatus> = {};
     for (const u of users) presence[u.id] = this.presenceOf(u.id);
     presence[s.userId] = this.presenceOf(s.userId);
+    const dms = this.store.dmThreadsOf(s.userId);
+    const myCalls = new Set(s.calls ? dms.map((t) => t.id) : []);
     this.send(s.ws, {
       t: 'ready',
       sessionId: s.id,
@@ -256,20 +295,22 @@ export class Hub {
       members: this.store.membersForUser(s.userId),
       users,
       presence,
-      voice: [...this.voice.values()].filter((v) => serverIds.has(v.serverId)),
+      voice: [...this.voice.values()].filter((v) => serverIds.has(v.serverId) || myCalls.has(v.channelId)),
       ice: iceConfig(),
       music: this.radio.statesFor(serverIds),
       now: Date.now(),
       spotify: config.spotifyClientId ? { clientId: config.spotifyClientId, search: catalogAvailable() } : null,
       latestApp: this.latestApp,
-      dms: this.store.dmThreadsOf(s.userId),
+      dms,
       // só fixados de canais que a pessoa ainda enxerga
       pins: this.store.pinsOf(s.userId).filter((id) => servers.some((srv) => srv.channels.some((ch) => ch.id === id))),
       updatesChannel:
         config.updatesChannel && servers.some((srv) => srv.channels.some((ch) => ch.id === config.updatesChannel)) ? config.updatesChannel : null,
       blocked: this.store.blockedBy(s.userId),
       openReports: isAdmin(user) ? this.store.openReports() : 0,
+      gifs: config.klipyKey ? { key: config.klipyKey } : null,
     });
+    if (s.calls) for (const ring of this.calls.ringingFor(s.userId)) this.send(s.ws, ring);
   }
 
   /** Só quem está NA sala de voz mexe na rádio dela. */
@@ -303,7 +344,7 @@ export class Hub {
   private challenge(s: Session, to: ID, bestOf: unknown) {
     const fail = (message: string) => this.send(s.ws, { t: 'error', message });
     const mine = this.voice.get(s.id);
-    if (!mine) return fail('Entre na sala de voz para jogar.');
+    if (!mine?.serverId) return fail('Entre na sala de voz para jogar.');
     if (typeof to !== 'string' || to === s.userId) return;
     if (!allow(`rps:${s.userId}`, 6, 0.2)) return fail('Calma! Muitos desafios de uma vez.');
     const name = this.store.userById(to)?.display_name ?? 'Essa pessoa';
@@ -322,7 +363,7 @@ export class Hub {
   private challengeChess(s: Session, to: ID, minutes: unknown) {
     const fail = (message: string) => this.send(s.ws, { t: 'error', message });
     const mine = this.voice.get(s.id);
-    if (!mine) return fail('Entre na sala de voz para jogar.');
+    if (!mine?.serverId) return fail('Entre na sala de voz para jogar.');
     if (typeof to !== 'string' || to === s.userId) return;
     if (!allow(`chess:${s.userId}`, 6, 0.2)) return fail('Calma! Muitos convites de uma vez.');
     const name = this.store.userById(to)?.display_name ?? 'Essa pessoa';
@@ -368,8 +409,14 @@ export class Hub {
         return this.toServer(ch.serverId, { t: 'typing', channelId: ch.id, userId: s.userId }, s.id);
       }
 
-      case 'voice.join':
-        return this.joinVoice(s, op.channelId);
+      case 'voice.join': {
+        const dm = s.calls && typeof op.channelId === 'string' ? this.store.dmThreadFor(op.channelId, s.userId) : null;
+        return dm ? this.joinCall(s, dm, op.call) : this.joinVoice(s, op.channelId);
+      }
+
+      case 'call.decline':
+        if (typeof op.threadId === 'string') this.calls.decline(op.threadId, s.userId);
+        return;
 
       case 'voice.leave':
         return this.leaveVoice(s.id);
@@ -381,7 +428,7 @@ export class Hub {
         v.deafened = Boolean(op.deafened);
         v.camera = Boolean(op.camera);
         v.streaming = Boolean(op.streaming);
-        return this.toServer(v.serverId, { t: 'voice.state', state: v });
+        return this.toVoice(v, { t: 'voice.state', state: v });
       }
 
       case 'voice.move':
@@ -419,7 +466,7 @@ export class Hub {
 
       case 'music.add': {
         const v = this.inVoiceChannel(s.userId, op.channelId);
-        if (!v) return this.send(s.ws, { t: 'error', message: 'Entre na sala de voz para pôr música.' });
+        if (!v?.serverId) return this.send(s.ws, { t: 'error', message: 'Entre na sala de voz para pôr música.' });
         if (!allow(`music:${s.userId}`, 10, 0.5)) return this.send(s.ws, { t: 'error', message: 'Calma! Muitas músicas de uma vez.' });
         const track = cleanTrack(op.track);
         if (!track) return this.send(s.ws, { t: 'error', message: 'Essa música não veio direito do Spotify.' });
@@ -430,7 +477,7 @@ export class Hub {
 
       case 'music.control': {
         const v = this.inVoiceChannel(s.userId, op.channelId);
-        if (!v) return this.send(s.ws, { t: 'error', message: 'Entre na sala de voz para controlar a rádio.' });
+        if (!v?.serverId) return this.send(s.ws, { t: 'error', message: 'Entre na sala de voz para controlar a rádio.' });
         if (!allow(`music-ctl:${s.userId}`, 20, 4)) return;
         const { op: _op, channelId: _ch, ...action } = op;
         const err = this.radio.control(v.serverId, op.channelId, s.userId, action);
@@ -440,7 +487,7 @@ export class Hub {
 
       case 'music.dj': {
         const v = this.inVoiceChannel(s.userId, op.channelId);
-        if (!v) return this.send(s.ws, { t: 'error', message: 'Entre na sala de voz para ser o DJ.' });
+        if (!v?.serverId) return this.send(s.ws, { t: 'error', message: 'Entre na sala de voz para ser o DJ.' });
         if (!config.spotifyClientId) return this.send(s.ws, { t: 'error', message: 'Este servidor não tem o Spotify configurado.' });
         if (!allow(`music-dj:${s.userId}`, 6, 0.2)) return;
         const current = this.radio.get(op.channelId)?.dj ?? null;
@@ -525,20 +572,28 @@ export class Hub {
       });
     }
 
-    this.leaveVoice(s.id);
+    this.enterVoice(s, ch.serverId, channelId);
+    // Chegou no meio de um duelo: acompanha a partida que está rolando.
+    if (s.rps) for (const game of this.rps.playingIn(channelId)) this.send(s.ws, { t: 'rps.state', game });
+    if (s.chess) for (const game of this.chess.playingIn(channelId)) this.send(s.ws, { t: 'chess.state', game });
+  }
 
+  /** Sai de onde estava e entra (serverId '' = ligação no privado). */
+  private enterVoice(s: Session, serverId: ID, channelId: ID) {
+    this.leaveVoice(s.id);
     const state: VoiceState = {
       sessionId: s.id,
       userId: s.userId,
-      serverId: ch.serverId,
+      serverId,
       channelId,
       muted: false,
       deafened: false,
       camera: false,
       streaming: false,
       joinedAt: Date.now(),
-      ...(s.rps ? { rps: true as const } : {}),
-      ...(s.chess ? { chess: true as const } : {}),
+      // jogos são das salas dos servidores
+      ...(s.rps && serverId ? { rps: true as const } : {}),
+      ...(s.chess && serverId ? { chess: true as const } : {}),
     };
     // Registra a sessão nova ANTES de tirar as outras: senão a sala fica vazia
     // por um instante e a rádio dela seria apagada.
@@ -551,10 +606,49 @@ export class Hub {
         if (other) this.send(other.ws, { t: 'voice.kicked', reason: 'moved' });
       }
     }
-    this.toServer(ch.serverId, { t: 'voice.state', state });
-    // Chegou no meio de um duelo: acompanha a partida que está rolando.
-    if (s.rps) for (const game of this.rps.playingIn(channelId)) this.send(s.ws, { t: 'rps.state', game });
-    if (s.chess) for (const game of this.chess.playingIn(channelId)) this.send(s.ws, { t: 'chess.state', game });
+    this.toVoice(state, { t: 'voice.state', state });
+  }
+
+  /** Ligar, atender ou voltar (depois de uma queda) para uma ligação no privado. */
+  private joinCall(s: Session, dm: DmThread, how: unknown) {
+    const refuse = (reason: CallEnd) => this.send(s.ws, { t: 'call.end', threadId: dm.id, reason });
+    if (this.voice.get(s.id)?.channelId === dm.id) return;
+    // Quem foi bloqueado recebe a mesma resposta de quem só não pode agora.
+    if (this.store.isBlocking(s.userId, dm.userId) || this.store.isBlocking(dm.userId, s.userId)) return refuse('unavailable');
+    const otherHere = Boolean(this.inVoiceChannel(dm.userId, dm.id));
+    if (how === 'answer' && !otherHere) return refuse('cancelled'); // desistiu bem na hora
+    const ring = how === 'ring' && !otherHere;
+    if (ring) {
+      if (!allow(`call:${s.userId}`, 6, 1 / 15)) {
+        this.send(s.ws, { t: 'error', message: 'Muitas ligações seguidas. Espere um pouco.' });
+        return refuse('unavailable');
+      }
+      const apps = [...(this.byUser.get(dm.userId) ?? [])].map((sid) => this.sessions.get(sid));
+      if (!apps.some((x) => x?.calls)) {
+        // Fica o registro: ela vê que ligaram quando voltar.
+        this.logCall(dm.id, s.userId, { answered: false, seconds: 0 });
+        return refuse(apps.length ? 'outdated' : 'offline');
+      }
+    }
+    this.enterVoice(s, '', dm.id);
+    if (!this.calls.has(dm.id)) this.calls.start(dm.id, s.userId, dm.userId, ring);
+    this.calls.joined(dm.id);
+  }
+
+  /** O registro fica na conversa, como mensagem de quem ligou (o app antigo lê o texto). */
+  private logCall(threadId: ID, from: ID, call: CallLog) {
+    const t = this.store.dmThreadRow(threadId);
+    const author = this.store.publicUser(from);
+    if (!t || !author) return; // a conta foi apagada no meio
+    const min = Math.max(1, Math.round(call.seconds / 60));
+    const message = this.store.createDmMessage(threadId, from, call.answered ? `📞 Ligação de ${min} min` : '📞 Ligação perdida', { call });
+    this.toUsers([t.user_a, t.user_b], { t: 'message.create', message, author });
+  }
+
+  /** Bloqueou no meio da ligação: ela acaba ali. */
+  endCallBetween(a: ID, b: ID) {
+    const t = this.store.findDm(a, b);
+    if (t) this.calls.end(t.id, 'ended');
   }
 
   /**
@@ -583,13 +677,14 @@ export class Hub {
     if (app) this.send(app.ws, { t: 'voice.move', channelId: ch.id, by: s.userId });
   }
 
-  leaveVoice(sessionId: ID) {
+  leaveVoice(sessionId: ID, dropped = false) {
     const v = this.voice.get(sessionId);
     if (!v) return;
     this.voice.delete(sessionId);
     this.rps.leave(v.userId);
     this.chess.leave(v.userId);
-    this.toServer(v.serverId, { t: 'voice.leave', sessionId, userId: v.userId, channelId: v.channelId });
+    this.toVoice(v, { t: 'voice.leave', sessionId, userId: v.userId, channelId: v.channelId });
+    if (!v.serverId) return this.calls.left(v.channelId, v.userId, dropped);
     // Último a sair apaga a luz: a rádio da sala acaba junto.
     if (![...this.voice.values()].some((o) => o.channelId === v.channelId)) this.radio.clear(v.channelId);
     // O DJ saiu (ou foi para outra janela/PC, onde a captura não existe): sem DJ.

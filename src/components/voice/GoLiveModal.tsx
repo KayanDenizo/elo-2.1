@@ -80,7 +80,7 @@ function DesktopGoLive({ onClose, appAudio }: { onClose: () => void; appAudio: b
   return (
     <Modal
       title="Transmitir"
-      eyebrow="ao vivo para a sala"
+      eyebrow="ao vivo na voz"
       onClose={onClose}
       width={880}
       className="golive"
@@ -204,7 +204,7 @@ function BrowserGoLive({ onClose }: { onClose: () => void }) {
   return (
     <Modal
       title="Transmitir"
-      eyebrow="ao vivo para a sala"
+      eyebrow="ao vivo na voz"
       onClose={onClose}
       width={520}
       footer={

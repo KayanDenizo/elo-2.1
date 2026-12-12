@@ -1,17 +1,20 @@
 import { ArrowDown, ChatCircleDots, Flag, Hash, LockSimple, Megaphone, PaperPlaneRight, PencilSimple, PushPin, Trash, UsersThree } from '@phosphor-icons/react';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { LIMITS, type ID } from '../../../shared/protocol.ts';
+import { LIMITS, type Gif, type ID } from '../../../shared/protocol.ts';
 import { deleteMessage, editMessage, loadMessages, sendMessage, togglePin } from '../../lib/actions.ts';
 import { fmtDay, fmtFull, fmtStamp, fmtTime, sameDay } from '../../lib/format.ts';
-import { reducedMotion } from '../../lib/motion.ts';
+import { reducedMotion, usePresence } from '../../lib/motion.ts';
 import { useSettings } from '../../lib/settings.ts';
 import { send } from '../../lib/socket.ts';
-import { get, markRead, openMenu, openModal, pingsMe, setState, takeUnreadMarker, toast, useStore, type ChatMessage } from '../../lib/store.ts';
+import { get, markRead, nameOf, openMenu, openModal, pingsMe, setState, takeUnreadMarker, toast, useStore, type ChatMessage } from '../../lib/store.ts';
 import { Avatar, IconButton } from '../ui/index.tsx';
 import { AttachButton, DropOverlay, MessageImages, PendingTray, addImages, takeReadyImages, useImageDrop, usePendingImages } from './Attachments.tsx';
 import { pickImages } from '../../lib/image.ts';
 import { renderMarkdown } from './markdown.tsx';
+import { isJumbo } from '../../lib/emoji.ts';
+import { CallLogLine } from '../dm/Call.tsx';
+import { MessageGif, Picker, PickerButtons, type PickerTab } from './Picker.tsx';
 import { activeMention, mentionOptions, MentionPicker, ReachStrip, useReach, type MentionOption } from './Mentions.tsx';
 import { decodeRoleMentions, encodeRoleMentions } from '../../../shared/perms.ts';
 import { canI, colorRole } from '../../lib/perms.ts';
@@ -136,6 +139,17 @@ export function MessageList({ channelId, marker, start }: { channelId: ID; marke
     prevHeight.current = el.scrollHeight;
     prevCount.current = items.length;
   }, [items.length, channelId, meId]);
+
+  // A área mudou de tamanho (abriu uma ligação, o campo cresceu): continua no fim.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      if (stick.current) el.scrollTop = el.scrollHeight;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [channelId]);
 
   const onScroll = () => {
     const el = scroller.current!;
@@ -290,6 +304,7 @@ const MessageItem = memo(function MessageItem({ message: m, head, fresh }: { mes
   const me = useStore((s) => s.me);
   const editing = useStore((s) => s.editing === m.id);
   const serverId = useStore((s) => s.channels[m.channelId]?.serverId);
+  const name = useStore((s) => nameOf(s, m.authorId, serverId));
   const canModerate = useStore((s) => (serverId ? canI(s, serverId, 'manageMessages') : false));
   const tag = useStore((s) => (serverId ? colorRole(s, serverId, m.authorId) : null));
   const mine = me?.id === m.authorId;
@@ -318,7 +333,7 @@ const MessageItem = memo(function MessageItem({ message: m, head, fresh }: { mes
       }}
     >
       {head ? (
-        <button className="msg-avatar" onClick={() => openModal({ kind: 'profile', userId: m.authorId })} aria-label={author?.displayName}>
+        <button className="msg-avatar" onClick={() => openModal({ kind: 'profile', userId: m.authorId })} aria-label={name}>
           <Avatar user={author} size={38} ring="var(--ink-2)" />
         </button>
       ) : (
@@ -330,7 +345,7 @@ const MessageItem = memo(function MessageItem({ message: m, head, fresh }: { mes
         {head && (
           <header className="msg-head">
             <button className="msg-author" style={{ color: author?.accent }} onClick={() => openModal({ kind: 'profile', userId: m.authorId })}>
-              {author?.displayName ?? 'alguém'}
+              {name}
             </button>
             {tag && (
               <span className="msg-role" style={{ '--rc': tag.color } as CSSProperties} title={`Cargo: ${tag.name}`}>
@@ -344,9 +359,13 @@ const MessageItem = memo(function MessageItem({ message: m, head, fresh }: { mes
         )}
         {editing ? (
           <EditBox message={m} onDone={() => setState({ editing: null })} />
+        ) : m.gif ? (
+          <MessageGif gif={m.gif} />
+        ) : m.call ? (
+          <CallLogLine call={m.call} mine={mine} threadId={m.channelId} />
         ) : (
           (m.content || m.editedAt) && (
-            <div className="msg-text">
+            <div className={`msg-text${isJumbo(m.content) ? ' is-jumbo' : ''}`}>
               {renderMarkdown(m.content, { me: me?.username, serverId, mentions: m.mentions })}
               {m.editedAt && (
                 <span className="msg-edited" title={fmtFull(m.editedAt)}>
@@ -360,12 +379,12 @@ const MessageItem = memo(function MessageItem({ message: m, head, fresh }: { mes
       </div>
       {!editing && !m.pending && (
         <div className="msg-tools">
-          {!mine && (
+          {!mine && !m.call && (
             <IconButton label="Denunciar" onClick={() => openModal({ kind: 'report', what: 'message', id: m.id })}>
               <Flag size={16} weight="bold" />
             </IconButton>
           )}
-          {mine && (
+          {mine && !m.gif && !m.call && (
             <IconButton label="Editar" onClick={() => setState({ editing: m.id })}>
               <PencilSimple size={16} weight="bold" />
             </IconButton>
@@ -468,7 +487,7 @@ function TypingLine({ channelId }: { channelId: ID }) {
       const now = Date.now();
       return Object.entries(t)
         .filter(([uid, exp]) => exp > now && uid !== s.me?.id && !s.blocked.includes(uid))
-        .map(([uid]) => s.users[uid]?.displayName ?? 'alguém');
+        .map(([uid]) => nameOf(s, uid, s.channels[channelId]?.serverId));
     }),
   );
   const text =
@@ -588,6 +607,37 @@ export function Composer({
     el.style.height = Math.min(el.scrollHeight, 240) + 'px';
   }, [text]);
 
+  // ----- GIFs e emojis -----
+  const [picker, setPicker] = useState<PickerTab | null>(null);
+  const pickerView = usePresence(picker, 140);
+  const pickerBtns = useRef<HTMLSpanElement>(null);
+  const canGif = useStore((s) => Boolean(s.gifs)) && canAttach;
+  const closePicker = () => {
+    setPicker(null);
+    ref.current?.focus({ preventScroll: true });
+  };
+  /** Entra onde estava o cursor. keep = Shift segurado: a janelinha continua aberta. */
+  const putEmoji = (char: string, keep: boolean) => {
+    const el = ref.current;
+    const from = el?.selectionStart ?? text.length;
+    const to = el?.selectionEnd ?? from;
+    const next = text.slice(0, from) + char + text.slice(to);
+    if (next.length > LIMITS.messageMax) return;
+    const pos = from + char.length;
+    setText(next);
+    setCaret(pos);
+    if (!keep) setPicker(null);
+    requestAnimationFrame(() => {
+      if (!el) return;
+      if (!keep) el.focus({ preventScroll: true });
+      el.setSelectionRange(pos, pos);
+    });
+  };
+  const sendGif = ({ url, width, height, title }: Gif) => {
+    closePicker();
+    sendMessage(channelId, '', [], { url, width, height, title }).catch((err) => toast(err.message, 'error'));
+  };
+
   const submit = () => {
     const content = text.trim();
     if (content.length > LIMITS.messageMax) return;
@@ -635,7 +685,7 @@ export function Composer({
       submit();
     } else if (e.key === 'ArrowUp' && !text) {
       const me = get().me?.id;
-      const mine = [...(get().history[channelId]?.items ?? [])].reverse().find((m) => m.authorId === me && !m.pending);
+      const mine = [...(get().history[channelId]?.items ?? [])].reverse().find((m) => m.authorId === me && !m.pending && !m.gif && !m.call);
       if (mine) {
         e.preventDefault();
         setState({ editing: mine.id });
@@ -660,6 +710,18 @@ export function Composer({
   return (
     <div className="composer">
       {mention && flat.length > 0 && <MentionPicker groups={groups} active={active} onPick={pick} onHover={setActive} />}
+      {pickerView.item && (
+        <Picker
+          tab={pickerView.item === 'gif' && !canGif ? 'emoji' : pickerView.item}
+          onTab={setPicker}
+          canGif={canGif}
+          leaving={pickerView.leaving}
+          toggles={pickerBtns}
+          onClose={closePicker}
+          onEmoji={putEmoji}
+          onGif={sendGif}
+        />
+      )}
       <PendingTray channelId={channelId} />
       {reach && <ReachStrip reach={reach} />}
       <div className={`composer-box${canSend ? ' has-text' : ''}`}>
@@ -688,6 +750,7 @@ export function Composer({
           aria-label={compact ? `Mensagem no chat da sala ${channelName}` : `Mensagem em #${channelName}`}
         />
         {remaining < 200 && <span className={`composer-count mono${remaining < 0 ? ' is-over' : ''}`}>{remaining}</span>}
+        <PickerButtons open={picker} canGif={canGif} boxRef={pickerBtns} onToggle={(t) => setPicker((p) => (p === t ? null : t))} />
         <button className={`composer-send${uploading ? ' is-waiting' : ''}`} onClick={submit} disabled={!canSend} aria-label="Enviar" tabIndex={canSend ? 0 : -1}>
           <PaperPlaneRight size={18} weight="fill" />
         </button>

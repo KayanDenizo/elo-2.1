@@ -34,7 +34,7 @@ import { autoDj, becomeDj, stopDj } from '../../lib/radioDj.ts';
 import { useSettings } from '../../lib/settings.ts';
 import { send } from '../../lib/socket.ts';
 import { connectSpotify, resync, searchTracks, trackByUri, trackUriFromText, useCanSearch, useSpotify, type SyncStatus } from '../../lib/spotify.ts';
-import { musicPosition, openModal, toast, useStore } from '../../lib/store.ts';
+import { musicPosition, openModal, roomName, toast, useStore } from '../../lib/store.ts';
 import { useVoice } from '../../lib/voice/engine.ts';
 import { Avatar, Button, IconButton, Slider, Switch } from '../ui/index.tsx';
 
@@ -249,6 +249,7 @@ function SoundSource({ channelId, m }: { channelId: ID; m: MusicState | null }) 
 
 function DjOther({ userId }: { userId: ID }) {
   const user = useStore((s) => s.users[userId]);
+  const name = useStore((s) => roomName(s, userId, 'Alguém'));
   const volume = useSettings((s) => s.radioVolume);
   const set = useSettings((s) => s.set);
   const live = useSpeaking('radio:in');
@@ -262,7 +263,7 @@ function DjOther({ userId }: { userId: ID }) {
           </span>
         </span>
         <div className="dj-text">
-          <strong>{user?.displayName ?? 'Alguém'} é o DJ</strong>
+          <strong>{name} é o DJ</strong>
           <small>O som vem pela chamada. Não precisa de Spotify.</small>
         </div>
         <Equalizer on={live} small />

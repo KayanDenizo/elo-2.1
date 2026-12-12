@@ -16,12 +16,12 @@
 // ============================================================================
 
 import { create } from 'zustand';
-import type { ID, RtcSignal, ServerEvent, VoiceState } from '../../../shared/protocol.ts';
+import type { CallEnd, ID, RtcSignal, ServerEvent, VoiceState } from '../../../shared/protocol.ts';
 import { QUALITY, settings, USER_VOLUME_MAX, useSettings, type StreamAudioMode, type StreamQuality } from '../settings.ts';
 import { announce } from '../announce.ts';
 import { play } from '../sounds.ts';
 import { send } from '../socket.ts';
-import { get as getStore, onServerEvent, openChannel, toast, useStore } from '../store.ts';
+import { get as getStore, onServerEvent, openChannel, roomName, toast, useStore } from '../store.ts';
 import { startAppAudio, startSpotifyAudio, type AppAudioHandle } from './appAudio.ts';
 import { createDenoiser, DENOISE_SAMPLE_RATE, preloadDenoiser, type Denoiser } from './denoise.ts';
 import { meter, unmeter } from './levels.ts';
@@ -256,6 +256,8 @@ class VoiceEngine {
   private boostCtx: AudioContext | null = null;
   private wasMutedBeforeDeafen = false;
   private joinedConfirmed = false;
+  /** ligação no privado: a outra pessoa já esteve nela? (antes disso, está chamando) */
+  private callAnswered = false;
 
   constructor() {
     onServerEvent((e) => this.onEvent(e));
@@ -282,13 +284,16 @@ class VoiceEngine {
   }
 
   // ------------------------------------------------------- entrar/sair ---
-  async join(channelId: ID) {
+  /** Sala de voz, ou uma conversa privada (aí é ligação: chama, ou atende quem chamou). */
+  async join(channelId: ID, call: 'ring' | 'answer' = 'ring') {
     const ch = getStore().channels[channelId];
-    if (!ch || ch.type !== 'voice') return;
+    const dm = ch ? null : getStore().dms[channelId];
+    if (ch ? ch.type !== 'voice' : !dm) return;
     if (state().channelId === channelId) return;
     if (state().channelId) this.leave(false);
 
-    ui({ channelId, serverId: ch.serverId, status: 'connecting', micError: null });
+    this.callAnswered = false;
+    ui({ channelId, serverId: ch?.serverId ?? '', status: 'connecting', micError: null });
     try {
       await this.startMic();
     } catch (err: any) {
@@ -297,7 +302,11 @@ class VoiceEngine {
     }
     if (state().channelId !== channelId) return; // saiu enquanto pedia o mic
     this.joinedConfirmed = false;
-    send({ op: 'voice.join', channelId });
+    if (!send({ op: 'voice.join', channelId, ...(dm ? { call } : {}) }) && dm) {
+      this.leave(false);
+      toast('Sem conexão agora. Tente ligar de novo daqui a pouco.', 'error');
+      return;
+    }
     this.statsTimer = setInterval(() => {
       this.watchdog();
       void this.collectStats();
@@ -1109,11 +1118,22 @@ class VoiceEngine {
     switch (e.t) {
       case 'ready':
         // Reconectou: o servidor esqueceu nossa voz. Recomeça a malha.
-        if (mine) {
+        if (mine && getStore().dms[mine] && !this.callAnswered) {
+          // caí enquanto chamava: do outro lado já parou de tocar
+          this.leave(true);
+          toast('A conexão caiu e a ligação foi cancelada.', 'info');
+        } else if (mine) {
           for (const id of [...this.peers.keys()]) this.closePeer(id);
           this.joinedConfirmed = false;
           ui({ status: 'connecting' });
           send({ op: 'voice.join', channelId: mine });
+        }
+        break;
+      case 'call.end':
+        if (mine === e.threadId && e.reason !== 'answered') {
+          const text = endText(e.reason, this.nameOf(getStore().dms[mine]?.userId));
+          this.leave(true);
+          if (text) toast(text, 'info');
         }
         break;
       case 'voice.state':
@@ -1123,7 +1143,7 @@ class VoiceEngine {
         if (this.peers.has(e.sessionId)) {
           this.closePeer(e.sessionId);
           play('leave', this.effectOf(e.userId));
-          announce(`${this.nameOf(e.userId)} saiu da sala.`, 'voice');
+          announce(`${this.nameOf(e.userId)} saiu da ${getStore().channels[e.channelId] ? 'sala' : 'ligação'}.`, 'voice');
         }
         break;
       case 'voice.kicked':
@@ -1143,7 +1163,7 @@ class VoiceEngine {
         void this.join(e.channelId);
         if (viewing) openChannel(e.channelId);
         if (e.by !== s.me?.id) {
-          const who = s.users[e.by]?.displayName ?? 'Alguém';
+          const who = roomName(s, e.by, 'Alguém');
           toast(`${who} te levou para ${s.channels[e.channelId]?.name ?? 'outra sala'}.`, 'info');
         }
         break;
@@ -1162,8 +1182,12 @@ class VoiceEngine {
       if (v.channelId === mine && !this.joinedConfirmed) {
         this.joinedConfirmed = true;
         ui({ status: 'connected' });
-        play('selfJoin', this.effectOf(v.userId));
-        announce(`Você entrou na sala ${getStore().channels[mine]?.name ?? ''}.`, 'voice');
+        const room = getStore().channels[mine];
+        const alone = !Object.values(getStore().voice).some((o) => o.channelId === mine && o.sessionId !== me);
+        if (!alone) this.callAnswered = true;
+        // ligando: quem toca é o "tuuu" de chamada (lib/calls.ts)
+        if (room || !alone) play('selfJoin', this.effectOf(v.userId));
+        announce(room ? `Você entrou na sala ${room.name}.` : alone ? 'Chamando.' : 'Você está na ligação.', 'voice');
         this.publish();
         for (const other of Object.values(getStore().voice)) {
           if (other.channelId === mine && other.sessionId !== me) this.ensurePeer(other.sessionId, other.userId);
@@ -1173,10 +1197,11 @@ class VoiceEngine {
     }
     if (!this.joinedConfirmed) return;
     if (v.channelId === mine) {
+      this.callAnswered = true;
       if (!this.peers.has(v.sessionId)) {
         this.ensurePeer(v.sessionId, v.userId);
         play('join', this.effectOf(v.userId));
-        announce(`${this.nameOf(v.userId)} entrou na sala.`, 'voice');
+        announce(`${this.nameOf(v.userId)} entrou na ${v.serverId ? 'sala' : 'ligação'}.`, 'voice');
       }
     } else if (this.peers.has(v.sessionId)) {
       this.closePeer(v.sessionId);
@@ -1187,12 +1212,34 @@ class VoiceEngine {
 
   /** Nome para os avisos do leitor de tela. */
   private nameOf(userId: ID | undefined) {
-    return (userId && getStore().users[userId]?.displayName) || 'Alguém';
+    return roomName(getStore(), userId, 'Alguém');
   }
 
   /** O efeito de entrada/saída que a pessoa escolheu no perfil. */
   private effectOf(userId: ID | undefined) {
     return (userId && getStore().users[userId]?.voiceEffect) || 'portal';
+  }
+}
+
+/** Por que a ligação parou, para quem estava nela. */
+function endText(reason: CallEnd, name: string): string | null {
+  switch (reason) {
+    case 'declined':
+      return `${name} não pode atender agora.`;
+    case 'missed':
+      return `${name} não atendeu.`;
+    case 'cancelled':
+      return `${name} desistiu da ligação.`;
+    case 'offline':
+      return `${name} está offline. Vai ver que você ligou quando voltar.`;
+    case 'outdated':
+      return `O app de ${name} ainda não recebe ligação. Peça para atualizar.`;
+    case 'unavailable':
+      return `Não deu para ligar para ${name} agora.`;
+    case 'ended':
+      return 'Ligação encerrada.';
+    default:
+      return null;
   }
 }
 

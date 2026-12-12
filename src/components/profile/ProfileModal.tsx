@@ -1,5 +1,6 @@
 import { startDm } from '../../lib/actions.ts';
-import { ChatCircleText, Check, Copy, Crown, Flag, PencilSimple, Prohibit, SpeakerHigh, SpeakerSimpleSlash } from '@phosphor-icons/react';
+import { callUser } from '../../lib/calls.ts';
+import { ChatCircleText, Check, Copy, Crown, Flag, PencilSimple, Phone, Prohibit, SpeakerHigh, SpeakerSimpleSlash } from '@phosphor-icons/react';
 import { useState, type CSSProperties } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { ID } from '../../../shared/protocol.ts';
@@ -8,7 +9,7 @@ import { MemberRoleChips } from '../modals/RolesEditor.tsx';
 import { fmtDate, PRESENCE_LABEL } from '../../lib/format.ts';
 import { askBlock, setBlocked } from '../../lib/safety.ts';
 import { settings, useSettings } from '../../lib/settings.ts';
-import { openChannel, openModal, openServer, setState, useStore } from '../../lib/store.ts';
+import { callThread, openChannel, openModal, openServer, setState, useStore } from '../../lib/store.ts';
 import { useVoice, voice } from '../../lib/voice/engine.ts';
 import { renderMarkdown } from '../chat/markdown.tsx';
 import { Button, IconButton, Modal, ServerIcon, UserVolumeSlider } from '../ui/index.tsx';
@@ -36,6 +37,8 @@ export function ProfileModal({ onClose, userId }: { onClose: () => void; userId:
   const servers = useStore((s) => s.servers);
   // o servidor aberto agora, se a pessoa está nele: mostra (e deixa mexer) nos cargos dela
   const here = useStore((s) => (s.view.kind === 'server' && s.members[s.view.serverId]?.[userId] ? s.servers[s.view.serverId] : undefined));
+  const nick = useStore((s) => (here ? s.members[here.id]?.[userId]?.nick : undefined));
+  const name = nick || user?.displayName || '';
   // Onde a pessoa está falando agora (se estiver).
   const voiceAt = useStore((s) => Object.values(s.voice).find((v) => v.userId === userId) ?? null);
   const voiceChannel = useStore((s) => (voiceAt ? s.channels[voiceAt.channelId] : null));
@@ -44,6 +47,7 @@ export function ProfileModal({ onClose, userId }: { onClose: () => void; userId:
   const blocked = useStore((s) => s.blocked.includes(userId));
   const [copied, setCopied] = useState(false);
 
+  const inCall = useStore((s) => callThread(s)?.userId === userId);
   if (!user) return null;
 
   const copy = () => {
@@ -83,6 +87,18 @@ export function ProfileModal({ onClose, userId }: { onClose: () => void; userId:
           Mandar mensagem
         </Button>
       )}
+      {!blocked && !inCall && (
+        <IconButton
+          label="Ligar"
+          tipSide="bottom"
+          onClick={() => {
+            onClose();
+            void callUser(userId);
+          }}
+        >
+          <Phone size={17} weight="bold" />
+        </IconButton>
+      )}
       <IconButton label={copied ? 'Copiado' : `Copiar @${user.username}`} tipSide="bottom" onClick={copy}>
         {copied ? <Check size={17} weight="bold" /> : <Copy size={17} weight="bold" />}
       </IconButton>
@@ -90,8 +106,8 @@ export function ProfileModal({ onClose, userId }: { onClose: () => void; userId:
   );
 
   return (
-    <Modal title={user.displayName} onClose={onClose} width={400} className="profile">
-      <ProfileCard user={user} status={status} actions={actions}>
+    <Modal title={name} onClose={onClose} width={400} className="profile">
+      <ProfileCard user={user} nick={nick} status={status} actions={actions}>
         <p className={`pcard-presence is-${status}`}>
           <i className={`status-dot status-${status} is-inline`} />
           {PRESENCE_LABEL[status]}
@@ -131,7 +147,7 @@ export function ProfileModal({ onClose, userId }: { onClose: () => void; userId:
           </div>
         )}
 
-        {!isMe && inMyVoice && <LocalVolume userId={userId} name={user.displayName} />}
+        {!isMe && inMyVoice && <LocalVolume userId={userId} name={name} />}
 
         {user.bio && (
           <ProfileSection label="sobre">

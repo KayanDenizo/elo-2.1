@@ -21,7 +21,7 @@ import type { ID, VoiceState } from '../../../shared/protocol.ts';
 import { useSpeaking } from '../../lib/hooks.ts';
 import { useExiting, usePresence } from '../../lib/motion.ts';
 import { useSettings } from '../../lib/settings.ts';
-import { get as getStore, isUnread, openMenu, openModal, setRadioPanel, setVoiceChat, useStore, voiceIn } from '../../lib/store.ts';
+import { get as getStore, isUnread, nameOf, openMenu, openModal, setRadioPanel, setVoiceChat, useStore, voiceIn } from '../../lib/store.ts';
 import { chessSupported } from '../../lib/chess.ts';
 import { rpsSupported, useRpsActive } from '../../lib/rps.ts';
 import { useVoice, voice } from '../../lib/voice/engine.ts';
@@ -76,7 +76,7 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
               {occupants.length === 0 ? (
                 <p className="preview-empty">Ninguém nesta dimensão ainda. Entra e espera a galera.</p>
               ) : (
-                occupants.map((o) => <PreviewPerson key={o.sessionId} userId={o.userId} streaming={o.streaming} />)
+                occupants.map((o) => <PreviewPerson key={o.sessionId} userId={o.userId} serverId={o.serverId} streaming={o.streaming} />)
               )}
             </div>
             <NowPlayingChip channelId={channelId} />
@@ -209,12 +209,13 @@ function NowPlayingChip({ channelId }: { channelId: ID }) {
   );
 }
 
-function PreviewPerson({ userId, streaming }: { userId: ID; streaming: boolean }) {
+function PreviewPerson({ userId, serverId, streaming }: { userId: ID; serverId: ID; streaming: boolean }) {
   const user = useStore((s) => s.users[userId]);
+  const name = useStore((s) => nameOf(s, userId, serverId));
   return (
     <span className="preview-person">
       <Avatar user={user} size={44} ring="var(--ink-2)" />
-      <span>{user?.displayName}</span>
+      <span>{name}</span>
       {streaming && <span className="live-tag">ao vivo</span>}
     </span>
   );
@@ -239,8 +240,9 @@ function hasLiveVideo(stream: MediaStream | null | undefined) {
 }
 
 // -------------------------------------------------------- participante ---
-function ParticipantTile({ state: v, isMe, leaving = false }: { state: VoiceState; isMe: boolean; leaving?: boolean }) {
+export function ParticipantTile({ state: v, isMe, leaving = false }: { state: VoiceState; isMe: boolean; leaving?: boolean }) {
   const user = useStore((s) => s.users[v.userId]);
+  const name = useStore((s) => nameOf(s, v.userId, v.serverId));
   const remote = useVoice((s) => s.remote[v.sessionId]);
   const local = useVoice((s) => (isMe ? s.localVoice : null));
   const peerState = useVoice((s) => s.peerState[v.sessionId]);
@@ -278,7 +280,7 @@ function ParticipantTile({ state: v, isMe, leaving = false }: { state: VoiceStat
       <div className="tile-foot">
         {showVideo && <SpeechBubble on={speaking} levelKey={levelKey} className="is-inline" />}
         <span className="tile-name">
-          {user?.displayName}
+          {name}
           {isMe && <small> (você)</small>}
         </span>
         {v.deafened ? (
@@ -294,8 +296,8 @@ function ParticipantTile({ state: v, isMe, leaving = false }: { state: VoiceStat
 }
 
 // -------------------------------------------------------- transmissão ----
-function StreamTile({ state: v, isMe, big }: { state: VoiceState; isMe: boolean; big?: boolean }) {
-  const user = useStore((s) => s.users[v.userId]);
+export function StreamTile({ state: v, isMe, big }: { state: VoiceState; isMe: boolean; big?: boolean }) {
+  const name = useStore((s) => nameOf(s, v.userId, v.serverId));
   const remote = useVoice((s) => s.remote[v.sessionId]);
   const local = useVoice((s) => (isMe ? s.localScreen : null));
   const info = useVoice((s) => (isMe ? s.stream : null));
@@ -319,7 +321,7 @@ function StreamTile({ state: v, isMe, big }: { state: VoiceState; isMe: boolean;
       )}
       <div className="stream-top">
         <span className="live-tag is-big">ao vivo</span>
-        <span className="stream-who">{isMe ? `Você · ${info?.sourceName ?? ''}` : user?.displayName}</span>
+        <span className="stream-who">{isMe ? `Você · ${info?.sourceName ?? ''}` : name}</span>
         {isMe && info && <span className={`stream-audio${info.audioActive ? '' : ' is-off'}`}>{info.audioActive ? AUDIO_LABEL[info.audio] : 'sem som'}</span>}
       </div>
       <div className="stream-controls">
@@ -343,7 +345,8 @@ function StreamTile({ state: v, isMe, big }: { state: VoiceState; isMe: boolean;
 }
 
 // --------------------------------------------------------------- dock ----
-function Dock() {
+/** call = ligação no privado: sem chat da sala, rádio e jogos (a conversa já está embaixo). */
+export function Dock({ call = false }: { call?: boolean }) {
   const { muted, deafened, camera, streaming, micError } = useVoice(
     useShallow((s) => ({ muted: s.muted, deafened: s.deafened, camera: s.camera, streaming: s.streaming, micError: s.micError })),
   );
@@ -376,13 +379,17 @@ function Dock() {
       >
         <MonitorArrowUp size={22} weight={streaming ? 'fill' : 'bold'} />
       </DockBtn>
+      {!call && (
+        <>
       <DockBtn label={chatOpen ? 'Esconder o chat' : chatUnread ? 'Chat da sala · mensagem nova' : 'Chat da sala'} on={chatOpen} dot={chatUnread} onClick={() => setVoiceChat(!chatOpen)}>
         <ChatCircleDots size={22} weight={chatOpen ? 'fill' : 'bold'} />
       </DockBtn>
       <DockBtn label={radioOpen ? 'Esconder a rádio' : 'Rádio da sala'} on={radioOpen} onClick={() => setRadioPanel(!radioOpen)}>
         {radioPlaying && !radioOpen ? <Equalizer on small /> : <MusicNotes size={22} weight={radioOpen ? 'fill' : 'bold'} />}
       </DockBtn>
-      {games && (
+        </>
+      )}
+      {games && !call && (
         <span data-games-toggle className="dock-toggle">
           <DockBtn label={gamesOpen ? 'Fechar jogos' : playing ? 'Jogos · partida rolando' : 'Jogos'} on={gamesOpen || playing} onClick={toggleGames}>
             <GameController size={22} weight={gamesOpen || playing ? 'fill' : 'bold'} />
@@ -390,7 +397,7 @@ function Dock() {
         </span>
       )}
       <i className="dock-sep" />
-      <button className="dock-leave" onClick={() => voice.leave()} aria-label="Sair da voz" data-tip="Sair da voz">
+      <button className="dock-leave" onClick={() => voice.leave()} aria-label={call ? 'Desligar' : 'Sair da voz'} data-tip={call ? 'Desligar' : 'Sair da voz'}>
         <PhoneDisconnect size={22} weight="fill" />
       </button>
     </div>

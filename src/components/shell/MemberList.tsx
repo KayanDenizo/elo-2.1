@@ -4,7 +4,7 @@ import { useShallow } from 'zustand/react/shallow';
 import type { ID, Member, PresenceStatus, ServerRole } from '../../../shared/protocol.ts';
 import { byHierarchy } from '../../../shared/perms.ts';
 import { colorRole } from '../../lib/perms.ts';
-import { openMenu, openModal, useStore } from '../../lib/store.ts';
+import { nameOf, openMenu, openModal, useStore } from '../../lib/store.ts';
 import { Avatar } from '../ui/index.tsx';
 
 /**
@@ -17,7 +17,7 @@ export function MemberList({ serverId }: { serverId: ID }) {
   const users = useStore((s) => s.users);
   const presence = useStore((s) => s.presence);
 
-  const byName = (a: Member, b: Member) => (users[a.userId]?.displayName || '').localeCompare(users[b.userId]?.displayName || '', 'pt-BR');
+  const byName = (a: Member, b: Member) => (a.nick || users[a.userId]?.displayName || '').localeCompare(b.nick || users[b.userId]?.displayName || '', 'pt-BR');
   const isOn = (m: Member) => (presence[m.userId] || 'offline') !== 'offline';
   const off = members.filter((m) => !isOn(m)).sort(byName);
 
@@ -62,6 +62,7 @@ function Group({ label, color, members, serverId, dim }: { label: string; color?
 
 function MemberRow({ member, serverId }: { member: Member; serverId: ID }) {
   const user = useStore((s) => s.users[member.userId]);
+  const name = useStore((s) => nameOf(s, member.userId, serverId));
   const status = useStore((s) => (s.presence[member.userId] || 'offline') as PresenceStatus);
   const inVoice = useStore((s) => Object.values(s.voice).some((v) => v.userId === member.userId && v.serverId === serverId));
   const tag = useStore((s) => colorRole(s, serverId, member.userId));
@@ -80,7 +81,7 @@ function MemberRow({ member, serverId }: { member: Member; serverId: ID }) {
         <Avatar user={user} size={32} status={status} />
         <span className="member-text">
           <span className="member-name" style={{ color: status === 'offline' ? undefined : user.accent }}>
-            {user.displayName}
+            {name}
             {owner && <Crown size={13} weight="fill" className="role-icon is-owner" aria-label="dono" />}
             {tag && <span className="role-pip" style={{ '--rc': tag.color } as CSSProperties} title={tag.name} aria-label={`cargo ${tag.name}`} />}
           </span>

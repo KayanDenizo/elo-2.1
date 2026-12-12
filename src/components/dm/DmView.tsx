@@ -12,6 +12,7 @@ import { get, markRead, openModal, setState, takeUnreadMarker, useStore } from '
 import { DropOverlay, useImageDrop } from '../chat/Attachments.tsx';
 import { Composer, MessageList } from '../chat/ChatView.tsx';
 import { Avatar, Button } from '../ui/index.tsx';
+import { CallButton, CallStage } from './Call.tsx';
 
 export function DmView({ threadId }: { threadId: ID }) {
   const thread = useStore((s) => s.dms[threadId]);
@@ -56,7 +57,10 @@ export function DmView({ threadId }: { threadId: ID }) {
         ) : (
           <span className="dm-presence">{PRESENCE_LABEL[status]}</span>
         )}
+        <span className="grow" />
+        {!blocked && <CallButton userId={thread.userId} threadId={threadId} />}
       </header>
+      <CallStage threadId={threadId} />
       <MessageList channelId={threadId} marker={marker} start={<DmStart userId={thread.userId} />} />
       {blocked ? (
         <div className="dm-blocked">

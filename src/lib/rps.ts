@@ -6,7 +6,7 @@ import type { ID, RpsFormat, RpsGame, RpsMove, VoiceState } from '../../shared/p
 import { settings } from './settings.ts';
 import { send } from './socket.ts';
 import { play } from './sounds.ts';
-import { get, onServerEvent, openModal, toast, useStore, voiceIn } from './store.ts';
+import { get, onServerEvent, openModal, roomName, toast, useStore, voiceIn } from './store.ts';
 
 type State = ReturnType<typeof get>;
 
@@ -28,7 +28,10 @@ export const turnKey = (g: RpsGame) => `${g.id}:${g.turn}`;
 export const serverNow = () => Date.now() + get().clockOffset;
 
 // ------------------------------------------------------------- seletores --
-const mySeat = (s: State) => (s.sessionId ? s.voice[s.sessionId] : undefined);
+const mySeat = (s: State) => {
+  const v = s.sessionId ? s.voice[s.sessionId] : undefined;
+  return v?.serverId ? v : undefined; // em ligação no privado não tem jogo
+};
 
 /** Este servidor tem o jogo (um servidor antigo não devolve a marca). */
 export const rpsSupported = (s: State) => Boolean(mySeat(s)?.rps);
@@ -128,7 +131,7 @@ export function startRps() {
       // Só na janela que está na sala, e só para quem não foi quem encerrou.
       if (!e.players.includes(me) || e.by === me || mySeat(s)?.channelId !== e.channelId) return;
       const challenger = e.players[0] === me;
-      const name = s.users[e.players[challenger ? 1 : 0]]?.displayName ?? 'A pessoa';
+      const name = roomName(s, e.players[challenger ? 1 : 0], 'A pessoa');
       if (e.reason === 'declined') toast(`${name} não quis jogar agora.`);
       else if (e.reason === 'expired' && challenger) toast(`${name} não respondeu ao desafio.`);
       else if (e.reason === 'cancelled') toast(`${name} retirou o desafio.`);
@@ -149,7 +152,7 @@ function invited(g: RpsGame) {
   if (cfg.flashTaskbar) window.eloDesktop?.flashFrame();
   if (!cfg.desktopNotifications || !('Notification' in window) || Notification.permission !== 'granted') return;
   const from = s.users[g.players[0]];
-  const n = new Notification(`${from?.displayName ?? 'Alguém'} te desafiou`, {
+  const n = new Notification(`${roomName(s, g.players[0], 'Alguém')} te desafiou`, {
     body: `Pedra, papel e tesoura, ${RPS_FORMAT_LABEL[g.bestOf]}`,
     silent: true,
     tag: 'rps',

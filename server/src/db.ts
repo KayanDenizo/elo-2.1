@@ -8,10 +8,12 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type {
   Attachment,
+  CallLog,
   Channel,
   ChannelType,
   DeletionPlan,
   DmThread,
+  Gif,
   Invite,
   Me,
   Member,
@@ -267,7 +269,20 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (channel_id, version)
   );
   `,
+  // v10: apelido por servidor, e o que a mensagem leva além do texto (um GIF
+  // da busca ou o registro de uma ligação), em JSON.
+  `
+  ALTER TABLE members ADD COLUMN nick TEXT NOT NULL DEFAULT '';
+  ALTER TABLE messages ADD COLUMN extra TEXT;
+  ALTER TABLE dm_messages ADD COLUMN extra TEXT;
+  `,
 ];
+
+/** O que uma mensagem leva além do texto. */
+export interface MessageExtra {
+  gif?: Gif;
+  call?: CallLog;
+}
 
 export interface UserRow {
   id: string;
@@ -359,6 +374,16 @@ function parseStoredMentions(raw: unknown): Mentions | undefined {
   }
 }
 
+function parseExtra(raw: unknown): MessageExtra {
+  if (typeof raw !== 'string' || !raw) return {};
+  try {
+    const x = JSON.parse(raw) as MessageExtra;
+    return { ...(x.gif ? { gif: x.gif } : {}), ...(x.call ? { call: x.call } : {}) };
+  } catch {
+    return {};
+  }
+}
+
 const toMessage = (r: Row): Message => {
   const mentions = parseStoredMentions(r.mentions);
   return {
@@ -370,6 +395,7 @@ const toMessage = (r: Row): Message => {
     editedAt: r.edited_at ?? null,
     attachments: [],
     ...(mentions ? { mentions } : {}),
+    ...parseExtra(r.extra),
   };
 };
 
@@ -391,6 +417,7 @@ const toDmMessage = (r: Row): Message => ({
   createdAt: r.created_at,
   editedAt: r.edited_at ?? null,
   attachments: [],
+  ...parseExtra(r.extra),
 });
 
 export interface AttachmentRow {
@@ -423,6 +450,7 @@ const toMember = (r: Row, ctx: PermContext, roleIds: string[]): Member => ({
   role: legacyRole(ctx, r.user_id, roleIds),
   joinedAt: r.joined_at,
   roles: roleIds,
+  ...(r.nick ? { nick: r.nick as string } : {}),
 });
 
 const toInvite = (r: Row): Invite => ({
@@ -832,6 +860,11 @@ export class Store {
     );
     return this.member(serverId, userId)!;
   }
+  /** Apelido neste servidor ('' = volta ao nome da pessoa). */
+  setNick(serverId: string, userId: string, nick: string): Member {
+    this.run('UPDATE members SET nick = ? WHERE server_id = ? AND user_id = ?', nick, serverId, userId);
+    return this.member(serverId, userId)!;
+  }
   /**
    * O "Tornar admin / Tirar admin" do app antigo: dá o cargo de Administrador
    * mais baixo (cria um, se não houver) ou tira os cargos que fazem a pessoa
@@ -1067,6 +1100,30 @@ export class Store {
     if (patch.done === false) this.run('UPDATE tasks SET done_at = NULL, done_by = NULL WHERE id = ?', id);
     return this.task(id)!;
   }
+  /**
+   * Muda a tarefa de lugar: fica logo antes de `before` (null = no fim).
+   * Devolve as tarefas que mudaram: quase sempre só ela (a posição é
+   * quebrada, cabe entre as vizinhas); quando o vão acaba, renumera a lista.
+   */
+  moveTask(id: string, before: string | null): Task[] {
+    return this.tx(() => {
+      const task = this.task(id)!;
+      const list = this.tasks(task.channelId).filter((t) => t.id !== id);
+      const at = before ? list.findIndex((t) => t.id === before) : list.length;
+      if (at < 0) return [];
+      const prev = at > 0 ? list[at - 1].position : null;
+      const next = at < list.length ? list[at].position : null;
+      const position = prev === null ? (next ?? 1) - 1 : next === null ? prev + 1 : (prev + next) / 2;
+      const fits = (prev === null || position - prev > 1e-6) && (next === null || next - position > 1e-6);
+      if (fits) {
+        this.run('UPDATE tasks SET position = ? WHERE id = ?', position, id);
+        return [this.task(id)!];
+      }
+      list.splice(at, 0, task);
+      list.forEach((t, i) => this.run('UPDATE tasks SET position = ? WHERE id = ?', i + 1, t.id));
+      return this.tasks(task.channelId);
+    });
+  }
   deleteTask(id: string) {
     this.run('DELETE FROM tasks WHERE id = ?', id);
   }
@@ -1111,16 +1168,17 @@ export class Store {
   }
 
   // --------------------------------------------------------- messages ----
-  createMessage(channelId: string, authorId: string, content: string, mentions?: Mentions): Message {
+  createMessage(channelId: string, authorId: string, content: string, mentions?: Mentions, extra?: MessageExtra): Message {
     const id = newId();
     this.run(
-      'INSERT INTO messages (id, channel_id, author_id, content, created_at, mentions) VALUES (?,?,?,?,?,?)',
+      'INSERT INTO messages (id, channel_id, author_id, content, created_at, mentions, extra) VALUES (?,?,?,?,?,?,?)',
       id,
       channelId,
       authorId,
       content,
       Date.now(),
       mentions ? JSON.stringify(mentions) : null,
+      extra ? JSON.stringify(extra) : null,
     );
     return this.message(id)!;
   }
@@ -1245,15 +1303,16 @@ export class Store {
     return this.withAttachments(rows.map(toDmMessage).reverse());
   }
 
-  createDmMessage(threadId: string, authorId: string, content: string): Message {
+  createDmMessage(threadId: string, authorId: string, content: string, extra?: MessageExtra): Message {
     const id = newId();
     this.run(
-      'INSERT INTO dm_messages (id, thread_id, author_id, content, created_at) VALUES (?,?,?,?,?)',
+      'INSERT INTO dm_messages (id, thread_id, author_id, content, created_at, extra) VALUES (?,?,?,?,?,?)',
       id,
       threadId,
       authorId,
       content,
       Date.now(),
+      extra ? JSON.stringify(extra) : null,
     );
     return this.dmMessage(id)!;
   }

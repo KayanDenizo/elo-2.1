@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isAnimatedImage } from '../../shared/animated.ts';
 import { ACCENTS, BANNER_RATIO, LIMITS, PORTAL_COLORS, TERMS_VERSION, VOICE_EFFECTS, type ApiError, type Message, type ProfileMedia } from '../../shared/protocol.ts';
+import { isGifUrl } from '../../shared/gifs.ts';
 import { ALL_PERMS, cleanRoleName, hasPerm, RESERVED_USERNAMES, SPECIAL_MENTIONS, type PermKey } from '../../shared/perms.ts';
 import { allow, burnPasswordTime, hashPassword, hashRecovery, hashToken, newRecoveryCode, newToken, sameHash, verifyPassword } from './auth.ts';
 import { config } from './config.ts';
@@ -129,7 +130,17 @@ const schemas = {
         .array(z.string().min(1).max(64))
         .max(LIMITS.attachmentsPerMessage, `No máximo ${LIMITS.attachmentsPerMessage} imagens por mensagem.`)
         .default([]),
+      /** GIF da busca: vai sozinho, e o texto vira o endereço dele */
+      gif: z
+        .object({
+          url: z.string().refine(isGifUrl, 'Esse GIF não veio da busca.'),
+          width: z.number().int().min(1).max(4000),
+          height: z.number().int().min(1).max(4000),
+          title: z.string().trim().max(200).transform((t) => t.slice(0, 120)).default(''),
+        })
+        .optional(),
     })
+    .transform((m) => (m.gif ? { content: m.gif.url, attachments: [] as string[], gif: m.gif } : m))
     .refine((m) => m.content.length > 0 || m.attachments.length > 0, { message: 'Mensagem vazia.', path: ['content'] }),
   edit: z.object({
     content: z.string().trim().max(LIMITS.messageMax, `No máximo ${LIMITS.messageMax} caracteres.`),
@@ -138,6 +149,14 @@ const schemas = {
   editTask: z.object({
     text: z.string().trim().min(1, 'Escreva a tarefa.').max(LIMITS.taskMax, `No máximo ${LIMITS.taskMax} caracteres.`).optional(),
     done: z.boolean().optional(),
+  }),
+  moveTask: z.object({ before: z.string().min(1).max(64).nullable() }),
+  nick: z.object({
+    // sem quebra de linha nem caractere invisível de controle
+    nick: z
+      .string()
+      .transform((n) => n.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').replace(/\s+/g, ' ').trim())
+      .refine((n) => n.length <= LIMITS.nickMax, `No máximo ${LIMITS.nickMax} caracteres.`),
   }),
   openDm: z.object({ userId: z.string().min(1).max(64) }),
   invite: z.object({
@@ -607,6 +626,25 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
   app.put('/servers/:id/members/:userId/roles/:roleId', memberRoleRoute(true));
   app.delete('/servers/:id/members/:userId/roles/:roleId', memberRoleRoute(false));
 
+  // Apelido dentro do servidor: o próprio, qualquer pessoa muda; o dos outros,
+  // só quem tem a permissão e está acima na hierarquia. Vazio tira o apelido.
+  app.put('/servers/:id/members/:userId/nick', async (c) => {
+    const me = c.get('user');
+    const id = c.req.param('id');
+    const userId = c.req.param('userId');
+    requireMember(id, me.id);
+    requireMember(id, userId);
+    if (userId !== me.id) {
+      requireMember(id, me.id, 'manageNicks');
+      requireAbove(id, me.id, userId);
+    }
+    if (!allow(`nick:${me.id}`, 10, 0.5)) fail(429, 'slow_down', 'Calma! Muitas trocas de apelido de uma vez.');
+    const { nick } = await body(c, schemas.nick);
+    const member = store.setNick(id, userId, nick);
+    hub.toServer(id, { t: 'member.update', member });
+    return c.json(member);
+  });
+
   app.delete('/servers/:id/members/:userId', (c) => {
     const me = c.get('user');
     const id = c.req.param('id');
@@ -684,9 +722,11 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     if (ch.type === 'tasks') fail(400, 'tasks', 'Esse canal é uma lista de tarefas. Atualize a Sintonia para usar.');
     if (!allow(`msg:${me.id}`, 8, 2)) fail(429, 'slow_down', 'Calma! Você está mandando mensagens rápido demais.');
     const input = await body(c, schemas.message);
-    if (input.attachments.length && !can(ch.serverId, me.id, 'attach')) fail(403, 'forbidden', 'Seu cargo não deixa mandar imagens.');
+    if ((input.attachments.length || input.gif) && !can(ch.serverId, me.id, 'attach')) fail(403, 'forbidden', 'Seu cargo não deixa mandar imagens.');
     requireOwnUploads(input.attachments, me.id);
-    const created = store.createMessage(ch.id, me.id, input.content, store.resolveMentions(ch.serverId, me.id, input.content));
+    const created = input.gif
+      ? store.createMessage(ch.id, me.id, input.content, undefined, { gif: input.gif })
+      : store.createMessage(ch.id, me.id, input.content, store.resolveMentions(ch.serverId, me.id, input.content));
     store.claimAttachments(input.attachments, me.id, created.id);
     const message = store.message(created.id)!;
     hub.toServer(ch.serverId, { t: 'message.create', message, author: store.publicUser(me.id)! });
@@ -737,6 +777,22 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     const updated = store.updateTask(task.id, patch, me.id);
     hub.toServer(ch.serverId, { t: 'task.upsert', serverId: ch.serverId, task: updated });
     return c.json(updated);
+  });
+
+  /** Arrastar na lista: a tarefa vai para logo antes de `before` (null = fim). */
+  app.post('/tasks/:id/move', async (c) => {
+    const me = c.get('user');
+    const { task, ch } = requireTask(c.req.param('id'), me.id);
+    if (task.createdBy !== me.id && !can(ch.serverId, me.id, 'manageTasks')) {
+      fail(403, 'forbidden', 'Só quem criou a tarefa (ou quem organiza as tarefas) muda ela de lugar.');
+    }
+    if (!allow(`task:${me.id}`, 30, 3)) fail(429, 'slow_down', 'Calma! Muitas mudanças de uma vez.');
+    const { before } = await body(c, schemas.moveTask);
+    if (before === task.id) return c.json({ tasks: [task] });
+    if (before && store.task(before)?.channelId !== ch.id) fail(409, 'stale', 'A lista mudou enquanto você arrastava. Tente de novo.');
+    const changed = store.moveTask(task.id, before);
+    for (const t of changed) hub.toServer(ch.serverId, { t: 'task.upsert', serverId: ch.serverId, task: t });
+    return c.json({ tasks: changed });
   });
 
   app.delete('/tasks/:id', (c) => {
@@ -858,7 +914,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     if (!allow(`msg:${me.id}`, 8, 2)) fail(429, 'slow_down', 'Calma! Você está mandando mensagens rápido demais.');
     const input = await body(c, schemas.message);
     requireOwnUploads(input.attachments, me.id);
-    const created = store.createDmMessage(t.id, me.id, input.content);
+    const created = store.createDmMessage(t.id, me.id, input.content, input.gif && { gif: input.gif });
     store.claimAttachments(input.attachments, me.id, created.id);
     const message = store.dmMessage(created.id)!;
     hub.toUsers([me.id, t.userId], { t: 'message.create', message, author: store.publicUser(me.id)! });
@@ -898,6 +954,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
 
   /** Texto vazio só vale se a mensagem tiver imagem. */
   function checkEdit(msg: Message, content: string) {
+    if (msg.gif || msg.call) fail(400, 'fixed', msg.gif ? 'GIF não dá para editar. Apague e mande outro.' : 'Registro de ligação não dá para editar.');
     if (!content && !msg.attachments.length) fail(400, 'invalid', 'Mensagem vazia.', 'content');
   }
 

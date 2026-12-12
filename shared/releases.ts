@@ -32,6 +32,57 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.13.0',
+    at: Date.parse('2026-12-12T01:50:00-03:00'),
+    items: [
+      {
+        kind: 'new',
+        title: 'Ligação no privado',
+        text: 'Abra a conversa com a pessoa e aperte o telefone. Dá para falar, ligar a câmera e transmitir a tela, só vocês dois.',
+      },
+      {
+        kind: 'new',
+        title: 'Emojis',
+        text: 'O botão de carinha no campo de mensagem abre mais de 900 emojis, com busca em português e tom de pele.',
+      },
+      {
+        kind: 'new',
+        title: 'Apelidos',
+        text: 'Cada servidor pode ter um nome diferente para você. Clique com o botão direito em alguém e escolha Mudar apelido.',
+      },
+      {
+        kind: 'better',
+        title: 'Tarefas na ordem que você quiser',
+        text: 'Na lista de tarefas, arraste pela alça da esquerda para mudar a ordem. Todo mundo vê na hora.',
+      },
+    ],
+    post: `**Sintonia 3.13.0 · Ligação no privado, emojis e apelidos**
+
+**Ligação no privado**
+• Abra a conversa com a pessoa e aperte o telefone, lá em cima. Também dá pelo perfil ou clicando com o botão direito nela.
+• Com câmera e transmissão de tela, e a conversa continua embaixo.
+• Quem recebe vê um cartão para atender ou recusar, esteja onde estiver no app. Em Não perturbe, não toca.
+• Se a internet cair, a outra pessoa espera meio minuto: é só apertar Voltar.
+• Fica registrado na conversa quanto durou, ou que a ligação foi perdida.
+• Os dois precisam estar na versão nova.
+
+**Emojis**
+• O botão de carinha no campo de mensagem abre mais de 900, com busca em português: tente "risada" ou "parabéns".
+• Guarda os últimos que você usou e o seu tom de pele.
+• Segure Shift para pôr vários sem fechar.
+• Mensagem só de emoji aparece grande.
+
+**Apelidos**
+• Cada servidor pode ter um nome diferente para cada pessoa: botão direito nela → Mudar apelido.
+• O seu, você mesmo muda. O dos outros, quem tem o cargo com a permissão *Mudar apelidos*.
+
+**Lista de tarefas**
+• Arraste pela alça que aparece na esquerda para mudar a ordem. Pelo teclado: foco na alça e Alt+Shift+↑ ou ↓.
+
+**Conserto**
+• Alt+Shift+↑ ou ↓ num canal mudava ele de lugar e trocava de canal junto. Agora só muda de lugar.`,
+  },
+  {
     version: '3.12.1',
     at: Date.parse('2026-12-10T21:00:00-03:00'),
     items: [

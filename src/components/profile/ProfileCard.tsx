@@ -14,6 +14,7 @@ type CardUser = Pick<PublicUser, 'displayName' | 'username' | 'accent' | 'avatar
 
 export function ProfileCard({
   user,
+  nick,
   status,
   actions,
   onAvatarClick,
@@ -22,6 +23,8 @@ export function ProfileCard({
   className = '',
 }: {
   user: CardUser;
+  /** apelido no servidor aberto: vira o nome grande, e o nome de verdade fica embaixo */
+  nick?: string;
   status?: PresenceStatus;
   /** Botões no canto do cartão (copiar, editar…). */
   actions?: ReactNode;
@@ -63,7 +66,8 @@ export function ProfileCard({
         {actions && <div className="pcard-actions">{actions}</div>}
       </div>
       <div className="pcard-id">
-        <h2 className="pcard-name">{user.displayName || '…'}</h2>
+        <h2 className="pcard-name">{nick || user.displayName || '…'}</h2>
+        {nick && <p className="pcard-realname">{user.displayName}</p>}
         <p className="pcard-handle mono">@{user.username}</p>
         {isFirstWave(user.createdAt) && (
           <p className="pcard-badges">

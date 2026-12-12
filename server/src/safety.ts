@@ -77,6 +77,7 @@ export function mountSafety(app: Hono<Env>, { store, hub, uploads, requireMember
     if (other!.id === me.id) fail(400, 'self', 'Não dá para bloquear você mesmo.');
     if (store.blockedBy(me.id).length >= LIMITS.blocksPerUser) fail(403, 'limit', 'Sua lista de bloqueios está cheia.');
     store.block(me.id, other!.id);
+    hub.endCallBetween(me.id, other!.id);
     const blocked = store.blockedBy(me.id);
     hub.toUser(me.id, { t: 'blocks.update', blocked });
     return c.json({ blocked });

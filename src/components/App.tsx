@@ -17,6 +17,7 @@ import { SettingsScreen } from './settings/SettingsScreen.tsx';
 import { AppShell } from './shell/AppShell.tsx';
 import { RpsLayer } from './voice/Rps.tsx';
 import { ChessLayer } from './voice/Chess.tsx';
+import { CallLayer } from './dm/Call.tsx';
 
 export function App() {
   const token = useStore((s) => s.token);
@@ -44,6 +45,7 @@ export function App() {
           <WhatsNewGate />
           <RpsLayer />
           <ChessLayer />
+          <CallLayer />
         </>
       )}
       {window.eloDesktop && <UpdateNotice />}
@@ -155,7 +157,7 @@ function useGlobalShortcuts(enabled: boolean) {
       } else if (mod && e.key === ',') {
         e.preventDefault();
         setState({ settingsOpen: 'account' });
-      } else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      } else if (e.altKey && !e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
         const s = get();
         if (s.view.kind !== 'server') return;
         const list = channelsOf(s, s.view.serverId).filter((c) => c.type !== 'voice');

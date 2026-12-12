@@ -14,6 +14,7 @@ import {
   MicrophoneSlash,
   MonitorArrowUp,
   PencilSimple,
+  PhoneCall,
   PhoneDisconnect,
   Plus,
   SpeakerHigh,
@@ -39,6 +40,7 @@ import {
   get,
   isDmUnread,
   isUnread,
+  nameOf,
   pingCount,
   openChannel,
   openDm,
@@ -51,10 +53,11 @@ import {
   voiceIn,
 } from '../../lib/store.ts';
 import { canI } from '../../lib/perms.ts';
+import { answerCall } from '../../lib/calls.ts';
 import { useVoice, voice } from '../../lib/voice/engine.ts';
 import { Portal } from '../fx/Portal.tsx';
 import { RowFx } from '../fx/VoiceFx.tsx';
-import { Avatar, IconButton, ServerIcon, useDismiss } from '../ui/index.tsx';
+import { Avatar, Button, IconButton, ServerIcon, useDismiss } from '../ui/index.tsx';
 import { Equalizer } from '../voice/RadioPanel.tsx';
 
 // =========================================================== servidor ====
@@ -470,6 +473,7 @@ function VoiceChannelRow({ channel, canSort, section }: { channel: Channel; canS
 
 export function VoiceUserRow({ state: v, leaving = false }: { state: VoiceState; leaving?: boolean }) {
   const user = useStore((s) => s.users[v.userId]);
+  const name = useStore((s) => nameOf(s, v.userId, v.serverId));
   const mySession = useStore((s) => s.sessionId);
   const isMe = v.sessionId === mySession;
   const connected = useVoice((s) => Boolean(s.remote[v.sessionId]) || isMe);
@@ -510,7 +514,7 @@ export function VoiceUserRow({ state: v, leaving = false }: { state: VoiceState;
           <RowFx effect={effect} phase={leaving ? 'out' : arriving ? 'in' : null} />
           <Avatar user={user} size={22} speaking={speaking && !v.muted} levelKey={connected ? (isMe ? 'self' : `voice:${v.sessionId}`) : null} />
         </span>
-        <span className={`voice-user-name${speaking && !v.muted ? ' is-speaking' : ''}`}>{user?.displayName}</span>
+        <span className={`voice-user-name${speaking && !v.muted ? ' is-speaking' : ''}`}>{name}</span>
         <span className="voice-user-flags">
           {v.streaming && <span className="live-tag">ao vivo</span>}
           {v.camera && <VideoCamera size={14} weight="fill" />}
@@ -577,6 +581,8 @@ function DmRow({ threadId }: { threadId: ID }) {
     const t = thread ? s.typing[threadId]?.[thread.userId] : 0;
     return Boolean(t && t > Date.now());
   });
+  const calling = useStore((s) => Boolean(s.calls[threadId] && s.calls[threadId].from !== s.me?.id));
+  const inCall = useStore((s) => Object.values(s.voice).some((v) => v.channelId === threadId));
   if (!thread) return null;
   return (
     <li>
@@ -591,8 +597,9 @@ function DmRow({ threadId }: { threadId: ID }) {
         <Avatar user={user} size={30} status={status} ring={active ? 'var(--ink-4)' : 'var(--ink-1)'} />
         <span className="dm-row-text">
           <span className="dm-row-name">{user?.displayName ?? 'alguém'}</span>
-          <span className="dm-row-sub">{typing ? 'digitando…' : user?.statusText || `@${user?.username ?? ''}`}</span>
+          <span className="dm-row-sub">{calling ? 'te ligando…' : inCall ? 'em ligação' : typing ? 'digitando…' : user?.statusText || `@${user?.username ?? ''}`}</span>
         </span>
+        {(calling || inCall) && <PhoneCall size={17} weight="fill" className="dm-row-call" />}
         {unread && <i className="dm-row-dot" aria-label="mensagem nova" />}
       </button>
     </li>
@@ -619,20 +626,48 @@ function HomeVoiceRow({ channel }: { channel: Channel }) {
 }
 
 // ======================================================== painel de voz ===
+/** Caí (ou recarreguei) no meio de uma ligação e a outra pessoa ainda está lá. */
+function PendingCall() {
+  const threadId = useStore(
+    (s) => Object.values(s.voice).find((v) => !v.serverId && v.userId !== s.me?.id && s.dms[v.channelId] && !s.calls[v.channelId])?.channelId ?? null,
+  );
+  const name = useStore((s) => (threadId ? nameOf(s, s.dms[threadId].userId) : ''));
+  if (!threadId) return null;
+  return (
+    <div className="voice-panel">
+      <div className="voice-panel-top">
+        <span className="voice-panel-where">
+          <strong>{name} está te esperando</strong>
+          <span>a ligação continua</span>
+        </span>
+        <Button size="sm" variant="primary" onClick={() => answerCall(threadId)}>
+          Voltar
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function VoicePanel() {
   const { channelId, status, ping, route, camera, streaming } = useVoice(
     useShallow((s) => ({ channelId: s.channelId, status: s.status, ping: s.ping, route: s.route, camera: s.camera, streaming: s.streaming })),
   );
   const channel = useStore((s) => (channelId ? s.channels[channelId] : null));
   const server = useStore((s) => (channel ? s.servers[channel.serverId] : null));
-  if (!channelId || !channel) return null;
+  const dm = useStore((s) => (channelId ? s.dms[channelId] : null));
+  const dmName = useStore((s) => (dm ? nameOf(s, dm.userId) : ''));
+  const calling = useStore((s) => Boolean(dm && s.calls[dm.id]));
+  if (!channelId) return <PendingCall />;
+  if (!channel && !dm) return null;
 
   const quality = ping === null ? 0 : ping < 80 ? 3 : ping < 180 ? 2 : 1;
   const tip =
     status !== 'connected'
       ? 'Abrindo portal…'
       : ping === null
-        ? 'Sozinho no canal'
+        ? dm
+          ? 'Esperando a outra pessoa'
+          : 'Sozinho no canal'
         : `${ping} ms · ${route === 'relay' ? 'via servidor TURN' : 'conexão direta'}`;
 
   return (
@@ -643,13 +678,11 @@ function VoicePanel() {
           <i />
           <i />
         </span>
-        <button className="voice-panel-where" onClick={() => openChannel(channel.id)}>
-          <strong>{status === 'connected' ? 'Voz conectada' : 'Abrindo portal…'}</strong>
-          <span>
-            {channel.name} / {server?.name}
-          </span>
+        <button className="voice-panel-where" onClick={() => (channel ? openChannel(channel.id) : openDm(channelId))}>
+          <strong>{status !== 'connected' ? 'Abrindo portal…' : channel ? 'Voz conectada' : calling ? 'Chamando…' : 'Em ligação'}</strong>
+          <span>{channel ? `${channel.name} / ${server?.name}` : dmName}</span>
         </button>
-        <IconButton label="Sair da voz" danger onClick={() => voice.leave()}>
+        <IconButton label={channel ? 'Sair da voz' : 'Desligar'} danger onClick={() => voice.leave()}>
           <PhoneDisconnect size={19} weight="fill" />
         </IconButton>
       </div>

@@ -60,6 +60,7 @@ export type Modal =
   | { kind: 'profile'; userId: ID }
   | { kind: 'report'; what: ReportKind; id: ID }
   | { kind: 'ban'; serverId: ID; userId: ID }
+  | { kind: 'nick'; serverId: ID; userId: ID }
   | { kind: 'recovery'; code: string }
   | { kind: 'new-recovery' }
   | { kind: 'delete-account' }
@@ -95,7 +96,13 @@ export interface ContextMenuState {
 
 export type Connection = 'idle' | 'connecting' | 'ready' | 'reconnecting';
 
-interface State {
+/** Uma ligação que está chamando: quem ligou e até quando (hora do servidor). */
+export interface RingingCall {
+  from: ID;
+  until: number;
+}
+
+export interface State {
   serverUrl: string;
   token: string | null;
   me: Me | null;
@@ -141,6 +148,10 @@ interface State {
   spotifySearch: boolean;
   /** versão do app publicada no servidor */
   latestApp: string | null;
+  /** busca de GIFs ligada neste servidor (a chave do serviço) */
+  gifs: { key: string } | null;
+  /** ligações no privado chamando agora (minhas e para mim), pela conversa */
+  calls: Record<ID, RingingCall>;
   radioOpen: boolean;
   /** Chat da sala de voz aberto ao lado do palco (divide o espaço com a rádio). */
   voiceChatOpen: boolean;
@@ -224,6 +235,8 @@ export const useStore = create<State>(() => ({
   spotifyClientId: null,
   spotifySearch: false,
   latestApp: null,
+  gifs: null,
+  calls: {},
   radioOpen: savedUi.radioOpen,
   voiceChatOpen: savedUi.voiceChatOpen,
 
@@ -264,6 +277,12 @@ export function channelsOf(state: State, serverId: ID): Channel[] {
     .filter((c) => c.serverId === serverId)
     // texto e lista de tarefas dividem a mesma seção (e a mesma ordem); voz vem depois
     .sort((a, b) => ((a.type === 'voice') === (b.type === 'voice') ? a.position - b.position || a.id.localeCompare(b.id) : a.type === 'voice' ? 1 : -1));
+}
+
+/** A conversa privada em que eu estou em ligação agora (a "sala" é a conversa). */
+export function callThread(state: State): DmThread | null {
+  const mine = state.sessionId ? state.voice[state.sessionId] : null;
+  return (mine && !mine.serverId && state.dms[mine.channelId]) || null;
 }
 
 export function voiceIn(state: State, channelId: ID): VoiceState[] {
@@ -331,8 +350,15 @@ export function musicPosition(m: MusicState, clockOffset: number, now = Date.now
   return Math.max(0, Math.min(pos, cur.durationMs));
 }
 
-export function displayName(state: State, userId: ID): string {
-  return state.users[userId]?.displayName || 'alguém';
+/** Como a pessoa aparece: o apelido dela neste servidor ou, sem apelido, o nome. */
+export function nameOf(state: State, userId: ID | null | undefined, serverId?: ID | null, fallback = 'alguém'): string {
+  if (!userId) return fallback;
+  return (serverId && state.members[serverId]?.[userId]?.nick) || state.users[userId]?.displayName || fallback;
+}
+
+/** O mesmo, na sala de voz em que eu estou agora (jogos, rádio, avisos da sala). */
+export function roomName(state: State, userId: ID | null | undefined, fallback = 'alguém'): string {
+  return nameOf(state, userId, state.sessionId ? state.voice[state.sessionId]?.serverId : null, fallback);
 }
 
 // ---------------------------------------------------------------- ações --
@@ -474,6 +500,8 @@ export function signOutLocal() {
     rps: {},
     chess: {},
     tasks: {},
+    gifs: null,
+    calls: {},
     dms: {},
     pins: [],
     updatesChannel: null,
@@ -605,6 +633,9 @@ export function dropLocalMessage(channelId: ID, localId: ID) {
   });
 }
 
+/** conversas cuja ligação foi recusada agora há pouco (o registro vem logo atrás) */
+const declined = new Set<ID>();
+
 export function applyEvent(e: ServerEvent) {
   switch (e.t) {
     case 'ready': {
@@ -646,6 +677,8 @@ export function applyEvent(e: ServerEvent) {
         spotifyClientId: e.spotify?.clientId ?? null,
         spotifySearch: Boolean(e.spotify?.search),
         latestApp: e.latestApp ?? null,
+        gifs: e.gifs ?? null,
+        calls: {}, // as que ainda chamam vêm logo depois, uma por uma
         typing: {},
         // histórico já carregado pode ter furos depois de uma queda: recarrega.
         history: {},
@@ -667,13 +700,30 @@ export function applyEvent(e: ServerEvent) {
     case 'pins.update':
       set({ pins: e.pins });
       break;
-    case 'message.create':
+    case 'message.create': {
+      const dm = get().dms[e.message.channelId];
+      const wasRead = Boolean(dm && !isDmUnread(get(), dm));
       set((s) => ({ users: { ...s.users, [e.author.id]: e.author } }));
       upsertMessage(e.message);
+      // registro de ligação que eu atendi ou recusei não é novidade para mim
+      if (wasRead && e.message.call && (e.message.call.answered || declined.delete(e.message.channelId))) markRead(e.message.channelId);
       trackPing(e.message);
       clearTyping(e.message.channelId, e.message.authorId);
       // Respondi (nesta janela ou em outro aparelho): o que veio antes está lido.
       if (e.message.authorId === get().me?.id) markRead(e.message.channelId);
+      break;
+    }
+    case 'call.ring':
+      set((s) => ({ calls: { ...s.calls, [e.threadId]: { from: e.from, until: e.until } } }));
+      break;
+    case 'call.end':
+      if (e.reason === 'declined') declined.add(e.threadId);
+      set((s) => {
+        if (!s.calls[e.threadId]) return {};
+        const calls = { ...s.calls };
+        delete calls[e.threadId];
+        return { calls };
+      });
       break;
     case 'message.update':
       upsertMessage(e.message);

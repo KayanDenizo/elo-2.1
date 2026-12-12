@@ -40,7 +40,7 @@ import {
   useChessOthers,
 } from '../../lib/chess.ts';
 import { usePresence } from '../../lib/motion.ts';
-import { get, openChannel, useStore } from '../../lib/store.ts';
+import { get, openChannel, roomName, useStore } from '../../lib/store.ts';
 import { Avatar, Button } from '../ui/index.tsx';
 import { Piece, pieceName } from './ChessPieces.tsx';
 
@@ -271,6 +271,7 @@ function Board({ game, perspective, interactive }: { game: ChessGame; perspectiv
 // ---------------------------------------------------------- jogadores ----
 function PlayerBar({ game, seat, where }: { game: ChessGame; seat: Seat; where: 'top' | 'bottom' }) {
   const user = useStore((s) => s.users[game.players[seat]]);
+  const name = useStore((s) => roomName(s, game.players[seat], '…'));
   const color = colorOfSeat(game, seat);
   const active = game.phase === 'play' && seatToMove(game) === seat;
   const left = clockLeft(game, seat);
@@ -279,7 +280,7 @@ function PlayerBar({ game, seat, where }: { game: ChessGame; seat: Seat; where: 
     <div className={`chess-player is-${where}${active ? ' is-active' : ''}${won ? ' is-winner' : ''}`}>
       <Avatar user={user} size={30} ring="var(--ink-2)" />
       <span className="chess-player-name">
-        <strong>{user?.displayName ?? '…'}</strong>
+        <strong>{name}</strong>
         <small>
           <i className={`chess-dot is-${color}`} aria-hidden="true" />
           {color === 'w' ? 'brancas' : 'pretas'}
@@ -342,7 +343,7 @@ function statusText(game: ChessGame, seat: Seat | null, names: [string, string])
 }
 
 function Status({ game, seat }: { game: ChessGame; seat: Seat | null }) {
-  const names = useStore(useShallow((s) => game.players.map((id) => s.users[id]?.displayName ?? 'Alguém') as [string, string]));
+  const names = useStore(useShallow((s) => game.players.map((id) => roomName(s, id, 'Alguém')) as [string, string]));
   const text = statusText(game, seat, names);
   const foeOffered = seat !== null && game.drawOffer !== null && game.drawOffer !== seat;
   const iOffered = seat !== null && game.drawOffer === seat;
@@ -373,7 +374,7 @@ function Status({ game, seat }: { game: ChessGame; seat: Seat | null }) {
 }
 
 function Controls({ game, seat }: { game: ChessGame; seat: Seat | null }) {
-  const foeName = useStore((s) => (seat === null ? '' : (s.users[game.players[seat === 0 ? 1 : 0]]?.displayName ?? 'a pessoa')));
+  const foeName = useStore((s) => (seat === null ? '' : roomName(s, game.players[seat === 0 ? 1 : 0], 'a pessoa')));
   if (seat === null) {
     return (
       <div className="chess-controls">
@@ -413,7 +414,6 @@ export function ChessWatch({ channelId }: { channelId: ID }) {
   const games = useChessOthers(channelId);
   const watching = useChess((s) => s.watching);
   const mine = useStore((s) => Boolean(myChessGame(s)));
-  const users = useStore((s) => s.users);
   if (!games.length || mine) return null;
   return (
     <div className="chess-watch">
@@ -426,7 +426,7 @@ export function ChessWatch({ channelId }: { channelId: ID }) {
         >
           <Piece piece="N" />
           <span>
-            {users[g.players[0]]?.displayName} × {users[g.players[1]]?.displayName}
+            {roomName(get(), g.players[0])} × {roomName(get(), g.players[1])}
           </span>
           <small>{watching === g.id ? 'assistindo' : 'assistir'}</small>
           <Eye size={15} weight={watching === g.id ? 'fill' : 'bold'} />
@@ -454,7 +454,7 @@ export function ChessLayer() {
 function ChessInvite({ game, me, leaving }: { game: ChessGame; me: ID; leaving: boolean }) {
   const foe = useStore((s) => s.users[chessFoe(game, me)]);
   const mine = game.players[0] === me;
-  const name = foe?.displayName ?? 'Alguém';
+  const name = useStore((s) => roomName(s, chessFoe(game, me), 'Alguém'));
   useTick(true, 250);
   const left = Math.max(0, game.until - serverNow());
   return (
@@ -496,7 +496,7 @@ function ChessInvite({ game, me, leaving }: { game: ChessGame; me: ID; leaving: 
 function FloatCard({ game, me }: { game: ChessGame; me: ID }) {
   const seat = game.players.indexOf(me) as Seat;
   const foe = useStore((s) => s.users[chessFoe(game, me)]);
-  const names = useStore(useShallow((s) => game.players.map((id) => s.users[id]?.displayName ?? 'Alguém') as [string, string]));
+  const names = useStore(useShallow((s) => game.players.map((id) => roomName(s, id, 'Alguém')) as [string, string]));
   useTick(game.phase === 'play' && Boolean(game.clock));
   const left = clockLeft(game, seat);
   const yourTurn = game.phase === 'play' && seatToMove(game) === seat;
@@ -504,7 +504,7 @@ function FloatCard({ game, me }: { game: ChessGame; me: ID }) {
     <section className={`chess-float${yourTurn ? ' is-turn' : ''}`} aria-label="Sua partida de xadrez">
       <Avatar user={foe} size={34} ring="var(--ink-3)" />
       <div className="grow">
-        <strong>Xadrez com {foe?.displayName ?? 'alguém'}</strong>
+        <strong>Xadrez com {names[seat === 0 ? 1 : 0]}</strong>
         <small>
           {statusText(game, seat, names).replace(/\.$/, '')}
           {left !== null && game.phase === 'play' && ` · ${fmtClock(left)}`}

@@ -2,7 +2,7 @@ import type { ChannelType } from '../../../shared/protocol.ts';
 import { Copy, Hash, ListChecks, ImageSquare, SpeakerHigh, Trash } from '@phosphor-icons/react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { ACCENTS, LIMITS, type ID, type Invite, type InvitePreview, type ServerBan } from '../../../shared/protocol.ts';
+import { ACCENTS, LIMITS, type ID, type Member, type Invite, type InvitePreview, type ServerBan } from '../../../shared/protocol.ts';
 import {
   createChannel,
   createInvite,
@@ -12,6 +12,7 @@ import {
   joinInvite,
   kickMember,
   previewInvite,
+  setNick,
   startDm,
   updateChannel,
   updateServer,
@@ -20,7 +21,7 @@ import { fmtDate, plural } from '../../lib/format.ts';
 import { imageToAvatar, pickImage } from '../../lib/image.ts';
 import { LeavingContext, usePresence } from '../../lib/motion.ts';
 import { listBans, unbanMember } from '../../lib/safety.ts';
-import { openModal, toast, useStore, type Modal as ModalState } from '../../lib/store.ts';
+import { nameOf, openModal, toast, useStore, type Modal as ModalState } from '../../lib/store.ts';
 import { ProfileModal } from '../profile/ProfileModal.tsx';
 import { CropModal } from '../profile/CropModal.tsx';
 import { BanModal, DeleteAccountModal, NewRecoveryModal, RecoveryModal, ReportModal } from '../safety/SafetyModals.tsx';
@@ -70,6 +71,8 @@ function ModalSwitch({ modal }: { modal: ModalState }) {
       return <ReportModal onClose={close} what={modal.what} id={modal.id} />;
     case 'ban':
       return <BanModal onClose={close} serverId={modal.serverId} userId={modal.userId} />;
+    case 'nick':
+      return <NickModal onClose={close} serverId={modal.serverId} userId={modal.userId} />;
     case 'recovery':
       return <RecoveryModal onClose={close} code={modal.code} />;
     case 'new-recovery':
@@ -610,13 +613,14 @@ export function Swatches({
 function MemberAdmin({ serverId }: { serverId: ID }) {
   const members = useStore(useShallow((s) => Object.values(s.members[serverId] ?? {})));
   const users = useStore((s) => s.users);
+  const nameFor = (m: Member) => m.nick || users[m.userId]?.displayName || '';
   const ownerId = useStore((s) => s.servers[serverId]?.ownerId);
   const tops = useStore(useShallow((s) => members.map((m) => topFor(s, serverId, m.userId))));
   const top = new Map(members.map((m, i) => [m.userId, tops[i]]));
   return (
     <ul className="member-admin">
       {[...members]
-        .sort((a, b) => (top.get(b.userId) ?? 0) - (top.get(a.userId) ?? 0) || (users[a.userId]?.displayName ?? '').localeCompare(users[b.userId]?.displayName ?? ''))
+        .sort((a, b) => (top.get(b.userId) ?? 0) - (top.get(a.userId) ?? 0) || nameFor(a).localeCompare(nameFor(b), 'pt-BR'))
         .map((m) => (
           <MemberAdminRow key={m.userId} serverId={serverId} userId={m.userId} owner={m.userId === ownerId} />
         ))}
@@ -626,7 +630,9 @@ function MemberAdmin({ serverId }: { serverId: ID }) {
 
 function MemberAdminRow({ serverId, userId, owner }: { serverId: ID; userId: ID; owner: boolean }) {
   const u = useStore((s) => s.users[userId]);
+  const name = useStore((s) => nameOf(s, userId, serverId));
   const meId = useStore((s) => s.me?.id);
+  const canNick = useStore((s) => s.me?.id === userId || (canI(s, serverId, 'manageNicks') && isAbove(s, serverId, userId)));
   const above = useStore((s) => isAbove(s, serverId, userId));
   const canKick = useStore((s) => canI(s, serverId, 'kick')) && above && userId !== meId;
   const canBan = useStore((s) => canI(s, serverId, 'ban')) && above && userId !== meId;
@@ -635,11 +641,16 @@ function MemberAdminRow({ serverId, userId, owner }: { serverId: ID; userId: ID;
       <Avatar user={u} size={34} />
       <span className="grow member-admin-who">
         <strong>
-          {u?.displayName}
+          {name}
           {owner && <Crown size={13} weight="fill" className="role-icon is-owner" aria-label="dono" />}
         </strong>
         <MemberRoleChips serverId={serverId} userId={userId} empty={<small className="mono">@{u?.username}</small>} />
       </span>
+      {canNick && (
+        <Button size="sm" variant="quiet" onClick={() => openModal({ kind: 'nick', serverId, userId })}>
+          Apelido
+        </Button>
+      )}
       {canKick && (
         <Button
           size="sm"
@@ -648,7 +659,7 @@ function MemberAdminRow({ serverId, userId, owner }: { serverId: ID; userId: ID;
           onClick={() =>
             openModal({
               kind: 'confirm',
-              title: `Remover ${u?.displayName}?`,
+              title: `Remover ${name}?`,
               body: 'A pessoa sai do servidor. Ela pode voltar se receber outro convite.',
               confirm: 'Remover',
               danger: true,
@@ -665,6 +676,71 @@ function MemberAdminRow({ serverId, userId, owner }: { serverId: ID; userId: ID;
         </Button>
       )}
     </li>
+  );
+}
+
+/** Apelido de alguém (ou o meu) só neste servidor. O resto da Sintonia não muda. */
+function NickModal({ serverId, userId, onClose }: { serverId: ID; userId: ID; onClose: () => void }) {
+  const user = useStore((s) => s.users[userId]);
+  const server = useStore((s) => s.servers[serverId]);
+  const isMe = useStore((s) => s.me?.id === userId);
+  const current = useStore((s) => s.members[serverId]?.[userId]?.nick ?? '');
+  const [nick, setValue] = useState(current);
+  const [busy, setBusy] = useState(false);
+  if (!user) return null;
+  const save = async (value: string) => {
+    if (value.trim() === current) return onClose();
+    setBusy(true);
+    try {
+      await setNick(serverId, userId, value.trim());
+      onClose();
+    } catch (err: any) {
+      toast(err.message, 'error');
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      title={isMe ? 'Seu apelido' : `Apelido de ${user.displayName}`}
+      eyebrow={`só em ${server?.name ?? 'este servidor'}`}
+      onClose={onClose}
+      width={420}
+      footer={
+        <>
+          {current ? (
+            <Button variant="quiet" onClick={() => save('')} disabled={busy}>
+              Tirar apelido
+            </Button>
+          ) : (
+            <Button variant="quiet" onClick={onClose}>
+              Cancelar
+            </Button>
+          )}
+          <Button variant="primary" onClick={() => save(nick)} loading={busy}>
+            Salvar
+          </Button>
+        </>
+      }
+    >
+      <form
+        className="nick-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save(nick);
+        }}
+      >
+        {/* como vai aparecer no chat e na lista, enquanto digita */}
+        <div className="nick-tag" style={{ '--accent': user.accent } as React.CSSProperties}>
+          <Avatar user={user} size={40} ring="var(--ink-3)" />
+          <span>
+            <strong>{nick.trim() || user.displayName}</strong>
+            <small>{nick.trim() ? `${user.displayName} · @${user.username}` : `@${user.username}`}</small>
+          </span>
+        </div>
+        <input className="input" value={nick} maxLength={LIMITS.nickMax} placeholder={user.displayName} onChange={(e) => setValue(e.target.value)} aria-label="Apelido" autoFocus />
+        <p className="field-hint">Todo mundo do servidor vê. Em branco, volta para o nome do perfil.</p>
+      </form>
+    </Modal>
   );
 }
 

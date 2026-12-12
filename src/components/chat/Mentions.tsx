@@ -5,7 +5,7 @@ import { useShallow } from 'zustand/react/shallow';
 import type { ID, PublicUser, ServerRole } from '../../../shared/protocol.ts';
 import { byHierarchy, encodeRoleMentions, hasPerm, parseMentions } from '../../../shared/perms.ts';
 import { myPerms } from '../../lib/perms.ts';
-import { useStore } from '../../lib/store.ts';
+import { nameOf, useStore } from '../../lib/store.ts';
 import { Avatar } from '../ui/index.tsx';
 
 type S = ReturnType<typeof useStore.getState>;
@@ -90,16 +90,16 @@ export function mentionOptions(s: S, serverId: ID, rawQuery: string): { title: s
   const people: MentionOption[] = members
     .map((id) => s.users[id])
     .filter((u): u is PublicUser => Boolean(u) && u.id !== me && !s.blocked.includes(u.id))
-    .filter((u) => !q || fold(u.username).startsWith(q) || matches(u.displayName, q))
+    .filter((u) => !q || fold(u.username).startsWith(q) || matches(u.displayName, q) || matches(nameOf(s, u.id, serverId), q))
     .sort((a, b) => {
       // quem está no ar primeiro; depois quem começa exatamente com o que foi digitado
       const on = Number(online(s, b.id)) - Number(online(s, a.id));
       if (on) return on;
       const pre = Number(fold(b.username).startsWith(q)) - Number(fold(a.username).startsWith(q));
-      return pre || a.displayName.localeCompare(b.displayName, 'pt-BR');
+      return pre || nameOf(s, a.id, serverId).localeCompare(nameOf(s, b.id, serverId), 'pt-BR');
     })
     .slice(0, 8)
-    .map((u) => ({ kind: 'user', key: u.id, insert: u.username, label: u.displayName, sub: `@${u.username}`, user: u, reach: [u.id] }));
+    .map((u) => ({ kind: 'user', key: u.id, insert: u.username, label: nameOf(s, u.id, serverId), sub: `@${u.username}`, user: u, reach: [u.id] }));
 
   return [
     { title: 'Avisos', items: avisos },

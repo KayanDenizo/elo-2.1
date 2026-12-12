@@ -23,7 +23,7 @@ import { create } from 'zustand';
 import type { ID, MusicState, Track } from '../../shared/protocol.ts';
 import { api } from './api.ts';
 import { settings, useSettings } from './settings.ts';
-import { get as getStore, musicPosition, onServerEvent, toast, useStore } from './store.ts';
+import { get as getStore, musicPosition, onServerEvent, roomName, toast, useStore } from './store.ts';
 import { useVoice } from './voice/engine.ts';
 
 const LS = 'elo:spotify';
@@ -452,7 +452,7 @@ export function startSpotifySync() {
 /** Quem pôs a música — para o "Bia pôs X" aparecer só para quem está na sala. */
 export function describeMusicChange(by: ID | undefined, did: string | undefined, m: MusicState): string | null {
   if (!by || by === getStore().me?.id) return null;
-  const who = getStore().users[by]?.displayName ?? 'Alguém';
+  const who = roomName(getStore(), by, 'Alguém');
   const last = m.queue[m.queue.length - 1];
   const upNext = m.queue[m.index + 1];
   if (did === 'add' && last) return `${who} pôs "${last.name}" na fila`;

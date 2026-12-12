@@ -105,6 +105,56 @@
   }
 }
 
+/* a alça de arrastar mora na margem, fora da linha, e só aparece no hover */
+.task-grip {
+  position: absolute;
+  left: -20px;
+  top: 8px;
+  width: 20px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  color: var(--paper-4);
+  opacity: 0;
+  cursor: grab;
+  transition:
+    opacity var(--d-fast) var(--ease),
+    color var(--d-fast) var(--ease);
+}
+.task:hover .task-grip,
+.task-grip:focus-visible {
+  opacity: 1;
+}
+.task-grip:hover {
+  color: var(--paper-1);
+}
+.task-grip:active {
+  cursor: grabbing;
+}
+.task.is-dragging {
+  opacity: 0.4;
+}
+.task:is(.is-drop-before, .is-drop-after)::after {
+  content: '';
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--brand);
+  box-shadow: 0 0 10px color-mix(in oklab, var(--brand) 60%, transparent);
+  pointer-events: none;
+  z-index: 2;
+  animation: drop-line 160ms var(--ease-out);
+}
+.task.is-drop-before::after {
+  top: -1.5px;
+}
+.task.is-drop-after::after {
+  bottom: -1.5px;
+}
+
 /* a caixinha */
 .task-box {
   flex: none;

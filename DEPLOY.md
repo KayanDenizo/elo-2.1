@@ -58,6 +58,15 @@ em São Paulo, com 1 GB de disco) cabe nisso.
    fly secrets set ADMIN_USERS=seu_usuario CONTACT_EMAIL=contato@exemplo.com OPERATOR_NAME="Seu nome"
    ```
 
+   Para ligar a busca de GIFs, crie uma chave em partner.klipy.com (API Keys) e:
+
+   ```powershell
+   fly secrets set KLIPY_KEY=...
+   ```
+
+   A chave de teste aguenta 100 buscas por hora; para mais, peça a de produção
+   no próprio painel. Sem chave, a aba de GIFs não aparece.
+
    Crie a conta **antes** de pôr o nome em `ADMIN_USERS`: depois disso ele fica
    reservado. `CONTACT_EMAIL` e `OPERATOR_NAME` aparecem para todo mundo.
 

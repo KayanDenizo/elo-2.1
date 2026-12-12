@@ -233,6 +233,44 @@ function effectSound(c: AudioContext, t: number, sound: Sound, effect: VoiceEffe
   else vergil(c, t, out, big);
 }
 
+/**
+ * Ligação no privado. `in` = estão me ligando: um toque de telefone de campanha,
+ * dois trinados e uma pausa. `out` = estou chamando: o "tuuu" da linha daqui
+ * (425 Hz, um segundo a cada quatro). Toca até chamar a função devolvida.
+ */
+export function ringTone(kind: 'in' | 'out'): () => void {
+  const c = context();
+  const master = c.createGain();
+  master.connect(c.destination);
+  const tone = (at: number, freq: number, dur: number, peak: number, type: OscillatorType) => {
+    const o = c.createOscillator();
+    const g = c.createGain();
+    o.type = type;
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(0, at);
+    g.gain.linearRampToValueAtTime(peak, at + 0.015);
+    g.gain.setValueAtTime(peak, at + dur - 0.03);
+    g.gain.linearRampToValueAtTime(0, at + dur);
+    o.connect(g).connect(master);
+    o.start(at);
+    o.stop(at + dur + 0.02);
+  };
+  const cycle = () => {
+    const t = c.currentTime + 0.03;
+    if (kind === 'out') return tone(t, 425, 1, 0.05, 'sine');
+    for (const start of [0, 0.62]) {
+      for (let i = 0; i < 8; i++) tone(t + start + i * 0.055, i % 2 ? 988 : 784, 0.06, 0.07, 'triangle');
+    }
+  };
+  cycle();
+  const timer = setInterval(cycle, kind === 'out' ? 4000 : 2600);
+  return () => {
+    clearInterval(timer);
+    master.gain.setTargetAtTime(0, c.currentTime, 0.02);
+    setTimeout(() => master.disconnect(), 1500);
+  };
+}
+
 export function play(sound: Sound, effect: VoiceEffect = 'portal') {
   const s = settings();
   if ((sound === 'join' || sound === 'leave' || sound === 'selfJoin' || sound === 'selfLeave') && !s.soundJoinLeave) return;

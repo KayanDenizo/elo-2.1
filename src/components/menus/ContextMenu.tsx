@@ -9,7 +9,8 @@ import { challenge, myRpsGame, rpsSeats } from '../../lib/rps.ts';
 import { challengeChess, myChessGame } from '../../lib/chess.ts';
 import { settings, useSettings } from '../../lib/settings.ts';
 import { usePresence } from '../../lib/motion.ts';
-import { get, markRead, openMenu, openModal, setState, toast, useStore, channelsOf } from '../../lib/store.ts';
+import { callUser } from '../../lib/calls.ts';
+import { callThread, get, markRead, nameOf, openMenu, openModal, setState, toast, useStore, channelsOf } from '../../lib/store.ts';
 import { useVoice } from '../../lib/voice/engine.ts';
 import { Avatar, UserVolumeSlider } from '../ui/index.tsx';
 
@@ -104,10 +105,12 @@ function Item({ children, onClick, danger }: { children: React.ReactNode; onClic
 function UserMenu({ userId, serverId, done }: { userId: string; serverId?: string; done: () => void }) {
   const user = useStore((s) => s.users[userId]);
   const me = useStore((s) => s.me);
+  const name = useStore((s) => nameOf(s, userId, serverId));
   const target = useStore((s) => (serverId ? s.members[serverId]?.[userId] : undefined));
   const above = useStore((s) => (serverId ? isAbove(s, serverId, userId) : false));
   const canKick = useStore((s) => (serverId ? canI(s, serverId, 'kick') : false)) && above;
   const canBan = useStore((s) => (serverId ? canI(s, serverId, 'ban') : false)) && above;
+  const canNick = useStore((s) => (serverId ? s.me?.id === userId || (canI(s, serverId, 'manageNicks') && isAbove(s, serverId, userId)) : false));
   const volume = useSettings((s) => s.userVolumes[userId] ?? 1);
   const muted = useSettings((s) => Boolean(s.locallyMuted[userId]));
   const inMyVoice = useVoice((s) => Object.values(s.remote).some((r) => r.userId === userId));
@@ -117,6 +120,8 @@ function UserMenu({ userId, serverId, done }: { userId: string; serverId?: strin
   const canDuel = useStore((s) => free && rpsSeats(s).some((v) => v.userId === userId && v.rps));
   const canChess = useStore((s) => free && rpsSeats(s).some((v) => v.userId === userId && v.chess));
   const isMe = me?.id === userId;
+  // já estou em ligação com ela
+  const inCall = useStore((s) => callThread(s)?.userId === userId);
   if (!user) return null;
   const canRemove = Boolean(serverId && target && !isMe) && (canKick || canBan);
 
@@ -127,14 +132,15 @@ function UserMenu({ userId, serverId, done }: { userId: string; serverId?: strin
     <>
       <Item onClick={() => (done(), openModal({ kind: 'profile', userId }))}>Ver perfil</Item>
       {!isMe && !blocked && <Item onClick={() => (done(), startDm(userId))}>Mandar mensagem</Item>}
+      {!isMe && !blocked && !inCall && <Item onClick={() => (done(), callUser(userId))}>Ligar</Item>}
       {!isMe && !blocked && canDuel && <Item onClick={() => (done(), challenge(userId))}>Chamar para pedra, papel e tesoura</Item>}
       {!isMe && !blocked && canChess && <Item onClick={() => (done(), challengeChess(userId))}>Chamar para o xadrez</Item>}
       {!isMe && inMyVoice && (
         <>
           <div className="menu-sep" />
           <div className="menu-block">
-            <span className="label">volume de {user.displayName}</span>
-            <UserVolumeSlider name={user.displayName} value={volume} onChange={setVolume} />
+            <span className="label">volume de {name}</span>
+            <UserVolumeSlider name={name} value={volume} onChange={setVolume} />
           </div>
           <Item onClick={toggleMute}>{muted ? 'Voltar a ouvir' : 'Silenciar só para mim'}</Item>
         </>
@@ -149,6 +155,9 @@ function UserMenu({ userId, serverId, done }: { userId: string; serverId?: strin
       >
         Copiar @{user.username}
       </Item>
+      {serverId && target && canNick && (
+        <Item onClick={() => (done(), openModal({ kind: 'nick', serverId, userId }))}>{isMe ? 'Mudar meu apelido' : 'Mudar apelido'}</Item>
+      )}
       {serverId && target && <RoleToggles serverId={serverId} userId={userId} />}
       {!isMe && (
         <>
@@ -167,7 +176,7 @@ function UserMenu({ userId, serverId, done }: { userId: string; serverId?: strin
             done();
             openModal({
               kind: 'confirm',
-              title: `Remover ${user.displayName}?`,
+              title: `Remover ${name}?`,
               body: 'A pessoa sai do servidor. Ela pode voltar com outro convite.',
               confirm: 'Remover',
               danger: true,
@@ -259,7 +268,7 @@ function RoleMenu({ roleId, serverId, done }: { roleId: string; serverId: string
             <li key={u.id}>
               <button className="menu-item" onClick={() => (done(), openModal({ kind: 'profile', userId: u.id }))}>
                 <Avatar user={u} size={20} status={presence[u.id] ?? 'offline'} />
-                {u.displayName}
+                {nameOf(get(), u.id, serverId)}
               </button>
             </li>
           ))}
@@ -294,9 +303,9 @@ function MessageMenu({ messageId, done }: { messageId: string; done: () => void 
           done();
         }}
       >
-        Copiar texto
+        {msg.gif ? 'Copiar link do GIF' : 'Copiar texto'}
       </Item>
-      {mine && !msg.pending && (
+      {mine && !msg.pending && !msg.gif && !msg.call && (
         <Item
           onClick={() => {
             done();

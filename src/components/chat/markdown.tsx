@@ -3,7 +3,7 @@
 //   links http(s) e menções: @pessoa, <@&cargo>, @todos e @online.
 import { Fragment, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import type { ID, Mentions, PublicUser } from '../../../shared/protocol.ts';
-import { openMenu, openModal, useStore } from '../../lib/store.ts';
+import { nameOf, openMenu, openModal, useStore } from '../../lib/store.ts';
 
 const INLINE =
   /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(~~[^~\n]+~~)|(\|\|[^|\n]+\|\|)|(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])|(<@&[A-Za-z0-9_-]{1,64}>)|((?<![\w@])@(?:todos|online)(?![\w]|\.\w))|((?<![\w@])@[a-z0-9_.]{3,24})/gi;
@@ -50,7 +50,7 @@ export function userIdByName(users: Record<ID, PublicUser>, name: string): ID | 
   return byName.get(name.toLowerCase());
 }
 
-function UserMention({ raw, me }: { raw: string; me?: string }) {
+function UserMention({ raw, me, serverId }: { raw: string; me?: string; serverId?: ID | null }) {
   // "@kayan." no fim da frase: o ponto é pontuação
   const name = raw.slice(1);
   const trimmed = name.replace(/\.+$/, '');
@@ -58,6 +58,7 @@ function UserMention({ raw, me }: { raw: string; me?: string }) {
     const id = userIdByName(s.users, name) ?? (trimmed.length >= 3 ? userIdByName(s.users, trimmed) : undefined);
     return id ? s.users[id] : undefined;
   });
+  const label = useStore((s) => (user ? nameOf(s, user.id, serverId) : ''));
   if (!user) return <span className="md-mention">{raw}</span>;
   const rest = name.length > user.username.length ? name.slice(user.username.length) : '';
   const mine = me && user.username.toLowerCase() === me.toLowerCase();
@@ -70,7 +71,7 @@ function UserMention({ raw, me }: { raw: string; me?: string }) {
         title={`@${user.username}`}
         onClick={() => openModal({ kind: 'profile', userId: user.id })}
       >
-        @{user.displayName}
+        @{label}
       </button>
       {rest}
     </>
@@ -133,7 +134,7 @@ function inline(text: string, opts: MdOptions, keyBase: string): ReactNode[] {
           tok
         ),
       );
-    } else if (m[9]) out.push(<UserMention key={key} raw={tok} me={opts.me} />);
+    } else if (m[9]) out.push(<UserMention key={key} raw={tok} me={opts.me} serverId={opts.serverId} />);
     last = idx + tok.length;
   }
   if (last < text.length) out.push(text.slice(last));

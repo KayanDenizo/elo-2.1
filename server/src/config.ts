@@ -56,6 +56,12 @@ export const config = {
   spotifyClientSecret: (process.env.SPOTIFY_CLIENT_SECRET || '').trim(),
   /** País do catálogo nas buscas (músicas que tocam aqui). */
   spotifyMarket: (process.env.SPOTIFY_MARKET || 'BR').trim().toUpperCase(),
+  /**
+   * Chave da busca de GIFs (partner.klipy.com). Não é segredo: o serviço exige
+   * que a busca saia direto do app de cada pessoa, então ela vai para os apps.
+   * Sem ela, a aba de GIFs não aparece.
+   */
+  klipyKey: (process.env.KLIPY_KEY || '').trim(),
   /** Quanto tempo uma sessão vale sem uso (dias). */
   sessionDays: Number(process.env.SESSION_DAYS || 60),
   /** Fecha o cadastro (só convidados com conta já criada entram). */

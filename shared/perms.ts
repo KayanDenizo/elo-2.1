@@ -26,6 +26,7 @@ export const PERM = {
   manageTasks: 1 << 11,
   connect: 1 << 12,
   moveMembers: 1 << 13,
+  manageNicks: 1 << 14,
 } as const;
 
 export type PermKey = keyof typeof PERM;
@@ -48,6 +49,7 @@ export const PERM_GROUPS: { title: string; perms: { key: PermKey; label: string;
       { key: 'manageRoles', label: 'Cuidar dos cargos', hint: 'Cria e edita cargos abaixo do seu e dá esses cargos para as pessoas.' },
       { key: 'manageChannels', label: 'Cuidar dos canais', hint: 'Cria, edita, apaga e reorganiza canais.' },
       { key: 'invite', label: 'Convidar pessoas', hint: 'Gera links de convite.' },
+      { key: 'manageNicks', label: 'Mudar apelidos', hint: 'Troca o apelido de quem está abaixo na hierarquia. O próprio apelido todo mundo muda.' },
       { key: 'kick', label: 'Expulsar', hint: 'Tira pessoas do servidor. Elas voltam se ganharem outro convite.' },
       { key: 'ban', label: 'Banir', hint: 'Tira a pessoa e impede que ela volte.' },
     ],
@@ -59,7 +61,7 @@ export const PERM_GROUPS: { title: string; perms: { key: PermKey; label: string;
       { key: 'attach', label: 'Mandar imagens', hint: 'Anexa imagens nas mensagens.' },
       { key: 'mentionAll', label: 'Chamar todo mundo', hint: 'Usa @todos e @online, e marca cargos que estão fechados para marcação.' },
       { key: 'manageMessages', label: 'Apagar mensagens dos outros', hint: 'Remove qualquer mensagem dos canais.' },
-      { key: 'manageTasks', label: 'Organizar tarefas', hint: 'Edita e apaga tarefas criadas por outras pessoas.' },
+      { key: 'manageTasks', label: 'Organizar tarefas', hint: 'Edita, apaga e muda de lugar tarefas criadas por outras pessoas.' },
     ],
   },
   {
@@ -77,7 +79,7 @@ export const ROLE_PRESETS: { key: string; name: string; color: string; perms: nu
     key: 'mod',
     name: 'Moderação',
     color: '#E5484D',
-    perms: PERM.kick | PERM.ban | PERM.manageMessages | PERM.moveMembers | PERM.manageTasks | PERM.mentionAll,
+    perms: PERM.kick | PERM.ban | PERM.manageMessages | PERM.moveMembers | PERM.manageTasks | PERM.mentionAll | PERM.manageNicks,
     hint: 'expulsa, bane, apaga mensagens',
   },
   { key: 'org', name: 'Organização', color: '#4C8DF6', perms: PERM.manageChannels | PERM.manageTasks, hint: 'canais e tarefas' },

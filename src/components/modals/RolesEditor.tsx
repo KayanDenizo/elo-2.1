@@ -7,7 +7,7 @@ import { LIMITS, type ID, type ServerRole } from '../../../shared/protocol.ts';
 import { ALL_PERMS, byHierarchy, cleanRoleName, DEFAULT_BASE_PERMS, PERM, PERM_GROUPS, ROLE_PRESETS, type PermKey } from '../../../shared/perms.ts';
 import { createRole, deleteRole, reorderRoles, setBasePerms, setMemberHasRole, updateRole } from '../../lib/actions.ts';
 import { canEditRole, isAbove, memberRoles, myPerms, roleMemberIds, topFor } from '../../lib/perms.ts';
-import { get, toast, useStore } from '../../lib/store.ts';
+import { get, nameOf, toast, useStore } from '../../lib/store.ts';
 import { Avatar, Button, Switch } from '../ui/index.tsx';
 
 /** Cores dos cargos: fortes o bastante para ler o nome em cima do fundo escuro. */
@@ -233,7 +233,7 @@ function OwnerPanel({ serverId }: { serverId: ID }) {
         <div className="role-holders">
           <span className="holder">
             <Avatar user={owner} size={22} />
-            {owner.displayName}
+            {nameOf(get(), owner.id, serverId)}
           </span>
         </div>
       )}
@@ -429,7 +429,7 @@ function RolePreview({ serverId, role }: { serverId: ID; role: ServerRole }) {
         <div>
           <p className="msg-head">
             <span className="msg-author" style={{ color: holder?.accent }}>
-              {holder?.displayName}
+              {nameOf(get(), holder?.id, serverId)}
             </span>
             {role.color && <span className="msg-role">{role.name}</span>}
             <span className="msg-time mono">agora</span>
@@ -528,7 +528,7 @@ function Holders({ serverId, role, editable }: { serverId: ID; role: ServerRole;
   const [open, setOpen] = useState(false);
   const found = candidates
     .map((id) => users[id])
-    .filter((u) => u && (!q || u.displayName.toLowerCase().includes(q.toLowerCase()) || u.username.includes(q.toLowerCase())))
+    .filter((u) => u && (!q || nameOf(get(), u.id, serverId).toLowerCase().includes(q.toLowerCase()) || u.displayName.toLowerCase().includes(q.toLowerCase()) || u.username.includes(q.toLowerCase())))
     .slice(0, 6);
   const give = (userId: ID, has: boolean) => setMemberHasRole(serverId, userId, role.id, has).catch((e) => toast(e.message, 'error'));
 
@@ -541,9 +541,9 @@ function Holders({ serverId, role, editable }: { serverId: ID; role: ServerRole;
         {ids.map((id, i) => (
           <span key={id} className="holder">
             <Avatar user={users[id]} size={22} />
-            {users[id]?.displayName ?? '…'}
+            {nameOf(get(), id, serverId, '…')}
             {editable && removable[i] && (
-              <button className="holder-x" onClick={() => give(id, false)} aria-label={`Tirar o cargo de ${users[id]?.displayName}`}>
+              <button className="holder-x" onClick={() => give(id, false)} aria-label={`Tirar o cargo de ${nameOf(get(), id, serverId)}`}>
                 <X size={11} weight="bold" />
               </button>
             )}
@@ -580,7 +580,7 @@ function Holders({ serverId, role, editable }: { serverId: ID; role: ServerRole;
                     }}
                   >
                     <Avatar user={u} size={20} />
-                    {u.displayName}
+                    {nameOf(get(), u.id, serverId)}
                     <small className="mono">@{u.username}</small>
                   </button>
                 ))}

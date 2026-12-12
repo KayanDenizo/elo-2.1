@@ -14,6 +14,8 @@ export const LIMITS = {
   usernameMin: 3,
   usernameMax: 24,
   displayNameMax: 32,
+  /** apelido dentro de um servidor */
+  nickMax: 32,
   passwordMin: 8,
   serverNameMax: 48,
   channelNameMax: 32,
@@ -229,6 +231,8 @@ export interface Member {
   joinedAt: number;
   /** ids dos cargos da pessoa */
   roles?: ID[];
+  /** apelido só deste servidor (aparece no lugar do nome) */
+  nick?: string;
 }
 
 /** Imagem enviada no chat. `url` é relativa ao servidor (/uploads/…). */
@@ -242,6 +246,24 @@ export interface Attachment {
   name: string;
 }
 
+/**
+ * GIF da busca. O arquivo fica no serviço de GIFs; a mensagem guarda o endereço
+ * do jeito que veio. `content` repete o endereço (o app antigo mostra o link).
+ */
+export interface Gif {
+  url: string;
+  width: number;
+  height: number;
+  title: string;
+}
+
+/** Registro de uma ligação no privado (quem ligou é quem "escreveu"). */
+export interface CallLog {
+  answered: boolean;
+  /** quanto durou; 0 = ninguém atendeu */
+  seconds: number;
+}
+
 export interface Message {
   id: ID;
   /** canal do servidor ou conversa privada (DmThread.id) */
@@ -253,6 +275,8 @@ export interface Message {
   attachments: Attachment[];
   /** só quando a mensagem chama alguém */
   mentions?: Mentions;
+  gif?: Gif;
+  call?: CallLog;
 }
 
 /** Conversa privada entre duas pessoas. `userId` é sempre a OUTRA pessoa. */
@@ -333,6 +357,7 @@ export interface DeletionPlan {
 export interface VoiceState {
   sessionId: ID;
   userId: ID;
+  /** '' = ligação no privado (channelId é a conversa, DmThread.id) */
   serverId: ID;
   channelId: ID;
   muted: boolean;
@@ -345,6 +370,21 @@ export interface VoiceState {
   /** o app desta pessoa sabe jogar xadrez */
   chess?: true;
 }
+
+// ----------------------------------------------- ligação no privado -----
+// A conversa privada é a "sala": ligar é entrar nela pedindo para chamar a
+// outra pessoa; atender é entrar também. A mídia vai direto entre as duas.
+
+/** quanto tempo chama antes de desistir (ms) */
+export const CALL_RING_MS = 40_000;
+
+/**
+ * Por que parou de chamar.
+ * answered: atendeu · declined: recusou · cancelled: quem ligou desistiu · missed: não atendeu
+ * offline: fora do ar · outdated: o app dela ainda não recebe ligação · unavailable: não dá para ligar para ela
+ * ended: já em ligação, alguém desligou (ou caiu e não voltou)
+ */
+export type CallEnd = 'answered' | 'declined' | 'cancelled' | 'missed' | 'offline' | 'outdated' | 'unavailable' | 'ended';
 
 // ------------------------------------------- pedra, papel e tesoura -----
 // Duelo entre duas pessoas da MESMA sala de voz. O servidor é o juiz: guarda
@@ -512,7 +552,10 @@ export type ClientOp =
   | { op: 'ping' }
   | { op: 'presence'; status: Exclude<PresenceStatus, 'offline'> }
   | { op: 'typing'; channelId: ID }
-  | { op: 'voice.join'; channelId: ID }
+  /** call: só no privado. ring = chama a outra pessoa; answer = estou atendendo. */
+  | { op: 'voice.join'; channelId: ID; call?: 'ring' | 'answer' }
+  /** Recusar a ligação que está chamando. */
+  | { op: 'call.decline'; threadId: ID }
   | { op: 'voice.leave' }
   | { op: 'voice.update'; muted: boolean; deafened: boolean; camera: boolean; streaming: boolean }
   /** Mover alguém (ou eu mesmo, em outra janela) para outra sala de voz do mesmo servidor. */
@@ -577,6 +620,8 @@ export type ServerEvent =
       blocked: ID[];
       /** denúncias esperando (só para quem é admin do servidor) */
       openReports: number;
+      /** busca de GIFs: a chave do serviço (o app fala direto com ele); null = desligada */
+      gifs?: { key: string } | null;
     }
   | { t: 'pong' }
   | { t: 'error'; message: string }
@@ -609,6 +654,9 @@ export type ServerEvent =
   | { t: 'music.clear'; channelId: ID }
   | { t: 'app.update'; version: string }
   | { t: 'dm.create'; thread: DmThread; user: PublicUser }
+  /** Está chamando numa conversa privada (vai para quem ligou e para quem é chamado). */
+  | { t: 'call.ring'; threadId: ID; from: ID; until: number }
+  | { t: 'call.end'; threadId: ID; reason: CallEnd }
   | { t: 'pins.update'; pins: ID[] }
   | { t: 'blocks.update'; blocked: ID[] }
   /** Conta apagada: some com a pessoa, as mensagens e as conversas dela. */

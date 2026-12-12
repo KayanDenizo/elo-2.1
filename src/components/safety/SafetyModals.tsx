@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { LIMITS, REPORT_CATEGORIES, type DeletionPlan, type ID, type ReportCategory, type ReportKind } from '../../../shared/protocol.ts';
 import { plural } from '../../lib/format.ts';
 import { banMember, CATEGORY_LABEL, deleteAccount, deletionPlan, newRecoveryCode, sendReport, setBlocked } from '../../lib/safety.ts';
-import { get, openModal, toast, useStore } from '../../lib/store.ts';
+import { get, nameOf, openModal, toast, useStore } from '../../lib/store.ts';
 import { Button, Field, Modal, Switch } from '../ui/index.tsx';
 
 // ------------------------------------------------------------ denunciar --
@@ -97,7 +97,7 @@ export function ReportModal({ what: kind, id, onClose }: { what: ReportKind; id:
 
 // ---------------------------------------------------------------- banir --
 export function BanModal({ serverId, userId, onClose }: { serverId: ID; userId: ID; onClose: () => void }) {
-  const user = useStore((s) => s.users[userId]);
+  const name = useStore((s) => nameOf(s, userId, serverId, 'a pessoa'));
   const server = useStore((s) => s.servers[serverId]);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
@@ -105,7 +105,7 @@ export function BanModal({ serverId, userId, onClose }: { serverId: ID; userId: 
     setBusy(true);
     try {
       await banMember(serverId, userId, reason.trim());
-      toast(`Você baniu ${user?.displayName ?? 'a pessoa'} de ${server?.name ?? 'servidor'}.`, 'ok');
+      toast(`Você baniu ${name} de ${server?.name ?? 'servidor'}.`, 'ok');
       onClose();
     } catch (err: any) {
       toast(err.message, 'error');
@@ -114,7 +114,7 @@ export function BanModal({ serverId, userId, onClose }: { serverId: ID; userId: 
   };
   return (
     <Modal
-      title={`Banir ${user?.displayName ?? ''}?`}
+      title={`Banir ${name}?`}
       eyebrow={server?.name}
       onClose={onClose}
       width={440}

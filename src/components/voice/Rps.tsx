@@ -21,7 +21,7 @@ import {
   useRps,
   useRpsOthers,
 } from '../../lib/rps.ts';
-import { get, useStore } from '../../lib/store.ts';
+import { get, roomName, useStore } from '../../lib/store.ts';
 import { Avatar, Button, Kbd } from '../ui/index.tsx';
 
 const ICON = { rock: HandFist, paper: HandPalm, scissors: HandPeace } as const;
@@ -92,7 +92,7 @@ export function RpsLayer() {
 function Invite({ game, me, leaving }: { game: RpsGame; me: ID; leaving: boolean }) {
   const foe = useStore((s) => s.users[rpsFoe(game, me)]);
   const mine = game.players[0] === me;
-  const name = foe?.displayName ?? 'Alguém';
+  const name = useStore((s) => roomName(s, rpsFoe(game, me), 'Alguém'));
   return (
     <section className={`rps-invite${leaving ? ' is-leaving' : ''}`} role="status" aria-label="Desafio de pedra, papel e tesoura">
       <Avatar user={foe} size={42} ring="var(--ink-3)" />
@@ -164,7 +164,7 @@ function Duel({ game, me, floating, leaving }: { game: RpsGame; me: ID; floating
   const other: Seat = seat === 0 ? 1 : 0;
   const myUser = useStore((s) => s.users[me]);
   const foe = useStore((s) => s.users[game.players[other]]);
-  const name = foe?.displayName ?? 'A pessoa';
+  const name = useStore((s) => roomName(s, game.players[other], 'A pessoa'));
   const pick = useRps((s) => (s.pick?.key === turnKey(game) ? s.pick.move : null));
   const shown = useRevealed(game);
   const score = scoreNow(game, shown);
@@ -341,6 +341,7 @@ export function RpsSpectator({ channelId }: { channelId: ID }) {
 
 function Watch({ game }: { game: RpsGame }) {
   const [a, b] = useStore(useShallow((s) => [s.users[game.players[0]], s.users[game.players[1]]]));
+  const [nameA, nameB] = useStore(useShallow((s) => game.players.map((id) => roomName(s, id))));
   const shown = useRevealed(game);
   const score = scoreNow(game, shown);
   const hands = shown ? game.picks : null;
@@ -352,17 +353,17 @@ function Watch({ game }: { game: RpsGame }) {
     <div
       className="rps-strip"
       style={{ '--left': a?.accent, '--right': b?.accent } as CSSProperties}
-      aria-label={`${a?.displayName} contra ${b?.displayName}: ${score[0]} a ${score[1]}`}
+      aria-label={`${nameA} contra ${nameB}: ${score[0]} a ${score[1]}`}
       role="img"
     >
       <Avatar user={a} size={24} ring="var(--ink-1)" />
-      <span className={`rps-strip-name${left}`}>{a?.displayName}</span>
+      <span className={`rps-strip-name${left}`}>{nameA}</span>
       <Hand side="left" size={22} move={hands?.[0] ?? null} late={Boolean(hands && !hands[0])} shaking={shaking} ready={picking && game.ready[0]} className={left} />
       <b className="rps-score">
         {score[0]} <i>×</i> {score[1]}
       </b>
       <Hand side="right" size={22} move={hands?.[1] ?? null} late={Boolean(hands && !hands[1])} shaking={shaking} ready={picking && game.ready[1]} className={right} />
-      <span className={`rps-strip-name${right}`}>{b?.displayName}</span>
+      <span className={`rps-strip-name${right}`}>{nameB}</span>
       <Avatar user={b} size={24} ring="var(--ink-1)" />
       {game.phase === 'over' && <Trophy size={15} weight="fill" className="rps-strip-cup" />}
     </div>

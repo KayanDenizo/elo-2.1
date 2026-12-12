@@ -144,6 +144,7 @@ No app, quem cuida das denúncias só vê o conteúdo que foi denunciado. As ima
   <li><b>Fly.io</b> hospeda o servidor, em São Paulo. Ela processa o tráfego e mantém cópias de segurança do disco por alguns dias.</li>
   <li><b>Servidores de conexão de voz</b> ${turn ? '(STUN do Google e o TURN configurado neste servidor)' : '(STUN do Google)'} recebem seu IP para montar a chamada${turn ? '. O TURN repassa a voz criptografada quando a conexão direta não funciona' : ''}.</li>
   ${config.spotifyClientId ? '<li><b>Spotify:</b> as buscas de música vão para o Spotify. Se você conectar sua conta, o acesso fica guardado só no seu computador e pode ser desfeito em Configurações.</li>' : ''}
+  ${config.klipyKey ? '<li><b>Klipy:</b> a busca de GIFs vai direto do seu aparelho para o serviço Klipy, com um código sorteado no lugar do seu nome. Ver um GIF no chat também baixa a imagem de lá. Com isso, a Klipy vê seu endereço IP e o que você buscou.</li>' : ''}
   <li><b>Autoridades</b>, quando a lei obrigar.</li>
 </ul>
 
