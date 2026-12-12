@@ -1,19 +1,20 @@
-import { ArrowDown, ChatCircleDots, Flag, Hash, LockSimple, Megaphone, PaperPlaneRight, PencilSimple, PushPin, Trash, UsersThree } from '@phosphor-icons/react';
+import { ArrowBendUpLeft, ArrowDown, ChatCircleDots, Flag, Hash, LockSimple, Megaphone, PaperPlaneRight, PencilSimple, PushPin, Trash, UsersThree } from '@phosphor-icons/react';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { LIMITS, type Gif, type ID } from '../../../shared/protocol.ts';
-import { deleteMessage, editMessage, loadMessages, sendMessage, togglePin } from '../../lib/actions.ts';
+import { backToLatest, deleteMessage, editMessage, loadMessages, loadNewer, sendMessage, togglePin } from '../../lib/actions.ts';
 import { fmtDay, fmtFull, fmtStamp, fmtTime, sameDay } from '../../lib/format.ts';
 import { reducedMotion, usePresence } from '../../lib/motion.ts';
 import { useSettings } from '../../lib/settings.ts';
 import { send } from '../../lib/socket.ts';
-import { get, markRead, nameOf, openMenu, openModal, pingsMe, setState, takeUnreadMarker, toast, useStore, type ChatMessage } from '../../lib/store.ts';
+import { get, markRead, nameOf, openMenu, openModal, pingsMe, setReplying, setState, takeUnreadMarker, toast, useStore, type ChatMessage } from '../../lib/store.ts';
 import { Avatar, IconButton } from '../ui/index.tsx';
 import { AttachButton, DropOverlay, MessageImages, PendingTray, addImages, takeReadyImages, useImageDrop, usePendingImages } from './Attachments.tsx';
 import { pickImages } from '../../lib/image.ts';
 import { renderMarkdown } from './markdown.tsx';
 import { isJumbo } from '../../lib/emoji.ts';
 import { CallLogLine } from '../dm/Call.tsx';
+import { ReplyBar, ReplyQuote, startReply } from './Reply.tsx';
 import { MessageGif, Picker, PickerButtons, type PickerTab } from './Picker.tsx';
 import { activeMention, mentionOptions, MentionPicker, ReachStrip, useReach, type MentionOption } from './Mentions.tsx';
 import { decodeRoleMentions, encodeRoleMentions } from '../../../shared/perms.ts';
@@ -105,14 +106,20 @@ export function MessageList({ channelId, marker, start }: { channelId: ID; marke
   const prevCount = useRef(0);
   const prevLast = useRef<string | null>(null);
   const lastTop = useRef(0);
+  const wasDetached = useRef(false);
   const [away, setAway] = useState(false);
   const [unseen, setUnseen] = useState(0);
   const items = history?.items ?? [];
+  const detached = Boolean(history?.detached);
 
   // Tudo que já existia quando a lista carregou entra parado; só o que chega
   // depois (ao vivo) ganha animação de entrada.
   const baseline = useRef<string | null>(null);
-  if (baseline.current === null && history?.loaded) baseline.current = items.length ? items[items.length - 1].id : '';
+  const batch = useRef<number | undefined>(undefined);
+  if (history?.loaded && (baseline.current === null || batch.current !== history.batch)) {
+    batch.current = history.batch;
+    baseline.current = items.length ? items[items.length - 1].id : '';
+  }
 
   // Gruda no fim quando chega mensagem nova (se a pessoa já estava no fim);
   // ao carregar antigas, mantém a posição de leitura.
@@ -121,7 +128,11 @@ export function MessageList({ channelId, marker, start }: { channelId: ID; marke
     if (!el) return;
     const last = items[items.length - 1];
     // "Cresceu no fim" = chegou mensagem nova (carregar antigas cresce no topo).
-    const grew = items.length > prevCount.current && (last?.key ?? last?.id) !== prevLast.current;
+    // Lendo um pedaço antigo, o que entra embaixo é histórico, não novidade.
+    const grew = !detached && !wasDetached.current && items.length > prevCount.current && (last?.key ?? last?.id) !== prevLast.current;
+    if (detached) stick.current = false;
+    else if (wasDetached.current && !history?.loaded) stick.current = true; // voltou ao fim
+    wasDetached.current = detached;
     prevLast.current = last?.key ?? last?.id ?? null;
     const mineJustSent = grew && last?.authorId === meId && last?.pending;
     if (mineJustSent) stick.current = true;
@@ -138,7 +149,28 @@ export function MessageList({ channelId, marker, start }: { channelId: ID; marke
     }
     prevHeight.current = el.scrollHeight;
     prevCount.current = items.length;
-  }, [items.length, channelId, meId]);
+  }, [items.length, channelId, meId, detached, history?.loaded]);
+
+  // Pular até uma mensagem (clicou na citação ou na notificação).
+  const jump = useStore((s) => (s.jump?.channelId === channelId ? s.jump : null));
+  const [found, setFound] = useState<ID | null>(null);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    const row = jump && el?.querySelector<HTMLElement>(`[data-mid="${jump.id}"]`);
+    if (!jump || !el || !row) return;
+    const far = Math.abs(row.getBoundingClientRect().top - el.getBoundingClientRect().top) > el.clientHeight * 3;
+    stick.current = false;
+    row.scrollIntoView({ block: 'center', behavior: far || reducedMotion() ? 'auto' : 'smooth' });
+    lastTop.current = el.scrollTop;
+    setState({ jump: null });
+    setFound(null);
+    requestAnimationFrame(() => setFound(jump.id));
+  }, [jump, items, channelId]);
+  useEffect(() => {
+    if (!found) return;
+    const t = setTimeout(() => setFound(null), 2400);
+    return () => clearTimeout(t);
+  }, [found]);
 
   // A área mudou de tamanho (abriu uma ligação, o campo cresceu): continua no fim.
   useEffect(() => {
@@ -158,7 +190,7 @@ export function MessageList({ channelId, marker, start }: { channelId: ID; marke
     // (ou a rolagem suave ainda a caminho do fim) não conta como sair do fim.
     const wentUp = el.scrollTop < lastTop.current - 2;
     lastTop.current = el.scrollTop;
-    if (distance < 80) stick.current = true;
+    if (distance < 80 && !detached) stick.current = true;
     else if (wentUp) stick.current = false;
     const isAway = distance > 320;
     if (isAway !== away) setAway(isAway);
@@ -167,6 +199,7 @@ export function MessageList({ channelId, marker, start }: { channelId: ID; marke
       prevHeight.current = el.scrollHeight;
       loadMessages(channelId, true);
     }
+    if (detached && distance < 400 && !history?.loading) loadNewer(channelId);
   };
 
   const toBottom = () => {
@@ -174,6 +207,7 @@ export function MessageList({ channelId, marker, start }: { channelId: ID; marke
     if (!el) return;
     stick.current = true;
     setUnseen(0);
+    if (detached) return void backToLatest(channelId);
     el.scrollTo({ top: el.scrollHeight, behavior: reducedMotion() ? 'auto' : 'smooth' });
   };
 
@@ -192,6 +226,7 @@ export function MessageList({ channelId, marker, start }: { channelId: ID; marke
       const head =
         breakGroup ||
         !prev ||
+        Boolean(m.reply) ||
         prev.authorId !== m.authorId ||
         m.createdAt - prev.createdAt > 6 * 60_000 ||
         !sameDay(prev.createdAt, m.createdAt);
@@ -202,6 +237,7 @@ export function MessageList({ channelId, marker, start }: { channelId: ID; marke
   }, [items, marker, meId]);
 
   const loadingFirst = !history?.loaded;
+  const below = away || unseen > 0 || detached;
 
   return (
     <div className="messages-wrap">
@@ -238,12 +274,12 @@ export function MessageList({ channelId, marker, start }: { channelId: ID; marke
               <span className="label">novas</span>
             </div>
           ) : (
-            <MessageItem key={r.key} message={r.m} head={r.head} fresh={baseline.current !== null && r.m.id > baseline.current} />
+            <MessageItem key={r.key} message={r.m} head={r.head} fresh={baseline.current !== null && r.m.id > baseline.current} found={found === r.m.id} />
           ),
         )}
         <TypingLine channelId={channelId} />
       </div>
-      <button className={`jump${away || unseen ? ' is-on' : ''}`} onClick={toBottom} tabIndex={away || unseen ? 0 : -1} aria-hidden={!(away || unseen)}>
+      <button className={`jump${below ? ' is-on' : ''}`} onClick={toBottom} tabIndex={below ? 0 : -1} aria-hidden={!below}>
         {unseen > 0 ? `${unseen} ${unseen === 1 ? 'mensagem nova' : 'mensagens novas'}` : 'Voltar ao fim'}
         <ArrowDown size={14} weight="bold" />
       </button>
@@ -299,12 +335,13 @@ function ChannelStart({ name, voice }: { name: string; voice?: boolean }) {
   );
 }
 
-const MessageItem = memo(function MessageItem({ message: m, head, fresh }: { message: ChatMessage; head: boolean; fresh: boolean }) {
+const MessageItem = memo(function MessageItem({ message: m, head, fresh, found }: { message: ChatMessage; head: boolean; fresh: boolean; found: boolean }) {
   const author = useStore((s) => s.users[m.authorId]);
   const me = useStore((s) => s.me);
   const editing = useStore((s) => s.editing === m.id);
   const serverId = useStore((s) => s.channels[m.channelId]?.serverId);
   const name = useStore((s) => nameOf(s, m.authorId, serverId));
+  const canReply = useStore((s) => (serverId ? canI(s, serverId, 'send') : !s.blocked.includes(s.dms[m.channelId]?.userId ?? '')));
   const canModerate = useStore((s) => (serverId ? canI(s, serverId, 'manageMessages') : false));
   const tag = useStore((s) => (serverId ? colorRole(s, serverId, m.authorId) : null));
   const mine = me?.id === m.authorId;
@@ -315,7 +352,7 @@ const MessageItem = memo(function MessageItem({ message: m, head, fresh }: { mes
   const [peek, setPeek] = useState(false);
   if (blocked && !peek) {
     return (
-      <div className={`msg-blocked${head ? ' is-head' : ''}`}>
+      <div className={`msg-blocked${head ? ' is-head' : ''}`} data-mid={m.id}>
         <span>Mensagem de alguém que você bloqueou.</span>
         <button className="link-btn" onClick={() => setPeek(true)}>
           mostrar
@@ -326,7 +363,8 @@ const MessageItem = memo(function MessageItem({ message: m, head, fresh }: { mes
 
   return (
     <article
-      className={`msg${head ? ' is-head' : ''}${mentioned ? ' is-mention' : ''}${editing ? ' is-editing' : ''}${m.pending ? ' is-pending' : ''}${animate ? ' is-fresh' : ''}`}
+      className={`msg${head ? ' is-head' : ''}${mentioned ? ' is-mention' : ''}${editing ? ' is-editing' : ''}${m.pending ? ' is-pending' : ''}${animate ? ' is-fresh' : ''}${found ? ' is-found' : ''}`}
+      data-mid={m.id}
       onContextMenu={(e) => {
         e.preventDefault();
         openMenu({ x: e.clientX, y: e.clientY, kind: 'message', id: m.id });
@@ -357,6 +395,7 @@ const MessageItem = memo(function MessageItem({ message: m, head, fresh }: { mes
             </time>
           </header>
         )}
+        {m.reply && <ReplyQuote reply={m.reply} channelId={m.channelId} serverId={serverId} />}
         {editing ? (
           <EditBox message={m} onDone={() => setState({ editing: null })} />
         ) : m.gif ? (
@@ -379,6 +418,11 @@ const MessageItem = memo(function MessageItem({ message: m, head, fresh }: { mes
       </div>
       {!editing && !m.pending && (
         <div className="msg-tools">
+          {canReply && !m.call && (
+            <IconButton label="Responder" onClick={() => startReply(m)}>
+              <ArrowBendUpLeft size={16} weight="bold" />
+            </IconButton>
+          )}
           {!mine && !m.call && (
             <IconButton label="Denunciar" onClick={() => openModal({ kind: 'report', what: 'message', id: m.id })}>
               <Flag size={16} weight="bold" />
@@ -645,9 +689,16 @@ export function Composer({
       el.setSelectionRange(pos, pos);
     });
   };
+  // ----- responder -----
+  const replying = useStore((s) => s.replying[channelId]);
+  useEffect(() => {
+    if (replying) ref.current?.focus({ preventScroll: true });
+  }, [replying?.ref.id]);
+
   const sendGif = ({ url, width, height, title }: Gif) => {
     closePicker();
-    sendMessage(channelId, '', [], { url, width, height, title }).catch((err) => toast(err.message, 'error'));
+    setReplying(channelId, null);
+    sendMessage(channelId, '', [], { url, width, height, title }, replying).catch((err) => toast(err.message, 'error'));
   };
 
   const submit = () => {
@@ -659,9 +710,11 @@ export function Composer({
     setText('');
     setCaret(0);
     lastTyping.current = 0;
-    sendMessage(channelId, encodeForServer(serverId, content), attachments).catch((err) => {
+    setReplying(channelId, null);
+    sendMessage(channelId, encodeForServer(serverId, content), attachments, undefined, replying).catch((err) => {
       // Devolve o texto para a pessoa não perder o que escreveu.
       setText((t) => (t ? t : content));
+      if (replying && err.code !== 'reply_gone' && !get().replying[channelId]) setReplying(channelId, replying);
       toast(err.message, 'error');
     });
   };
@@ -691,6 +744,11 @@ export function Composer({
         e.stopPropagation();
         return setDismissed(mention.start);
       }
+    }
+    if (e.key === 'Escape' && replying) {
+      e.preventDefault();
+      e.stopPropagation();
+      return setReplying(channelId, null);
     }
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
@@ -736,6 +794,7 @@ export function Composer({
       )}
       <PendingTray channelId={channelId} />
       {reach && <ReachStrip reach={reach} />}
+      <ReplyBar channelId={channelId} serverId={serverId} />
       <div className={`composer-box${canSend ? ' has-text' : ''}`}>
         {canAttach && <AttachButton onPick={() => pickImages().then((files) => addImages(channelId, files))} />}
         <textarea

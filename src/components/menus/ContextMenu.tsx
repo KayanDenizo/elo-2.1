@@ -11,6 +11,7 @@ import { settings, useSettings } from '../../lib/settings.ts';
 import { usePresence } from '../../lib/motion.ts';
 import { callUser } from '../../lib/calls.ts';
 import { callThread, get, markRead, nameOf, openMenu, openModal, setState, toast, useStore, channelsOf } from '../../lib/store.ts';
+import { startReply } from '../chat/Reply.tsx';
 import { useVoice } from '../../lib/voice/engine.ts';
 import { Avatar, UserVolumeSlider } from '../ui/index.tsx';
 
@@ -293,9 +294,11 @@ function MessageMenu({ messageId, done }: { messageId: string; done: () => void 
   if (!msg) return null;
   const ch = s.channels[msg.channelId];
   const mine = msg.authorId === s.me?.id;
+  const canReply = !msg.pending && !msg.call && (ch ? canI(s, ch.serverId, 'send') : !s.blocked.includes(s.dms[msg.channelId]?.userId ?? ''));
   const canDelete = !msg.pending && (mine || (ch && canI(s, ch.serverId, 'manageMessages')));
   return (
     <>
+      {canReply && <Item onClick={() => (done(), startReply(msg))}>Responder</Item>}
       <Item
         onClick={() => {
           navigator.clipboard.writeText(decodeRoleMentions(msg.content, (ch && s.servers[ch.serverId]?.roles) || []));

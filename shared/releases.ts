@@ -32,6 +32,34 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.14.0',
+    at: Date.parse('2026-12-13T12:00:00-03:00'),
+    items: [
+      {
+        kind: 'new',
+        title: 'Responder mensagem',
+        text: 'Passe o mouse na mensagem e aperte a seta. A resposta leva junto o começo da original, e clicar nela vai até lá.',
+      },
+      {
+        kind: 'better',
+        title: 'Notificação vai direto à mensagem',
+        text: 'Clicou na notificação, a Sintonia abre a conversa já na mensagem que chegou, acesa para você achar.',
+      },
+    ],
+    post: `**Sintonia 3.14.0 · Responder mensagem**
+
+**Responder**
+• Passe o mouse na mensagem e aperte a seta, ou clique com o botão direito → **Responder**. Vale nos canais, no chat da sala e no privado.
+• A resposta mostra o começo da mensagem original. Se a original mudar ou for apagada, a resposta acompanha.
+• Quem escreveu a original é avisado. Não quer avisar? Desligue o sininho em cima do campo antes de mandar.
+• Dá para responder com texto, imagem ou GIF. Esc desiste.
+
+**Ir até a mensagem**
+• Clique na citação para ir até a original, mesmo que ela seja bem antiga. Ela acende quando você chega.
+• **Voltar ao fim** traz você de volta para a conversa de agora.
+• Clicar numa notificação abre direto na mensagem que chegou. No aplicativo, funciona até com a janela minimizada.`,
+  },
+  {
     version: '3.13.4',
     at: Date.parse('2026-12-12T20:10:00-03:00'),
     items: [

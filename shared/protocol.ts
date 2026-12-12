@@ -21,6 +21,8 @@ export const LIMITS = {
   channelNameMax: 32,
   topicMax: 160,
   messageMax: 2000,
+  /** quanto da mensagem original aparece em cima da resposta */
+  replySnippet: 180,
   bioMax: 190,
   statusTextMax: 60,
   imageBytesMax: 96 * 1024,
@@ -264,6 +266,20 @@ export interface CallLog {
   seconds: number;
 }
 
+/**
+ * A mensagem que esta responde, do jeito que ela está agora (só o começo).
+ * `authorId` nulo = a original foi apagada.
+ */
+export interface ReplyRef {
+  id: ID;
+  authorId: ID | null;
+  text: string;
+  /** quando não tem texto para mostrar */
+  kind?: 'gif' | 'image' | 'call';
+  /** quem escreveu a original foi avisado */
+  ping?: boolean;
+}
+
 export interface Message {
   id: ID;
   /** canal do servidor ou conversa privada (DmThread.id) */
@@ -277,6 +293,7 @@ export interface Message {
   mentions?: Mentions;
   gif?: Gif;
   call?: CallLog;
+  reply?: ReplyRef;
 }
 
 /** Conversa privada entre duas pessoas. `userId` é sempre a OUTRA pessoa. */

@@ -31,7 +31,7 @@ import type {
   Task,
   VoiceEffect,
 } from '../../shared/protocol.ts';
-import { DEFAULT_PORTAL_COLOR, VOICE_EFFECTS } from '../../shared/protocol.ts';
+import { DEFAULT_PORTAL_COLOR, LIMITS, VOICE_EFFECTS } from '../../shared/protocol.ts';
 import {
   DEFAULT_BASE_PERMS,
   hasMentions,
@@ -282,6 +282,8 @@ const MIGRATIONS: string[] = [
 export interface MessageExtra {
   gif?: Gif;
   call?: CallLog;
+  /** só o endereço da original: o texto é lido de novo a cada vez (editou ou apagou, muda aqui também) */
+  reply?: { id: string; ping?: boolean };
 }
 
 export interface UserRow {
@@ -352,6 +354,20 @@ const toChannel = (r: Row): Channel => ({
   lastMessageId: r.last_message_id ?? null,
 });
 
+/** Por onde ler a conversa (nada = o fim dela). */
+export interface PageAt {
+  before?: string | null;
+  after?: string | null;
+  around?: string | null;
+}
+export interface MessagePage {
+  messages: Message[];
+  /** tem mais antigas */
+  hasMore: boolean;
+  /** tem mais novas do que as que vieram */
+  hasNewer: boolean;
+}
+
 const toTask = (r: Row): Task => ({
   id: r.id,
   channelId: r.channel_id,
@@ -374,11 +390,11 @@ function parseStoredMentions(raw: unknown): Mentions | undefined {
   }
 }
 
-function parseExtra(raw: unknown): MessageExtra {
+function parseExtra(raw: unknown): Pick<Message, 'gif' | 'call' | 'reply'> {
   if (typeof raw !== 'string' || !raw) return {};
   try {
     const x = JSON.parse(raw) as MessageExtra;
-    return { ...(x.gif ? { gif: x.gif } : {}), ...(x.call ? { call: x.call } : {}) };
+    return { ...(x.gif ? { gif: x.gif } : {}), ...(x.call ? { call: x.call } : {}), ...(x.reply ? { reply: { id: x.reply.id, authorId: null, text: '', ...(x.reply.ping ? { ping: true } : {}) } } : {}) };
   } catch {
     return {};
   }
@@ -1184,13 +1200,52 @@ export class Store {
   }
   message(id: string): Message | null {
     const r = this.get('SELECT * FROM messages WHERE id = ?', id);
-    return r ? this.withAttachments([toMessage(r)])[0] : null;
+    return r ? this.withReplies(this.withAttachments([toMessage(r)]), 'messages')[0] : null;
   }
-  messages(channelId: string, before: string | null, limit: number): Message[] {
-    const rows = before
-      ? this.all('SELECT * FROM messages WHERE channel_id = ? AND id < ? ORDER BY id DESC LIMIT ?', channelId, before, limit)
-      : this.all('SELECT * FROM messages WHERE channel_id = ? ORDER BY id DESC LIMIT ?', channelId, limit);
-    return this.withAttachments(rows.map(toMessage).reverse());
+  messages(channelId: string, at: PageAt, limit: number): MessagePage {
+    const page = this.page('messages', 'channel_id', channelId, at, limit);
+    return { ...page, messages: this.withReplies(this.withAttachments(page.rows.map(toMessage)), 'messages') };
+  }
+  /**
+   * Um pedaço da conversa, do mais antigo para o mais novo: o fim dela, antes de
+   * uma mensagem, depois de uma, ou em volta de uma (para pular até ela).
+   */
+  private page(table: 'messages' | 'dm_messages', column: 'channel_id' | 'thread_id', where: string, at: PageAt, limit: number) {
+    const older = (edge: string, op: '<' | '<=', n: number) =>
+      this.all(`SELECT * FROM ${table} WHERE ${column} = ? AND id ${op} ? ORDER BY id DESC LIMIT ?`, where, edge, n).reverse();
+    const newer = (edge: string, n: number) => this.all(`SELECT * FROM ${table} WHERE ${column} = ? AND id > ? ORDER BY id LIMIT ?`, where, edge, n);
+    if (at.after) {
+      const rows = newer(at.after, limit + 1);
+      return { rows: rows.slice(0, limit), hasMore: true, hasNewer: rows.length > limit };
+    }
+    if (at.around) {
+      const half = Math.ceil(limit / 2);
+      const up = older(at.around, '<=', half + 1);
+      const down = newer(at.around, half + 1);
+      return { rows: [...up.slice(-half), ...down.slice(0, half)], hasMore: up.length > half, hasNewer: down.length > half };
+    }
+    const rows = older(at.before ?? '\uffff', '<', limit + 1);
+    return { rows: rows.slice(-limit), hasMore: rows.length > limit, hasNewer: Boolean(at.before) };
+  }
+  /** Põe em cada resposta o começo da mensagem original, como ela está agora. */
+  private withReplies(messages: Message[], table: 'messages' | 'dm_messages'): Message[] {
+    const ids = [...new Set(messages.flatMap((m) => (m.reply ? [m.reply.id] : [])))];
+    if (!ids.length) return messages;
+    const rows = this.all(
+      `SELECT m.id, m.author_id, substr(m.content, 1, ${LIMITS.replySnippet}) AS content, m.extra,
+              EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = m.id) AS image
+       FROM ${table} m WHERE m.id IN (${ids.map(() => '?').join(',')})`,
+      ...ids,
+    );
+    const by = new Map(rows.map((r) => [r.id as string, r]));
+    for (const m of messages) {
+      const r = m.reply && by.get(m.reply.id);
+      if (!r) continue;
+      const extra = parseExtra(r.extra);
+      const kind = extra.gif ? 'gif' : extra.call ? 'call' : !r.content && r.image ? 'image' : undefined;
+      m.reply = { ...m.reply!, authorId: r.author_id, text: extra.gif ? '' : r.content, ...(kind ? { kind } : {}) };
+    }
+    return messages;
   }
   editMessage(id: string, content: string, mentions?: Mentions): Message {
     this.run(
@@ -1296,11 +1351,9 @@ export class Store {
     return { thread: this.dmThreadFor(id, me)!, created: true };
   }
 
-  dmMessages(threadId: string, before: string | null, limit: number): Message[] {
-    const rows = before
-      ? this.all('SELECT * FROM dm_messages WHERE thread_id = ? AND id < ? ORDER BY id DESC LIMIT ?', threadId, before, limit)
-      : this.all('SELECT * FROM dm_messages WHERE thread_id = ? ORDER BY id DESC LIMIT ?', threadId, limit);
-    return this.withAttachments(rows.map(toDmMessage).reverse());
+  dmMessages(threadId: string, at: PageAt, limit: number): MessagePage {
+    const page = this.page('dm_messages', 'thread_id', threadId, at, limit);
+    return { ...page, messages: this.withReplies(this.withAttachments(page.rows.map(toDmMessage)), 'dm_messages') };
   }
 
   createDmMessage(threadId: string, authorId: string, content: string, extra?: MessageExtra): Message {
@@ -1319,7 +1372,7 @@ export class Store {
 
   dmMessage(id: string): Message | null {
     const r = this.get('SELECT * FROM dm_messages WHERE id = ?', id);
-    return r ? this.withAttachments([toDmMessage(r)])[0] : null;
+    return r ? this.withReplies(this.withAttachments([toDmMessage(r)]), 'dm_messages')[0] : null;
   }
 
   editDmMessage(id: string, content: string): Message {

@@ -1,0 +1,130 @@
+/* ==========================================================================
+   Responder: a citação em cima da resposta, a faixa do campo e a mensagem que
+   acende quando a pessoa pula até ela.
+   ========================================================================== */
+.reply-quote {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: fit-content;
+  max-width: min(520px, 100%);
+  margin: 3px 0 4px;
+  padding: 3px 11px 3px 8px;
+  overflow: hidden;
+  border-radius: var(--r-xs) var(--r-lg) var(--r-lg) var(--r-lg);
+  background: var(--ink-3);
+  box-shadow: inset 0 0 0 1px var(--hair);
+  color: var(--paper-3);
+  font-size: var(--t-sm);
+  line-height: 1.5;
+  text-align: left;
+  transition:
+    background var(--d-fast) var(--ease),
+    color var(--d-fast) var(--ease);
+}
+button.reply-quote:hover {
+  background: var(--ink-4);
+  color: var(--paper-1);
+}
+.reply-quote .avatar {
+  flex: none;
+}
+.reply-quote b,
+.reply-bar b {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 650;
+}
+.reply-quote.is-gone {
+  color: var(--paper-4);
+  font-style: italic;
+}
+.reply-arrow {
+  flex: none;
+  color: var(--paper-4);
+}
+.reply-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reply-text.is-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* a faixa encaixa em cima do campo, como uma ficha atrás dele */
+.reply-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 8px -6px;
+  padding: 4px 5px 10px 12px;
+  border-radius: var(--r-md) var(--r-md) 0 0;
+  background: var(--ink-1);
+  box-shadow: inset 0 0 0 1px var(--hair-2);
+  color: var(--paper-3);
+  font-size: var(--t-sm);
+  animation: reply-up 200ms var(--ease-out);
+}
+@keyframes reply-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.reply-bar-what {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: inherit;
+  text-align: left;
+}
+.reply-bar-what > span:first-child {
+  flex: none;
+}
+.reply-bar-what .reply-text {
+  color: var(--paper-4);
+}
+.reply-bar-what .reply-text.is-kind {
+  align-self: center;
+}
+.reply-bar-what:hover .reply-text {
+  color: var(--paper-2);
+}
+.reply-bar .icon-btn {
+  width: 28px;
+  height: 26px;
+}
+.reply-bar + .composer-box {
+  position: relative;
+}
+
+/* pulou até aqui: acende e apaga devagar */
+.msg.is-found {
+  border-radius: var(--r-md);
+  animation: msg-found 2.4s var(--ease-out);
+}
+@keyframes msg-found {
+  0%,
+  35% {
+    background: var(--brand-wash);
+    box-shadow: inset 0 0 0 1px var(--brand-line);
+  }
+  100% {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reply-bar {
+    animation: none;
+  }
+}

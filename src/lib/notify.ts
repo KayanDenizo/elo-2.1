@@ -3,7 +3,9 @@
 import { decodeRoleMentions } from '../../shared/perms.ts';
 import { settings } from './settings.ts';
 import { play } from './sounds.ts';
-import { get, isDmUnread, nameOf, onServerEvent, openChannel, openDm, pingsMe, setVoiceChat } from './store.ts';
+import { get, isDmUnread, nameOf, onServerEvent, pingsMe } from './store.ts';
+import { goToMessage } from './actions.ts';
+import { bringToFront } from './window.ts';
 
 export function startNotifications() {
   return onServerEvent((e) => {
@@ -30,18 +32,18 @@ export function startNotifications() {
     if (!focused && cfg.desktopNotifications && 'Notification' in window) {
       const channel = s.channels[e.message.channelId];
       const show = () => {
+        const replied = e.message.reply?.authorId === get().me?.id;
         const where = dm ? '(no privado)' : channel?.type === 'voice' ? `no chat da sala ${channel.name}` : `em #${channel?.name ?? '…'}`;
-        const n = new Notification(`${nameOf(s, e.author.id, channel?.serverId, e.author.displayName)} ${pinged ? 'te chamou ' : ''}${where}`, {
+        const n = new Notification(`${nameOf(s, e.author.id, channel?.serverId, e.author.displayName)} ${replied ? 'te respondeu ' : pinged ? 'te chamou ' : ''}${where}`, {
           body: e.message.gif ? '🎞️ GIF' : decodeRoleMentions(e.message.content, (channel && s.servers[channel.serverId]?.roles) || []).slice(0, 180) || (e.message.attachments.length ? '📷 imagem' : ''),
           silent: true,
           tag: e.message.channelId,
           icon: e.author.avatar || undefined,
         });
         n.onclick = () => {
-          window.focus();
-          if (dm) return openDm(dm.id);
-          if (channel?.type === 'voice') setVoiceChat(true);
-          openChannel(e.message.channelId);
+          bringToFront();
+          n.close();
+          void goToMessage(e.message.channelId, e.message.id);
         };
       };
       if (Notification.permission === 'granted') show();

@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('eloDesktop', {
   onRadioAudioChunk: (callback) => subscribe('elo:radio-audio-chunk', callback),
   onRadioAudioEnded: (callback) => subscribe('elo:radio-audio-ended', callback),
   flashFrame: () => ipcRenderer.send('elo:flash'),
+  showWindow: () => ipcRenderer.send('elo:show'),
   themeColors: (colors) => ipcRenderer.send('elo:theme-colors', colors),
   /** tamanho da interface (Acessibilidade): 0.8 a 1.5, como o zoom do navegador */
   setZoom: (factor) => {

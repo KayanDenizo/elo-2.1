@@ -7,6 +7,7 @@ import { settings } from './settings.ts';
 import { send } from './socket.ts';
 import { play } from './sounds.ts';
 import { get, onServerEvent, openModal, roomName, toast, useStore, voiceIn } from './store.ts';
+import { bringToFront } from './window.ts';
 
 type State = ReturnType<typeof get>;
 
@@ -158,5 +159,5 @@ function invited(g: RpsGame) {
     tag: 'rps',
     icon: from?.avatar || undefined,
   });
-  n.onclick = () => window.focus();
+  n.onclick = () => bringToFront();
 }

@@ -1,6 +1,6 @@
 // Tudo que a interface pede ao servidor passa por aqui.
-import { TERMS_VERSION } from '../../shared/protocol.ts';
-import type { Attachment, AuthResponse, Channel, ChannelType, DmThread, Gif, ID, Invite, InvitePreview, Me, Member, Message, Server, ServerRole, Task } from '../../shared/protocol.ts';
+import { LIMITS, TERMS_VERSION } from '../../shared/protocol.ts';
+import type { Attachment, AuthResponse, Channel, ChannelType, DmThread, Gif, ID, Invite, InvitePreview, Me, Member, Message, ReplyRef, Server, ServerRole, Task } from '../../shared/protocol.ts';
 import { api, apiUpload, configureApi } from './api.ts';
 import { prepareChatImage } from './image.ts';
 import { connectSocket, disconnectSocket } from './socket.ts';
@@ -14,10 +14,12 @@ import {
   openModal,
   openServer,
   setHistory,
+  setVoiceChat,
   setState,
   signOutLocal,
   toast,
   type ChatMessage,
+  type Replying,
 } from './store.ts';
 import { voice } from './voice/engine.ts';
 
@@ -340,27 +342,99 @@ function messagesPath(channelId: ID) {
   return get().dms[channelId] ? `/dms/${channelId}/messages` : `/channels/${channelId}/messages`;
 }
 
+interface MessagesPage {
+  messages: Message[];
+  hasMore: boolean;
+  hasNewer?: boolean;
+}
+// Cada pedido de conversa tem um número: se a pessoa pulou para outro lugar
+// enquanto ele vinha, a resposta atrasada é jogada fora.
+const asked = new Map<ID, number>();
+let batchSeq = 0;
+
+async function fetchPage(channelId: ID, query: string, merge: boolean, patch: (res: MessagesPage) => object): Promise<boolean> {
+  const turn = (asked.get(channelId) ?? 0) + 1;
+  asked.set(channelId, turn);
+  setHistory(channelId, { loading: true });
+  try {
+    const res = await api<MessagesPage>('GET', `${messagesPath(channelId)}?limit=50${query}`);
+    if (asked.get(channelId) !== turn) return false;
+    const current = get().history[channelId]?.items ?? [];
+    const merged = new Map<string, ChatMessage>();
+    for (const m of [...res.messages, ...(merge ? current : current.filter((x) => x.pending))]) merged.set(m.id, m);
+    setHistory(channelId, {
+      items: [...merged.values()].sort((a, b) => (a.id < b.id ? -1 : 1)),
+      loading: false,
+      loaded: true,
+      batch: ++batchSeq,
+      ...patch(res),
+    });
+    return true;
+  } catch (err) {
+    if (asked.get(channelId) === turn) setHistory(channelId, { loading: false });
+    throw err;
+  }
+}
+
+/** O fim da conversa ou, com `older`, as anteriores às que já estão na tela. */
 export async function loadMessages(channelId: ID, older = false) {
   const h = get().history[channelId];
   if (h?.loading) return;
   if (older && h && !h.hasMore) return;
-  setHistory(channelId, { loading: true });
   const before = older && h?.items.length ? `&before=${h.items[0].id}` : '';
+  await fetchPage(channelId, before, true, (res) => ({ hasMore: res.hasMore })).catch((err) => toast(err.message, 'error'));
+}
+
+/** Ainda falta mensagem depois deste pedaço? (conta as que chegaram enquanto ele vinha) */
+function behind(channelId: ID, res: MessagesPage): boolean {
+  const s = get();
+  const newest = s.channels[channelId]?.lastMessageId ?? s.dms[channelId]?.lastMessageId;
+  const last = res.messages.at(-1)?.id;
+  return Boolean(res.hasNewer || (last && newest && newest > last));
+}
+
+/** Lendo lá atrás e descendo: traz as seguintes, até alcançar o fim. */
+export async function loadNewer(channelId: ID) {
+  const h = get().history[channelId];
+  const last = h?.items.filter((m) => !m.pending).at(-1);
+  if (!h?.detached || h.loading || !last) return;
+  await fetchPage(channelId, `&after=${last.id}`, true, (res) => ({ detached: behind(channelId, res) })).catch((err) => toast(err.message, 'error'));
+}
+
+/** Larga o pedaço antigo e volta para o fim da conversa. */
+export async function backToLatest(channelId: ID) {
+  if (!get().history[channelId]?.detached) return;
+  // já conta como "no fim": o que chegar enquanto carrega entra normalmente
+  setHistory(channelId, { items: get().history[channelId].items.filter((m) => m.pending), detached: false, loaded: false });
+  await fetchPage(channelId, '', true, (res) => ({ hasMore: res.hasMore })).catch((err) => toast(err.message, 'error'));
+}
+
+/** Abre a conversa (se preciso) e rola até a mensagem, mesmo que ela seja antiga. */
+export async function goToMessage(channelId: ID, id: ID) {
+  const s = get();
+  const ch = s.channels[channelId];
+  const loaded = s.history[channelId]?.items.some((m) => m.id === id);
+  // pede o pedaço certo ANTES de abrir: a tela não carrega o fim à toa
+  const ready = loaded ? Promise.resolve(true) : fetchPage(channelId, `&around=${id}`, false, (res) => ({ hasMore: res.hasMore, detached: behind(channelId, res) }));
+  if (s.dms[channelId]) {
+    if (s.view.kind !== 'dm' || s.view.threadId !== channelId) openDm(channelId);
+  } else if (ch) {
+    if (ch.type === 'voice' && !s.voiceChatOpen) setVoiceChat(true);
+    if (s.view.kind !== 'server' || s.view.channelId !== channelId) openChannel(channelId);
+  } else return;
   try {
-    const res = await api<{ messages: Message[]; hasMore: boolean }>('GET', `${messagesPath(channelId)}?limit=50${before}`);
-    const current = get().history[channelId]?.items ?? [];
-    const merged = new Map<string, ChatMessage>();
-    for (const m of [...res.messages, ...current]) merged.set(m.id, m);
-    setHistory(channelId, {
-      items: [...merged.values()].sort((a, b) => (a.id < b.id ? -1 : 1)),
-      hasMore: res.hasMore,
-      loading: false,
-      loaded: true,
-    });
+    if (await ready) setState({ jump: { channelId, id } });
   } catch (err: any) {
-    setHistory(channelId, { loading: false });
     toast(err.message, 'error');
+    // a mensagem não existe mais: pelo menos o fim da conversa aparece
+    if (!get().history[channelId]?.loaded) void loadMessages(channelId);
   }
+}
+
+/** O começo de uma mensagem, como aparece em cima da resposta. */
+export function replyRef(m: ChatMessage): ReplyRef {
+  const kind = m.gif ? 'gif' : m.call ? 'call' : !m.content && m.attachments.length ? 'image' : undefined;
+  return { id: m.id, authorId: m.authorId, text: m.gif ? '' : m.content.slice(0, LIMITS.replySnippet), ...(kind ? { kind } : {}) };
 }
 
 // Envio otimista: a mensagem aparece na hora (meio apagada) e vira a definitiva
@@ -368,16 +442,26 @@ export async function loadMessages(channelId: ID, older = false) {
 let outbox: Promise<unknown> = Promise.resolve();
 let localSeq = 0;
 
-export function sendMessage(channelId: ID, text: string, attachments: Attachment[] = [], gif?: Gif): Promise<Message> {
+export function sendMessage(channelId: ID, text: string, attachments: Attachment[] = [], gif?: Gif, replying?: Replying | null): Promise<Message> {
   // o GIF vai sozinho e o texto é o endereço dele (é o que o app antigo mostra)
   const content = gif ? gif.url : text;
   const me = get().me;
   // '~' ordena depois de qualquer id do servidor: a otimista fica sempre no fim.
   const localId = `~${Date.now().toString(36)}${(++localSeq).toString(36).padStart(4, '0')}`;
+  const reply = replying ? { reply: { ...replying.ref, ping: replying.ping } } : {};
+  // estava lendo lá atrás: mandar mensagem leva para o fim
+  if (get().history[channelId]?.detached) void backToLatest(channelId);
   if (me) {
-    addLocalMessage({ id: localId, channelId, authorId: me.id, content, createdAt: Date.now(), editedAt: null, attachments, ...(gif ? { gif } : {}), pending: true });
+    addLocalMessage({ id: localId, channelId, authorId: me.id, content, createdAt: Date.now(), editedAt: null, attachments, ...(gif ? { gif } : {}), ...reply, pending: true });
   }
-  const run = outbox.then(() => api<Message>('POST', messagesPath(channelId), { content, attachments: attachments.map((a) => a.id), ...(gif ? { gif } : {}) }));
+  const run = outbox.then(() =>
+    api<Message>('POST', messagesPath(channelId), {
+      content,
+      attachments: attachments.map((a) => a.id),
+      ...(gif ? { gif } : {}),
+      ...(replying ? { replyTo: replying.ref.id, replyPing: replying.ping } : {}),
+    }),
+  );
   outbox = run.catch(() => {});
   return run.then(
     (msg) => {

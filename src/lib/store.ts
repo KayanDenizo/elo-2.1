@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { LIMITS } from '../../shared/protocol.ts';
 import type {
   Crop,
   Channel,
@@ -13,6 +14,7 @@ import type {
   MusicState,
   PresenceStatus,
   PublicUser,
+  ReplyRef,
   ReportKind,
   RpsGame,
   Server,
@@ -36,6 +38,17 @@ export interface ChannelHistory {
   hasMore: boolean;
   loading: boolean;
   loaded: boolean;
+  /** estou lendo um pedaço antigo: faltam as mais novas depois dele */
+  detached?: boolean;
+  /** muda quando entra um pedaço da conversa de uma vez (esse não ganha animação) */
+  batch?: number;
+}
+
+/** Mensagem que estou respondendo num canal ou conversa. */
+export interface Replying {
+  ref: ReplyRef;
+  /** avisar quem escreveu */
+  ping: boolean;
 }
 
 export type View = { kind: 'home' } | { kind: 'server'; serverId: ID; channelId: ID | null } | { kind: 'dm'; threadId: ID };
@@ -117,6 +130,10 @@ export interface State {
   users: Record<ID, PublicUser>;
   presence: Record<ID, PresenceStatus>;
   history: Record<ID, ChannelHistory>;
+  /** o que estou respondendo em cada conversa (fica guardado ao trocar de canal) */
+  replying: Record<ID, Replying>;
+  /** rolar até esta mensagem e acender ela */
+  jump: { channelId: ID; id: ID } | null;
   typing: Record<ID, Record<ID, number>>;
   voice: Record<ID, VoiceState>;
   lastRead: Record<ID, ID>;
@@ -217,6 +234,8 @@ export const useStore = create<State>(() => ({
   users: {},
   presence: {},
   history: {},
+  replying: {},
+  jump: null,
   typing: {},
   voice: {},
   lastRead: loadJSON<Record<ID, ID>>(LS_READ, {}),
@@ -421,6 +440,16 @@ export function openDm(threadId: ID) {
   markRead(threadId);
 }
 
+/** Responder esta mensagem (null = desistir). */
+export function setReplying(channelId: ID, replying: Replying | null) {
+  set((s) => {
+    const next = { ...s.replying };
+    if (replying) next[channelId] = replying;
+    else delete next[channelId];
+    return { replying: next };
+  });
+}
+
 export function openLightbox(lightbox: LightboxState | null) {
   set({ lightbox });
 }
@@ -494,6 +523,8 @@ export function signOutLocal() {
     users: {},
     presence: {},
     history: {},
+    replying: {},
+    jump: null,
     typing: {},
     voice: {},
     music: {},
@@ -596,6 +627,8 @@ function upsertMessage(m: Message, replaceLocalId?: ID) {
     if (!h) return { channels, dms };
     let items = h.items;
     const idx = items.findIndex((x) => x.id === m.id);
+    // quem respondeu esta mostra o texto novo
+    if (m.editedAt) items = items.map((x) => (x.reply?.id === m.id ? { ...x, reply: { ...x.reply, text: m.content.slice(0, LIMITS.replySnippet) } } : x));
     if (idx >= 0) {
       items = items.map((x, i) => (i === idx ? { ...m, key: x.key } : x));
       if (replaceLocalId) items = items.filter((x) => x.id !== replaceLocalId);
@@ -606,6 +639,8 @@ function upsertMessage(m: Message, replaceLocalId?: ID) {
         ? items.find((x) => x.id === replaceLocalId)
         : items.find((x) => x.pending && x.authorId === m.authorId && x.content === m.content);
       const confirmed: ChatMessage = local ? { ...m, key: local.key ?? local.id } : m;
+      // lendo lá atrás: a nova entra quando a pessoa voltar ao fim
+      if (h.detached && !local) return { channels, dms };
       items = [...items.filter((x) => x !== local), confirmed].sort(byId);
     }
     return { channels, dms, history: { ...s.history, [m.channelId]: { ...h, items } } };
@@ -734,8 +769,10 @@ export function applyEvent(e: ServerEvent) {
       set((s) => {
         const h = s.history[e.channelId];
         if (!h) return {};
-        return { history: { ...s.history, [e.channelId]: { ...h, items: h.items.filter((m) => m.id !== e.id) } } };
+        const items = h.items.filter((m) => m.id !== e.id).map((m) => (m.reply?.id === e.id ? { ...m, reply: { ...m.reply, authorId: null, text: '', kind: undefined } } : m));
+        return { history: { ...s.history, [e.channelId]: { ...h, items } } };
       });
+      if (get().replying[e.channelId]?.ref.id === e.id) setReplying(e.channelId, null);
       break;
     case 'typing': {
       const expires = Date.now() + 6000;

@@ -287,6 +287,13 @@ function setupIpc() {
     if (IS_STORE) shell.openExternal('ms-windows-store://downloadsandupdates').catch(() => {});
   });
 
+  // clicaram numa notificação: traz a janela para a frente, mesmo minimizada
+  ipcMain.on('elo:show', () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  });
   ipcMain.on('elo:flash', () => {
     if (mainWindow && !mainWindow.isFocused()) mainWindow.flashFrame(true);
   });

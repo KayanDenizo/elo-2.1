@@ -7,6 +7,7 @@ import { settings, useSettings } from './settings.ts';
 import { send } from './socket.ts';
 import { ringTone } from './sounds.ts';
 import { get, nameOf, openDm, setState, useStore, type State } from './store.ts';
+import { bringToFront } from './window.ts';
 import { useVoice, voice } from './voice/engine.ts';
 
 export async function callUser(userId: ID) {
@@ -98,7 +99,7 @@ export function startCalls() {
         icon: s.users[from]?.avatar || undefined,
       });
       n.onclick = () => {
-        window.focus();
+        bringToFront();
         openDm(id);
       };
       notes.set(id, n);

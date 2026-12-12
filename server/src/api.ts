@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isAnimatedImage } from '../../shared/animated.ts';
-import { ACCENTS, BANNER_RATIO, LIMITS, PORTAL_COLORS, TERMS_VERSION, VOICE_EFFECTS, type ApiError, type Message, type ProfileMedia } from '../../shared/protocol.ts';
+import { ACCENTS, BANNER_RATIO, LIMITS, PORTAL_COLORS, TERMS_VERSION, VOICE_EFFECTS, type ApiError, type Mentions, type Message, type ProfileMedia } from '../../shared/protocol.ts';
 import { isGifUrl } from '../../shared/gifs.ts';
 import { ALL_PERMS, cleanRoleName, hasPerm, RESERVED_USERNAMES, SPECIAL_MENTIONS, type PermKey } from '../../shared/perms.ts';
 import { allow, burnPasswordTime, hashPassword, hashRecovery, hashToken, newRecoveryCode, newToken, sameHash, verifyPassword } from './auth.ts';
@@ -139,8 +139,11 @@ const schemas = {
           title: z.string().trim().max(200).transform((t) => t.slice(0, 120)).default(''),
         })
         .optional(),
+      /** resposta a outra mensagem da mesma conversa; ping = avisar quem escreveu */
+      replyTo: z.string().min(1).max(64).optional(),
+      replyPing: z.boolean().default(true),
     })
-    .transform((m) => (m.gif ? { content: m.gif.url, attachments: [] as string[], gif: m.gif } : m))
+    .transform((m) => (m.gif ? { ...m, content: m.gif.url, attachments: [] as string[] } : m))
     .refine((m) => m.content.length > 0 || m.attachments.length > 0, { message: 'Mensagem vazia.', path: ['content'] }),
   edit: z.object({
     content: z.string().trim().max(LIMITS.messageMax, `No máximo ${LIMITS.messageMax} caracteres.`),
@@ -710,10 +713,9 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     const me = c.get('user');
     // Canal de voz também tem chat: o "chat da sala", para link, print e zoeira na call.
     const { ch } = requireChannel(c.req.param('id'), me.id);
-    const limit = Math.min(100, Math.max(1, Number(c.req.query('limit')) || 50));
-    const before = c.req.query('before') || null;
-    const messages = store.messages(ch.id, before, limit);
-    return c.json({ messages, hasMore: messages.length === limit });
+    const { at, limit } = pageOf(c, (id) => store.message(id)?.channelId === ch.id);
+    const { messages, hasMore, hasNewer } = store.messages(ch.id, at, limit);
+    return c.json({ messages, hasMore, hasNewer });
   });
 
   app.post('/channels/:id/messages', async (c) => {
@@ -724,9 +726,10 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     const input = await body(c, schemas.message);
     if ((input.attachments.length || input.gif) && !can(ch.serverId, me.id, 'attach')) fail(403, 'forbidden', 'Seu cargo não deixa mandar imagens.');
     requireOwnUploads(input.attachments, me.id);
-    const created = input.gif
-      ? store.createMessage(ch.id, me.id, input.content, undefined, { gif: input.gif })
-      : store.createMessage(ch.id, me.id, input.content, store.resolveMentions(ch.serverId, me.id, input.content));
+    const original = replyTarget(input.replyTo, store.message(input.replyTo ?? ''), ch.id);
+    const ping = Boolean(original && input.replyPing && original.authorId !== me.id);
+    const mentions = withPing(input.gif ? undefined : store.resolveMentions(ch.serverId, me.id, input.content), ping ? original!.authorId : null);
+    const created = store.createMessage(ch.id, me.id, input.content, mentions, extraOf(input.gif, original, ping));
     store.claimAttachments(input.attachments, me.id, created.id);
     const message = store.message(created.id)!;
     hub.toServer(ch.serverId, { t: 'message.create', message, author: store.publicUser(me.id)! });
@@ -902,9 +905,9 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
   app.get('/dms/:id/messages', (c) => {
     const me = c.get('user');
     const t = requireDm(c.req.param('id'), me.id);
-    const limit = Math.min(100, Math.max(1, Number(c.req.query('limit')) || 50));
-    const messages = store.dmMessages(t.id, c.req.query('before') || null, limit);
-    return c.json({ messages, hasMore: messages.length === limit });
+    const { at, limit } = pageOf(c, (id) => store.dmMessage(id)?.channelId === t.id);
+    const { messages, hasMore, hasNewer } = store.dmMessages(t.id, at, limit);
+    return c.json({ messages, hasMore, hasNewer });
   });
 
   app.post('/dms/:id/messages', async (c) => {
@@ -914,7 +917,8 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     if (!allow(`msg:${me.id}`, 8, 2)) fail(429, 'slow_down', 'Calma! Você está mandando mensagens rápido demais.');
     const input = await body(c, schemas.message);
     requireOwnUploads(input.attachments, me.id);
-    const created = store.createDmMessage(t.id, me.id, input.content, input.gif && { gif: input.gif });
+    const original = replyTarget(input.replyTo, store.dmMessage(input.replyTo ?? ''), t.id);
+    const created = store.createDmMessage(t.id, me.id, input.content, extraOf(input.gif, original, false));
     store.claimAttachments(input.attachments, me.id, created.id);
     const message = store.dmMessage(created.id)!;
     hub.toUsers([me.id, t.userId], { t: 'message.create', message, author: store.publicUser(me.id)! });
@@ -952,6 +956,32 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     return c.json({ pins });
   });
 
+  /** Que pedaço da conversa pediram. `mine(id)`: essa mensagem é desta conversa? */
+  function pageOf(c: Context, mine: (id: string) => boolean) {
+    const limit = Math.min(100, Math.max(1, Number(c.req.query('limit')) || 50));
+    const around = c.req.query('around') || null;
+    if (around && !mine(around)) fail(404, 'not_found', 'Essa mensagem não existe mais.');
+    return { limit, at: { around, before: c.req.query('before') || null, after: c.req.query('after') || null } };
+  }
+
+  /** A mensagem respondida: tem que existir e ser da mesma conversa. */
+  function replyTarget(id: string | undefined, original: Message | null, where: string): Message | null {
+    if (!id) return null;
+    if (!original || original.channelId !== where) fail(404, 'reply_gone', 'A mensagem que você estava respondendo foi apagada.');
+    if (original!.call) fail(400, 'invalid', 'Registro de ligação não dá para responder.');
+    return original;
+  }
+
+  const extraOf = (gif: Message['gif'], original: Message | null, ping: boolean) =>
+    gif || original ? { ...(gif ? { gif } : {}), ...(original ? { reply: { id: original.id, ...(ping ? { ping } : {}) } } : {}) } : undefined;
+
+  /** Quem é respondido conta como marcado (a menos que quem respondeu tenha desligado o aviso). */
+  function withPing(mentions: Mentions | undefined, userId: string | null): Mentions | undefined {
+    if (!userId) return mentions;
+    const m = mentions ?? { users: [], roles: [], everyone: false, online: false };
+    return m.users.includes(userId) ? m : { ...m, users: [...m.users, userId] };
+  }
+
   /** Texto vazio só vale se a mensagem tiver imagem. */
   function checkEdit(msg: Message, content: string) {
     if (msg.gif || msg.call) fail(400, 'fixed', msg.gif ? 'GIF não dá para editar. Apague e mande outro.' : 'Registro de ligação não dá para editar.');
@@ -967,7 +997,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
       if (msg.authorId !== me.id) fail(403, 'forbidden', 'Só quem escreveu pode editar.');
       const { content } = await body(c, schemas.edit);
       checkEdit(msg, content);
-      const message = store.editMessage(msg.id, content, store.resolveMentions(ch.serverId, me.id, content));
+      const message = store.editMessage(msg.id, content, withPing(store.resolveMentions(ch.serverId, me.id, content), msg.reply?.ping ? msg.reply.authorId : null));
       hub.toServer(ch.serverId, { t: 'message.update', message });
       return c.json(message);
     }

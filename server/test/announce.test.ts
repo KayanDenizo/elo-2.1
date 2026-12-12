@@ -28,7 +28,7 @@ describe('novidades no canal', () => {
     const releases = ['3.6.0', '3.5.0', '3.4.0', '3.3.0', '3.2.0', '3.1.0'].map((v, i) => rel(v, 100 - i));
     const posted = announceReleases(store, { channelId: updates.id, backfill: 4, releases });
     assert.deepEqual(posted, ['3.3.0', '3.4.0', '3.5.0', '3.6.0']);
-    const msgs = store.messages(updates.id, null, 50);
+    const msgs = store.messages(updates.id, {}, 50).messages;
     assert.equal(msgs.length, 4);
     assert.ok(msgs.every((m) => m.authorId === owner.id));
     const order = [...msgs].sort((a, b) => (a.id < b.id ? -1 : 1)).map((m) => m.content.match(/Sintonia ([\d.]+)/)![1]);
@@ -40,7 +40,7 @@ describe('novidades no canal', () => {
     // versão nova: só ela
     const next = [rel('3.7.0', 200), ...releases];
     assert.deepEqual(announceReleases(store, { channelId: updates.id, backfill: 4, releases: next }), ['3.7.0']);
-    assert.equal(store.messages(updates.id, null, 50).length, 5);
+    assert.equal(store.messages(updates.id, {}, 50).messages.length, 5);
   });
 
   test('canal que não existe ou não é de texto: não posta nem quebra', () => {

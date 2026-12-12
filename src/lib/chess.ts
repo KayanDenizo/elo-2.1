@@ -8,6 +8,7 @@ import { settings } from './settings.ts';
 import { send } from './socket.ts';
 import { play } from './sounds.ts';
 import { get, onServerEvent, openModal, roomName, toast, useStore, voiceIn } from './store.ts';
+import { bringToFront } from './window.ts';
 
 type State = ReturnType<typeof get>;
 type Seat = 0 | 1;
@@ -184,5 +185,5 @@ function invited(g: ChessGame) {
     tag: 'chess',
     icon: from?.avatar || undefined,
   });
-  n.onclick = () => window.focus();
+  n.onclick = () => bringToFront();
 }
