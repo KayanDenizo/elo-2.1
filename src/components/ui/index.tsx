@@ -35,19 +35,21 @@ export function Avatar({
   /** Fonte de nível que mexe as barrinhas do balão (ex.: "self", "voice:<sessão>"). */
   levelKey?: string | null;
   ring?: string;
-  /** Roda a foto animada (GIF), se a pessoa tiver. Fora daqui fica o 1º quadro. */
+  /** Roda a foto animada (GIF) sempre. Sem isso, só enquanto a pessoa fala ou com o mouse em cima. */
   animate?: boolean;
 }) {
   const name = user?.displayName || '?';
+  const ref = useRef<HTMLSpanElement>(null);
+  const lively = useLively(ref, Boolean(user?.avatarAnim) && !animate, Boolean(speaking));
   const style = {
     '--size': `${size}px`,
     '--accent': user?.accent || 'var(--paper-4)',
     '--ring': ring,
   } as CSSProperties;
   return (
-    <span className={`avatar${speaking ? ' is-speaking' : ''}`} style={style} aria-hidden="true">
+    <span ref={ref} className={`avatar${speaking ? ' is-speaking' : ''}`} style={style} aria-hidden="true">
       {user?.avatar ? <img src={user.avatar} alt="" draggable={false} /> : <span className="avatar-initials">{initials(name)}</span>}
-      {animate && user?.avatarAnim && (
+      {(animate || lively) && user?.avatarAnim && (
         <span className="avatar-anim">
           <CroppedImg media={user.avatarAnim} />
         </span>
@@ -56,6 +58,39 @@ export function Avatar({
       {levelKey !== undefined && <SpeechBubble on={Boolean(speaking)} levelKey={levelKey} />}
     </span>
   );
+}
+
+/** O que conta como "passar o mouse na pessoa": a linha ou o cartão inteiro, não só a foto. */
+const HOVER_AREA = '.msg, .voice-user, .tile, .member';
+/** Segura o GIF entre uma palavra e outra, para ele não recomeçar a cada sílaba. */
+const LIVELY_LINGER_MS = 1400;
+
+/** A foto animada roda quando a pessoa fala ou quando o mouse passa nela. */
+function useLively(ref: RefObject<HTMLElement | null>, enabled: boolean, speaking: boolean): boolean {
+  const [hover, setHover] = useState(false);
+  const [talking, setTalking] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!enabled || !el) return;
+    const area = el.closest(HOVER_AREA) ?? el.closest('button, a') ?? el;
+    // no dedo não existe "passar por cima": o toque deixaria o GIF preso rodando
+    const over = (e: Event) => (e as PointerEvent).pointerType !== 'touch' && setHover(true);
+    const out = () => setHover(false);
+    area.addEventListener('pointerenter', over);
+    area.addEventListener('pointerleave', out);
+    return () => {
+      area.removeEventListener('pointerenter', over);
+      area.removeEventListener('pointerleave', out);
+      setHover(false);
+    };
+  }, [enabled, ref]);
+  useEffect(() => {
+    if (!enabled) return setTalking(false);
+    if (speaking) return setTalking(true);
+    const t = setTimeout(() => setTalking(false), LIVELY_LINGER_MS);
+    return () => clearTimeout(t);
+  }, [enabled, speaking]);
+  return enabled && (hover || talking);
 }
 
 /**

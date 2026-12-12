@@ -32,6 +32,27 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.13.4',
+    at: Date.parse('2026-12-12T20:10:00-03:00'),
+    items: [
+      {
+        kind: 'new',
+        title: 'Foto animada roda quando você fala',
+        text: 'Quem tem GIF na foto: ele roda enquanto a pessoa fala na call, e também quando você passa o mouse nela.',
+      },
+    ],
+    post: `**Sintonia 3.13.4 · Foto animada ganha vida**
+
+**Foto com GIF**
+• Sua foto de perfil é um GIF? Agora ele roda **enquanto você fala** na call, e todo mundo da sala vê. Vale na lista da esquerda e no palco da sala.
+• **Passar o mouse** na pessoa também faz rodar: na lista de membros, na sala e nas mensagens do chat.
+• Parou de falar, a foto volta a ficar parada.
+
+**Bom saber**
+• Para usar: **Configurações → Meu perfil** e escolha um GIF como foto.
+• Com *menos movimento* ligado, as fotos continuam paradas.`,
+  },
+  {
     version: '3.13.3',
     at: Date.parse('2026-12-12T19:52:00-03:00'),
     items: [
