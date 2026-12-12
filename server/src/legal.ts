@@ -9,7 +9,7 @@
 import { MIN_AGE } from '../../shared/protocol.ts';
 import { config } from './config.ts';
 
-const UPDATED = '2 de dezembro de 2026';
+const UPDATED = '12 de dezembro de 2026';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
 
@@ -123,6 +123,7 @@ export function privacyPage() {
   <li><b>Mensagens e imagens</b> que você manda em canais e conversas privadas, com data e hora.</li>
   <li><b>Servidores</b> de que você participa, seu papel neles, canais fixados, bloqueios e banimentos.</li>
   <li><b>Suas escolhas de privacidade:</b> quem pode te ver e te chamar, e até quando vai a pausa.</li>
+  <li><b>Partidas de xadrez</b> que você terminou: os lances, o resultado e com quem foi. Só quem jogou consegue rever. Contra o robô, ficam as últimas 100.</li>
   <li><b>Sessões:</b> quando você entrou, quando usou por último e o tipo de aparelho ou navegador.</li>
   <li><b>Denúncias</b> que você faz, com uma cópia do conteúdo denunciado.</li>
 </ul>

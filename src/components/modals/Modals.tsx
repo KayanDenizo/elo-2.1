@@ -26,6 +26,7 @@ import { ProfileModal } from '../profile/ProfileModal.tsx';
 import { CropModal } from '../profile/CropModal.tsx';
 import { BanModal, DeleteAccountModal, NewRecoveryModal, RecoveryModal, ReportModal } from '../safety/SafetyModals.tsx';
 import { WhatsNewModal } from '../shell/WhatsNew.tsx';
+import { ChessRoom } from '../voice/ChessRoom.tsx';
 import { GoLiveModal } from '../voice/GoLiveModal.tsx';
 import { Avatar, Button, Field, Modal, Segmented, ServerIcon } from '../ui/index.tsx';
 import { MemberRoleChips, RolesEditor } from './RolesEditor.tsx';
@@ -81,6 +82,8 @@ function ModalSwitch({ modal }: { modal: ModalState }) {
       return <DeleteAccountModal onClose={close} />;
     case 'whats-new':
       return <WhatsNewModal onClose={close} versions={modal.releases} />;
+    case 'chess':
+      return <ChessRoom onClose={close} modal={modal} />;
     case 'crop':
       return <CropModal onClose={close} modal={modal} />;
   }

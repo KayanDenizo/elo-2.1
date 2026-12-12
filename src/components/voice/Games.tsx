@@ -8,7 +8,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { CHESS_CLOCKS, RPS_FORMATS, type ChessClock, type ID } from '../../../shared/protocol.ts';
 import { challengeChess, chessSeats, CLOCK_LABEL, myChessGame, useChess, useChessOthers } from '../../lib/chess.ts';
 import { challenge, myRpsGame, RPS_FORMAT_LABEL, useRps } from '../../lib/rps.ts';
-import { get, roomName, useStore } from '../../lib/store.ts';
+import { get, openModal, roomName, useStore } from '../../lib/store.ts';
 import { Avatar, Button, Segmented } from '../ui/index.tsx';
 import { Piece } from './ChessPieces.tsx';
 import { enterSnake, inSnake, useSnake } from '../../lib/snake.ts';
@@ -236,6 +236,28 @@ function Invite({ kind }: { kind: GameKind }) {
           onChange={(v) => useChess.setState({ minutes: (CHESS_CLOCKS.find((m) => String(m) === v) ?? 10) as ChessClock })}
           options={CHESS_CLOCKS.map((m) => ({ value: String(m), label: CLOCK_LABEL[m] }))}
         />
+      )}
+      {kind === 'chess' && (
+        <div className="games-alone">
+          <Button
+            size="sm"
+            onClick={() => {
+              closeGames();
+              openModal({ kind: 'chess', tab: 'bot' });
+            }}
+          >
+            Jogar contra o robô
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => {
+              closeGames();
+              openModal({ kind: 'chess', tab: 'games' });
+            }}
+          >
+            Minhas partidas
+          </Button>
+        </div>
       )}
       <p className="games-sub label">Chamar alguém da sala</p>
       <ul className="rps-people games-people">

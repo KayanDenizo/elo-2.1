@@ -100,6 +100,21 @@ export class Hub {
       (game) => this.toRoom(game, { t: 'chess.state', game }, 'chess'),
       (game, reason, by) => this.toRoom(game, { t: 'chess.end', id: game.id, channelId: game.channelId, players: game.players, reason, by }, 'chess'),
       opts.chessTimes,
+      (game) => {
+        if (game.moves.length < 2 || !game.result) return; // nem os dois jogaram: não é partida para guardar
+        const { winner, reason } = game.result;
+        this.store.addChessGame({
+          id: newId(),
+          endedAt: Date.now(),
+          minutes: game.minutes,
+          white: game.players[game.white],
+          black: game.players[game.white === 0 ? 1 : 0],
+          level: null,
+          winner: winner === null ? null : winner === game.white ? 'w' : 'b',
+          reason,
+          moves: game.moves,
+        });
+      },
     );
 
     this.snake = new Snake(

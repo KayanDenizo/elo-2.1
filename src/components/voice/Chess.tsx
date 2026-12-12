@@ -2,7 +2,7 @@
 // para quem assiste) e o cartão no canto quando você sai da sala no meio da
 // partida. As regras e o relógio ficam no servidor; aqui só se mostra e se
 // manda o lance.
-import { ArrowLeft, Eye, Flag, Handshake, X } from '@phosphor-icons/react';
+import { ArrowLeft, ArrowUUpLeft, Eye, Flag, Handshake, X } from '@phosphor-icons/react';
 import { useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKey, type PointerEvent as ReactPointer } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import {
@@ -21,6 +21,7 @@ import {
   type Move,
   type Promo,
 } from '../../../shared/chess.ts';
+import type { BotLevel } from '../../../shared/chessBot.ts';
 import { CHESS_TIMES, type ChessGame, type ID } from '../../../shared/protocol.ts';
 import {
   againChess,
@@ -32,6 +33,7 @@ import {
   fmtClock,
   moveChess,
   myChessGame,
+  playerName,
   quitChess,
   resignChess,
   RESULT_TEXT,
@@ -39,9 +41,11 @@ import {
   useChess,
   useChessOthers,
 } from '../../lib/chess.ts';
+import { BOT_ID, BOT_LEVEL_LABEL, isBot, recordOf, resignBot, undoBot, useBot } from '../../lib/chessBot.ts';
 import { usePresence } from '../../lib/motion.ts';
-import { get, openChannel, roomName, useStore } from '../../lib/store.ts';
+import { get, openChannel, openModal, roomName, useStore } from '../../lib/store.ts';
 import { Avatar, Button } from '../ui/index.tsx';
+import { BotFace } from './BotFace.tsx';
 import { Piece, pieceName } from './ChessPieces.tsx';
 
 type Seat = 0 | 1;
@@ -95,7 +99,7 @@ export function ChessTable({ game }: { game: ChessGame }) {
 }
 
 // ------------------------------------------------------------ tabuleiro ---
-function Board({ game, perspective, interactive }: { game: ChessGame; perspective: 'w' | 'b'; interactive: boolean }) {
+export function Board({ game, perspective, interactive }: { game: ChessGame; perspective: 'w' | 'b'; interactive: boolean }) {
   const real = useMemo(() => parseFen(game.fen) ?? parseFen(START_FEN)!, [game.fen]);
   // lance mandado e ainda não confirmado: já aparece no tabuleiro
   const [pending, setPending] = useState<{ n: number; move: Move } | null>(null);
@@ -117,6 +121,27 @@ function Board({ game, perspective, interactive }: { game: ChessGame; perspectiv
   const lastTo = last ? squareIndex(last.slice(2, 4)) : -1;
   const checkSq = inCheck(pos) ? kingSquare(pos, pos.turn) : -1;
   const targets = selected === null ? [] : moves.filter((m) => m.from === selected);
+  // fim: o rei de quem perdeu tomba; no mate, a batida se espalha pelo tabuleiro
+  const how = game.phase === 'over' ? game.result?.reason : undefined;
+  const loser = game.result?.winner == null ? null : colorOfSeat(game, game.result.winner === 0 ? 1 : 0);
+  const fallen = loser && (how === 'mate' || how === 'resign') ? kingSquare(pos, loser) : -1;
+  // só anima se eu vi acabar: abrir de novo a partida acabada já mostra o rei caído
+  const wasPlaying = useRef(game.phase === 'play');
+  const live = wasPlaying.current && game.phase === 'over';
+  const [plate, setPlate] = useState(false);
+  useEffect(() => {
+    if (game.phase === 'play') {
+      wasPlaying.current = true;
+      setPlate(false);
+      return;
+    }
+    if (!wasPlaying.current || how !== 'mate') return;
+    setPlate(true);
+    const t = setTimeout(() => setPlate(false), 4200);
+    return () => clearTimeout(t);
+  }, [game.phase, game.id, how]);
+  const reach = (sq: number) => Math.max(Math.abs((sq >> 3) - (fallen >> 3)), Math.abs((sq & 7) - (fallen & 7)));
+
   const mine = (sq: number) => Boolean(pos.board[sq]) && colorOf(pos.board[sq]!) === perspective;
 
   const commit = (m: Move) => {
@@ -192,7 +217,7 @@ function Board({ game, perspective, interactive }: { game: ChessGame; perspectiv
   const order = perspective === 'w' ? [...Array(64).keys()] : [...Array(64).keys()].reverse();
 
   return (
-    <div className={`chess-board${myTurn ? ' is-my-turn' : ''}`} role="group" aria-label={`Tabuleiro${myTurn ? ', sua vez. Setas andam pelas casas, Enter escolhe' : ''}`}>
+    <div className={`chess-board${myTurn ? ' is-my-turn' : ''}${live && how === 'mate' ? ' is-mate' : ''}`} role="group" aria-label={`Tabuleiro${myTurn ? ', sua vez. Setas andam pelas casas, Enter escolhe' : ''}`}>
       {order.map((sq, i) => {
         const r = sq >> 3;
         const f = sq & 7;
@@ -209,6 +234,7 @@ function Board({ game, perspective, interactive }: { game: ChessGame; perspectiv
             type="button"
             data-sq={sq}
             tabIndex={sq === cursor ? 0 : -1}
+            style={live && how === 'mate' ? ({ '--far': reach(sq) } as CSSProperties) : undefined}
             aria-label={label}
             className={[
               'sq',
@@ -232,7 +258,7 @@ function Board({ game, perspective, interactive }: { game: ChessGame; perspectiv
           >
             {i % 8 === 0 && <span className="sq-rank">{8 - r}</span>}
             {i >= 56 && <span className="sq-file">{'abcdefgh'[f]}</span>}
-            {piece && <Piece piece={piece} className={ghost && selected === sq ? 'is-lifted' : ''} />}
+            {piece && <Piece piece={piece} className={ghost && selected === sq ? 'is-lifted' : sq === fallen ? (live ? 'is-falling' : 'is-fallen') : ''} />}
           </button>
         );
       })}
@@ -259,6 +285,11 @@ function Board({ game, perspective, interactive }: { game: ChessGame; perspectiv
           </button>
         </div>
       )}
+      {plate && (
+        <p className="chess-mate" role="status">
+          Xeque-mate
+        </p>
+      )}
       {ghost && (
         <div className="chess-ghost" style={{ left: ghost.x, top: ghost.y } as CSSProperties} aria-hidden="true">
           <Piece piece={ghost.piece} />
@@ -269,21 +300,27 @@ function Board({ game, perspective, interactive }: { game: ChessGame; perspectiv
 }
 
 // ---------------------------------------------------------- jogadores ----
-function PlayerBar({ game, seat, where }: { game: ChessGame; seat: Seat; where: 'top' | 'bottom' }) {
-  const user = useStore((s) => s.users[game.players[seat]]);
-  const name = useStore((s) => roomName(s, game.players[seat], '…'));
+export function PlayerBar({ game, seat, where, level: past }: { game: ChessGame; seat: Seat; where: 'top' | 'bottom'; level?: BotLevel | null }) {
+  const id = game.players[seat];
+  const bot = id === BOT_ID;
+  const user = useStore((s) => s.users[id]);
+  const name = useStore((s) => playerName(s, id, id ? '…' : 'Conta apagada'));
+  const now = useBot((s) => s.level);
+  const level = past ?? now; // revendo uma partida: o nível daquela
+  const thinking = useBot((s) => s.thinking) && bot && isBot(game);
   const color = colorOfSeat(game, seat);
   const active = game.phase === 'play' && seatToMove(game) === seat;
   const left = clockLeft(game, seat);
   const won = game.phase === 'over' && game.result?.winner === seat;
   return (
     <div className={`chess-player is-${where}${active ? ' is-active' : ''}${won ? ' is-winner' : ''}`}>
-      <Avatar user={user} size={30} ring="var(--ink-2)" />
+      {bot ? <BotFace level={level} size={30} thinking={thinking} /> : <Avatar user={user} size={30} ring="var(--ink-2)" />}
       <span className="chess-player-name">
         <strong>{name}</strong>
         <small>
           <i className={`chess-dot is-${color}`} aria-hidden="true" />
           {color === 'w' ? 'brancas' : 'pretas'}
+          {bot && ` · ${BOT_LEVEL_LABEL[level]}`}
         </small>
       </span>
       {left !== null && (
@@ -295,7 +332,8 @@ function PlayerBar({ game, seat, where }: { game: ChessGame; seat: Seat; where: 
   );
 }
 
-function MoveList({ game }: { game: ChessGame }) {
+/** Os lances. `ply` e `onPick`: revendo uma partida, dá para pular para um lance. */
+export function MoveList({ game, ply, onPick }: { game: ChessGame; ply?: number; onPick?: (ply: number) => void }) {
   const sans = useMemo(() => {
     let p = parseFen(START_FEN)!;
     const out: string[] = [];
@@ -309,8 +347,19 @@ function MoveList({ game }: { game: ChessGame }) {
   }, [game.id, game.moves]);
   const box = useRef<HTMLOListElement>(null);
   useEffect(() => {
-    box.current?.scrollTo({ top: box.current.scrollHeight });
-  }, [sans.length]);
+    const el = box.current;
+    const on = el?.querySelector<HTMLElement>('.is-on');
+    if (ply === undefined) el?.scrollTo({ top: el.scrollHeight });
+    else el?.scrollTo({ top: on ? on.offsetTop - el.offsetTop - el.clientHeight / 2 : 0, behavior: 'smooth' });
+  }, [sans.length, ply]);
+  const cell = (text: string | undefined, n: number) =>
+    onPick && text ? (
+      <button type="button" className={ply === n ? 'is-on' : ''} aria-current={ply === n || undefined} onClick={() => onPick(n)}>
+        {text}
+      </button>
+    ) : (
+      <span>{text ?? ''}</span>
+    );
   const rows: [string, string | undefined][] = [];
   for (let i = 0; i < sans.length; i += 2) rows.push([sans[i], sans[i + 1]]);
   return (
@@ -319,8 +368,8 @@ function MoveList({ game }: { game: ChessGame }) {
       {rows.map(([w, b], i) => (
         <li key={i}>
           <span className="n">{i + 1}.</span>
-          <span>{w}</span>
-          <span>{b ?? ''}</span>
+          {cell(w, i * 2 + 1)}
+          {cell(b, i * 2 + 2)}
         </li>
       ))}
     </ol>
@@ -343,7 +392,7 @@ function statusText(game: ChessGame, seat: Seat | null, names: [string, string])
 }
 
 function Status({ game, seat }: { game: ChessGame; seat: Seat | null }) {
-  const names = useStore(useShallow((s) => game.players.map((id) => roomName(s, id, 'Alguém')) as [string, string]));
+  const names = useStore(useShallow((s) => game.players.map((id) => playerName(s, id)) as [string, string]));
   const text = statusText(game, seat, names);
   const foeOffered = seat !== null && game.drawOffer !== null && game.drawOffer !== seat;
   const iOffered = seat !== null && game.drawOffer === seat;
@@ -375,6 +424,7 @@ function Status({ game, seat }: { game: ChessGame; seat: Seat | null }) {
 
 function Controls({ game, seat }: { game: ChessGame; seat: Seat | null }) {
   const foeName = useStore((s) => (seat === null ? '' : roomName(s, game.players[seat === 0 ? 1 : 0], 'a pessoa')));
+  if (isBot(game)) return <BotControls game={game} />;
   if (seat === null) {
     return (
       <div className="chess-controls">
@@ -391,6 +441,11 @@ function Controls({ game, seat }: { game: ChessGame; seat: Seat | null }) {
         <Button size="sm" variant="primary" disabled={asked} onClick={() => againChess(game)}>
           {asked ? `Esperando ${foeName}…` : game.again[seat === 0 ? 1 : 0] ? `Revanche (${foeName} topou)` : 'Revanche'}
         </Button>
+        {game.moves.length > 1 && (
+          <Button size="sm" onClick={() => openModal({ kind: 'chess', replay: recordOf(game) })}>
+            Rever
+          </Button>
+        )}
         <Button size="sm" onClick={() => quitChess(game)}>
           Fechar
         </Button>
@@ -404,6 +459,43 @@ function Controls({ game, seat }: { game: ChessGame; seat: Seat | null }) {
       </Button>
       <Button size="sm" variant="danger" icon={<Flag size={15} weight="bold" />} onClick={() => resignChess(game)}>
         Desistir
+      </Button>
+    </div>
+  );
+}
+
+/** Contra o robô: dá para voltar atrás, e desistir pede um segundo clique. */
+function BotControls({ game }: { game: ChessGame }) {
+  const [sure, setSure] = useState(false);
+  useEffect(() => setSure(false), [game.moves.length, game.phase]);
+  const undo = game.moves.length >= (game.white === 0 ? 1 : 2) && (
+    <Button size="sm" icon={<ArrowUUpLeft size={15} weight="bold" />} onClick={() => undoBot(game)}>
+      Voltar lance
+    </Button>
+  );
+  if (game.phase === 'over') {
+    return (
+      <div className="chess-controls">
+        <Button size="sm" variant="primary" onClick={() => againChess(game)}>
+          Jogar de novo
+        </Button>
+        {game.moves.length > 1 && (
+          <Button size="sm" onClick={() => openModal({ kind: 'chess', replay: recordOf(game) })}>
+            Rever
+          </Button>
+        )}
+        {undo}
+        <Button size="sm" onClick={() => quitChess(game)}>
+          Trocar nível
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <div className="chess-controls">
+      {undo}
+      <Button size="sm" variant="danger" icon={<Flag size={15} weight="bold" />} onClick={() => (game.moves.length < 2 ? quitChess(game) : sure ? resignBot(game) : setSure(true))}>
+        {sure ? 'Desistir mesmo' : 'Desistir'}
       </Button>
     </div>
   );

@@ -1,0 +1,344 @@
+/* ===========================================================================
+   Xadrez fora da sala (robô, partidas guardadas, rever) e o fim da partida no
+   tabuleiro: o rei que tomba e a batida que se espalha.
+   =========================================================================== */
+.modal.chess-modal {
+  max-width: calc(100vw - 32px);
+}
+.chess-modal .modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.chess-room {
+  height: min(620px, 100vh - 230px);
+  min-height: 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.chess-room > .chess-box {
+  flex: 1;
+  min-height: 0;
+  container-type: size;
+  /* a moldura do tabuleiro é sombra: sem esta folga ela seria cortada */
+  margin: 5px;
+}
+.chess-room > .games-back {
+  align-self: flex-start;
+}
+
+/* ---------------------------------------------------------------- Chiado --- */
+.bot-face {
+  flex: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.bot-case {
+  fill: var(--ink-4);
+  stroke: var(--paper-3);
+  stroke-width: 1.6;
+}
+.bot-wire {
+  stroke: var(--paper-3);
+  stroke-width: 1.8;
+}
+.bot-tip {
+  fill: var(--brand);
+}
+.bot-eyes circle {
+  fill: var(--ink-0);
+  stroke: var(--brand);
+  stroke-width: 1.8;
+}
+.bot-needle {
+  stroke: var(--brand);
+  stroke-width: 1.8;
+  transform-box: view-box;
+}
+.bot-needle:nth-of-type(1) {
+  transform-origin: 13px 20px;
+}
+.bot-needle:nth-of-type(2) {
+  transform-origin: 27px 20px;
+}
+.bot-lid,
+.bot-mouth {
+  fill: none;
+  stroke: var(--paper-2);
+  stroke-width: 2;
+}
+.bot-face.is-easy .bot-needle {
+  transform: rotate(140deg);
+}
+.bot-face.is-hard .bot-needle {
+  transform: rotate(180deg);
+}
+/* pensando: gira a sintonia atrás do lance */
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.reduce-motion) .bot-face.is-thinking .bot-needle {
+    animation: bot-tune 900ms var(--ease) infinite alternate;
+  }
+}
+@keyframes bot-tune {
+  from {
+    transform: rotate(-100deg);
+  }
+  to {
+    transform: rotate(130deg);
+  }
+}
+
+/* ------------------------------------------------------------- escolher --- */
+.bot-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding-bottom: 6px;
+}
+.bot-setup > p {
+  max-width: 60ch;
+  color: var(--paper-2);
+  line-height: 1.5;
+}
+.bot-levels {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.bot-levels button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 16px;
+  border-radius: var(--r-lg);
+  text-align: left;
+  background: var(--ink-1);
+  box-shadow: inset 0 0 0 1px var(--hair-2);
+  transition: box-shadow var(--d-mid) var(--ease), background var(--d-mid) var(--ease);
+}
+.bot-levels button:hover {
+  background: var(--ink-3);
+}
+.bot-levels button[aria-checked='true'] {
+  background: var(--brand-wash);
+  box-shadow: inset 0 0 0 2px var(--brand);
+}
+.bot-levels .bot-face {
+  margin-bottom: 6px;
+}
+.bot-levels button:not([aria-checked='true']) .bot-face {
+  --brand: var(--paper-3);
+}
+.bot-levels small {
+  color: var(--paper-3);
+  font-size: var(--t-sm);
+  line-height: 1.4;
+}
+.bot-go {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* ------------------------------------------------------ minhas partidas --- */
+.chess-tally {
+  color: var(--paper-2);
+}
+.chess-games {
+  list-style: none;
+  max-height: min(520px, 100vh - 300px);
+  overflow-y: auto;
+  margin: 0 -8px;
+}
+.chess-games button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px 10px 8px;
+  border-radius: var(--r-md);
+  text-align: left;
+}
+.chess-games button:hover {
+  background: var(--ink-3);
+}
+.chess-games strong,
+.chess-games small,
+.chess-games b {
+  display: block;
+}
+.chess-games small {
+  color: var(--paper-3);
+  font-size: var(--t-sm);
+}
+.chess-end {
+  text-align: right;
+}
+.chess-end.is-win b {
+  color: var(--brand);
+}
+.chess-end.is-loss b {
+  color: var(--signal-text);
+}
+.chess-games-empty {
+  min-height: 260px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  color: var(--paper-3);
+  text-align: center;
+}
+.chess-games-empty p {
+  max-width: 38ch;
+  line-height: 1.5;
+}
+.chess-games-empty .piece {
+  width: 56px;
+  height: 56px;
+  opacity: 0.7;
+}
+
+/* ---------------------------------------------------------------- rever --- */
+.chess-moves li > button {
+  justify-self: start;
+  padding: 0 5px;
+  margin: 0 -5px;
+  border-radius: 4px;
+  font: inherit;
+  text-align: left;
+}
+.chess-moves li > button:hover {
+  background: var(--ink-4);
+}
+.chess-moves li > button.is-on {
+  background: var(--brand);
+  color: var(--brand-ink);
+}
+.chess-controls.chess-replay {
+  flex-direction: column;
+  align-items: stretch;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+.chess-replay > div {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+}
+
+.games-alone {
+  display: flex;
+  gap: 8px;
+}
+.games-alone .btn {
+  flex: 1;
+}
+
+/* ------------------------------------------------------------- o mate ----- */
+.piece.is-fallen,
+.piece.is-falling {
+  transform: translateY(13%) rotate(84deg);
+}
+.chess-mate {
+  position: absolute;
+  inset: 50% 0 auto;
+  z-index: 2;
+  transform: translateY(-50%);
+  padding: 0.2em 0 0.26em;
+  text-align: center;
+  font-size: calc(var(--board, 400px) * 0.115);
+  font-weight: 800;
+  font-variation-settings: 'wdth' 120;
+  line-height: 1;
+  color: var(--brand-ink);
+  background: var(--brand);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.reduce-motion) .piece.is-falling {
+    animation: king-fall 900ms 120ms both;
+  }
+  /* a batida sai da casa do rei e empurra as outras, casa a casa */
+  html:not(.reduce-motion) .chess-board.is-mate .sq::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--brand);
+    opacity: 0;
+    pointer-events: none;
+    animation: mate-wave 520ms calc(560ms + var(--far, 0) * 62ms) var(--ease-out);
+  }
+  html:not(.reduce-motion) .chess-board.is-mate .sq > .piece:not(.is-falling) {
+    animation: mate-hop 380ms calc(560ms + var(--far, 0) * 62ms) var(--ease-out);
+  }
+  html:not(.reduce-motion) .chess-mate {
+    animation: mate-plate 3100ms 1050ms both;
+  }
+}
+@keyframes king-fall {
+  0% {
+    transform: none;
+    animation-timing-function: cubic-bezier(0.3, 0, 0.6, 0.2);
+  }
+  18% {
+    transform: translateX(2%) rotate(-7deg);
+    animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.5);
+  }
+  58% {
+    transform: translateY(14%) rotate(90deg);
+    animation-timing-function: cubic-bezier(0.1, 0.6, 0.4, 1);
+  }
+  74% {
+    transform: translateY(9%) rotate(76deg);
+    animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.5);
+  }
+  100% {
+    transform: translateY(13%) rotate(84deg);
+  }
+}
+@keyframes mate-wave {
+  20% {
+    opacity: 0.75;
+  }
+}
+@keyframes mate-hop {
+  35% {
+    transform: translateY(-9%);
+  }
+}
+/* a faixa abre como uma persiana e fecha do mesmo jeito */
+@keyframes mate-plate {
+  0%,
+  100% {
+    clip-path: inset(50% 0);
+  }
+  9%,
+  92% {
+    clip-path: inset(0);
+  }
+}
+
+@media (max-width: 620px) {
+  .bot-levels {
+    grid-template-columns: 1fr;
+  }
+  .bot-levels button {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    column-gap: 14px;
+    align-items: center;
+    padding: 12px;
+  }
+  .bot-levels .bot-face {
+    grid-row: 1 / 3;
+    width: 48px;
+    height: 48px;
+    margin: 0;
+  }
+}

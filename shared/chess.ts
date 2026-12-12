@@ -145,7 +145,7 @@ export const inCheck = (p: Position, c: Color = p.turn) => {
 };
 
 // ------------------------------------------------------------- lances ---
-function pseudoMoves(p: Position): Move[] {
+export function pseudoMoves(p: Position): Move[] {
   const out: Move[] = [];
   const b = p.board;
   const us = p.turn;
@@ -339,6 +339,22 @@ export function outcome(p: Position, seen?: Map<string, number>): Outcome | null
   if (p.half >= 100) return 'fifty';
   if (seen && (seen.get(positionKey(p)) ?? 0) >= 3) return 'repetition';
   return null;
+}
+
+/** Joga a partida inteira de novo; null se algum lance não vale (ou veio depois do fim). */
+export function replay(moves: string[]): { turn: Color; outcome: Outcome | null } | null {
+  let p = parseFen(START_FEN)!;
+  const seen = new Map([[positionKey(p), 1]]);
+  let end: Outcome | null = null;
+  for (const uci of moves) {
+    const m = end ? null : fromUci(p, uci);
+    if (!m) return null;
+    p = makeMove(p, m);
+    const key = positionKey(p);
+    seen.set(key, (seen.get(key) ?? 0) + 1);
+    end = outcome(p, seen);
+  }
+  return { turn: p.turn, outcome: end };
 }
 
 /** Conta as folhas da árvore de lances (só para os testes de regra). */

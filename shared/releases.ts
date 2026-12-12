@@ -45,8 +45,23 @@ export const RELEASES: Release[] = [
         title: 'Quem te vê e quem te chama',
         text: 'Em Configurações, Privacidade, escolha quem te vê no ar, quem pode te ligar e quem pode te mandar mensagem.',
       },
+      {
+        kind: 'new',
+        title: 'Xadrez contra o robô',
+        text: 'Jogue com o Chiado no Início ou em Jogos, na sala de voz. Tem três níveis, e dá para voltar o lance.',
+      },
+      {
+        kind: 'new',
+        title: 'Reveja suas partidas',
+        text: 'As partidas que você termina ficam guardadas. Assista de novo, lance por lance.',
+      },
+      {
+        kind: 'better',
+        title: 'Xeque-mate de respeito',
+        text: 'O rei tomba e a batida se espalha pelo tabuleiro.',
+      },
     ],
-    post: `**Sintonia 3.17.0 · Privacidade e pausa**
+    post: `**Sintonia 3.17.0 · Privacidade, pausa e xadrez com o robô**
 
 **Pausar tudo**
 • Clique no seu nome, lá embaixo, e escolha **1 h**, **3 h**, **8 h** ou **até 8:00**.
@@ -62,7 +77,12 @@ export const RELEASES: Release[] = [
 
 **Bom saber**
 • Entrando numa sala de voz ou escrevendo num canal, quem está no servidor te vê ali.
-• Se você não mexer em nada, continua tudo aberto como antes.`,
+• Se você não mexer em nada, continua tudo aberto como antes.
+
+**Xadrez**
+• Jogue contra o **Chiado**, o robô da casa, no nível fácil, médio ou difícil. Fica no **Início** e em **Jogos**, na sala de voz. Dá para voltar o lance, fechar e continuar depois.
+• As partidas terminadas, na sala ou contra o robô, ficam em **Minhas partidas**. Reveja lance por lance.
+• No xeque-mate, o rei tomba e a batida se espalha pelo tabuleiro.`,
   },
   {
     version: '3.16.1',

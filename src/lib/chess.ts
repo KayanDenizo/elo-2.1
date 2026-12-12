@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import { inCheck, parseFen, type Color } from '../../shared/chess.ts';
 import type { ChessClock, ChessGame, ID, VoiceState } from '../../shared/protocol.ts';
+import { againBot, BOT_ID, BOT_NAME, closeBot, isBot, moveBot } from './chessBot.ts';
 import { settings } from './settings.ts';
 import { send } from './socket.ts';
 import { play } from './sounds.ts';
@@ -62,6 +63,8 @@ export const useChessOthers = (channelId: ID) =>
 
 export const chessFoe = (g: ChessGame, me: ID) => g.players[g.players[0] === me ? 1 : 0];
 export const colorOfSeat = (g: ChessGame, seat: Seat): Color => (g.white === seat ? 'w' : 'b');
+/** Nome de quem está na partida (o robô também tem um). */
+export const playerName = (s: State, id: ID, fallback = 'Alguém') => (id === BOT_ID ? BOT_NAME : roomName(s, id, fallback));
 /** De quem é a vez agora (0 ou 1). */
 export function seatToMove(g: ChessGame): Seat {
   const turn = parseFen(g.fen)?.turn ?? 'w';
@@ -93,11 +96,12 @@ export function challengeChess(userId: ID, minutes = useChess.getState().minutes
   tell({ op: 'chess.challenge', to: userId, minutes });
 }
 export const answerChess = (g: ChessGame, accept: boolean) => tell({ op: 'chess.answer', id: g.id, accept });
-export const moveChess = (g: ChessGame, uci: string) => tell({ op: 'chess.move', id: g.id, uci });
+export const moveChess = (g: ChessGame, uci: string) => (isBot(g) ? moveBot(g, uci) : tell({ op: 'chess.move', id: g.id, uci }));
 export const drawChess = (g: ChessGame, offer: boolean) => tell({ op: 'chess.draw', id: g.id, offer });
 
 let askedAgain: ID | null = null;
 export function againChess(g: ChessGame) {
+  if (isBot(g)) return againBot(g);
   askedAgain = g.id;
   tell({ op: 'chess.again', id: g.id });
 }
@@ -115,6 +119,7 @@ export function resignChess(g: ChessGame) {
 
 /** Fecha o resultado ou retira o convite; no meio da partida, é desistir. */
 export function quitChess(g: ChessGame) {
+  if (isBot(g)) return closeBot();
   if (g.phase === 'play') return resignChess(g);
   tell({ op: 'chess.quit', id: g.id });
 }
@@ -140,7 +145,7 @@ export function startChess() {
       seenMoves.set(g.id, now);
       if (before && now.n > before.n && g.phase !== 'invite') {
         const pos = parseFen(g.fen);
-        play(pos && inCheck(pos) ? 'chessCheck' : now.pieces < before.pieces ? 'chessCapture' : 'chessMove');
+        play(g.result?.reason === 'mate' ? 'chessMate' : pos && inCheck(pos) ? 'chessCheck' : now.pieces < before.pieces ? 'chessCapture' : 'chessMove');
       }
       if (key === lastPhase || seat < 0) return;
       lastPhase = key;
@@ -148,7 +153,8 @@ export function startChess() {
       if (g.phase === 'invite' && seat === 1) return invited(g);
       if (g.phase === 'over' && g.result) {
         const { winner } = g.result;
-        play(winner === null ? 'rpsDraw' : winner === seat ? 'rpsChampion' : 'rpsDefeat');
+        // no mate, o rei cai primeiro
+        setTimeout(() => play(winner === null ? 'rpsDraw' : winner === seat ? 'rpsChampion' : 'rpsDefeat'), g.result.reason === 'mate' ? 900 : 0);
       }
       return;
     }

@@ -76,7 +76,7 @@ function whoosh(c: AudioContext, at: number, dur: number, from: number, to: numb
 export type Sound = 'join' | 'leave' | 'selfJoin' | 'selfLeave' | 'mute' | 'unmute' | 'message' | 'mention' | 'live' | 'liveEnd' | 'portal' | RpsSound | ChessSound | SnakeSound;
 /** Pedra, papel e tesoura. */
 export type RpsSound = 'rpsInvite' | 'rpsPick' | 'rpsShake' | 'rpsWin' | 'rpsLose' | 'rpsDraw' | 'rpsChampion' | 'rpsDefeat';
-export type ChessSound = 'chessMove' | 'chessCapture' | 'chessCheck';
+export type ChessSound = 'chessMove' | 'chessCapture' | 'chessCheck' | 'chessMate';
 export type SnakeSound = 'snakeEat' | 'snakeCrash';
 
 /** Ruído branco (para whoosh, lâmina, poeira). */
@@ -375,7 +375,8 @@ export function play(sound: Sound, effect: VoiceEffect = 'portal') {
     // xadrez: a peça batendo na madeira (captura: duas batidas; xeque: um sininho por cima)
     case 'chessMove':
     case 'chessCapture':
-    case 'chessCheck': {
+    case 'chessCheck':
+    case 'chessMate': {
       const knock = (at: number, freq: number, peak: number) => {
         blip(c, at, freq, 0.07, peak * 0.6, 'triangle');
         const n = noise(c, 0.04);
@@ -389,6 +390,12 @@ export function play(sound: Sound, effect: VoiceEffect = 'portal') {
       };
       knock(t, 220, 0.16);
       if (sound === 'chessCapture') knock(t + 0.07, 180, 0.13);
+      if (sound === 'chessMate') {
+        // o lance, e o rei tombando: bate, quica e para
+        knock(t + 0.5, 150, 0.2);
+        knock(t + 0.66, 135, 0.1);
+        knock(t + 0.75, 125, 0.05);
+      }
       if (sound === 'chessCheck') blip(c, t + 0.06, 1319, 0.16, 0.05, 'sine');
       break;
     }

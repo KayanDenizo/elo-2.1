@@ -41,6 +41,8 @@ export class Chess {
   private times: ChessTimes;
   private emit: (game: ChessGame) => void;
   private onEnd: (game: ChessGame, reason: ChessEnd, by: ID | null) => void;
+  /** acabou de verdade (mate, tempo, empate...): para guardar a partida */
+  private onOver: (game: ChessGame) => void;
   /** ms por minuto de relógio (os testes encurtam) */
   private minute: number;
 
@@ -48,7 +50,9 @@ export class Chess {
     emit: (game: ChessGame) => void,
     onEnd: (game: ChessGame, reason: ChessEnd, by: ID | null) => void,
     times: Partial<ChessTimes> & { minute?: number } = {},
+    onOver: (game: ChessGame) => void = () => {},
   ) {
+    this.onOver = onOver;
     this.emit = emit;
     this.onEnd = onEnd;
     const { minute = 60_000, ...rest } = times;
@@ -255,6 +259,7 @@ export class Chess {
     m.until = Date.now() + this.times.over;
     this.arm(m, this.times.over, () => this.end(m, 'closed', null));
     this.emit(publicView(m));
+    this.onOver(publicView(m));
   }
 
   private decline(m: Match, by: ID) {

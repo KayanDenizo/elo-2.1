@@ -14,6 +14,9 @@ import { ACCENTS, BANNER_RATIO, LIMITS, PAUSE_MS, PORTAL_COLORS, TERMS_VERSION, 
 import { isGifUrl } from '../../shared/gifs.ts';
 import { CLEAR_MAX } from '../../shared/commands.ts';
 import { runCommand } from './commands.ts';
+import { BOT_LEVELS } from '../../shared/chessBot.ts';
+import { replay } from '../../shared/chess.ts';
+import { newId } from './ids.ts';
 import { ALL_PERMS, cleanRoleName, hasPerm, RESERVED_USERNAMES, SPECIAL_MENTIONS, type PermKey } from '../../shared/perms.ts';
 import { allow, burnPasswordTime, hashPassword, hashRecovery, hashToken, newRecoveryCode, newToken, sameHash, verifyPassword } from './auth.ts';
 import { config } from './config.ts';
@@ -178,6 +181,12 @@ const schemas = {
     pause: z.number().int().min(PAUSE_MS.min).max(PAUSE_MS.max).nullable().optional(),
   }),
   openDm: z.object({ userId: z.string().min(1).max(64) }),
+  botGame: z.object({
+    level: z.enum(BOT_LEVELS),
+    /** a cor da pessoa */
+    color: z.enum(['w', 'b']),
+    moves: z.array(z.string().regex(/^[a-h][1-8][a-h][1-8][qrbn]?$/)).min(2).max(1000),
+  }),
   invite: z.object({
     maxUses: z.number().int().min(1).max(1000).nullable().default(null),
     expiresInHours: z.number().min(1).max(24 * 30).nullable().default(168),
@@ -387,6 +396,38 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     if (!allow(`privacy:${me.id}`, 20, 0.5)) fail(429, 'slow_down', 'Calma! Muitas mudanças de uma vez.');
     const { pause, ...patch } = await body(c, schemas.privacy);
     return c.json(hub.setPrivacy(me.id, { ...patch, ...(pause === undefined ? {} : { pausedUntil: pause && Date.now() + pause }) }));
+  });
+
+  /** Minhas partidas de xadrez, da mais nova para a mais velha, e quem aparece nelas. */
+  app.get('/me/chess', (c) => {
+    const me = c.get('user');
+    const games = store.chessGamesOf(me.id);
+    const ids = new Set(games.flatMap((g) => [g.white, g.black]).filter((id): id is string => Boolean(id)));
+    return c.json({ games, users: [...ids].map((id) => store.publicUser(id)).filter(Boolean) });
+  });
+
+  /** Partida contra o robô: roda no app, então os lances são conferidos aqui antes de guardar. */
+  app.post('/me/chess', async (c) => {
+    const me = c.get('user');
+    if (!allow(`bot-game:${me.id}`, 10, 0.1)) fail(429, 'slow_down', 'Calma! Muitas partidas de uma vez.');
+    const { level, color, moves } = await body(c, schemas.botGame);
+    const end = replay(moves);
+    if (!end) fail(400, 'bad_game', 'Essa partida tem um lance que não vale.');
+    const how = end!.outcome;
+    const foe = color === 'w' ? 'b' : 'w';
+    store.addChessGame({
+      id: newId(),
+      endedAt: Date.now(),
+      minutes: 0,
+      white: color === 'w' ? me.id : null,
+      black: color === 'b' ? me.id : null,
+      level,
+      // sem fim no tabuleiro, a pessoa desistiu
+      winner: how === 'mate' ? (end!.turn === 'w' ? 'b' : 'w') : how ? null : foe,
+      reason: how ?? 'resign',
+      moves,
+    });
+    return c.json({ ok: true }, 201);
   });
 
   app.post('/me/password', async (c) => {
@@ -768,7 +809,8 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     if (ch.type === 'tasks') fail(400, 'tasks', 'Comando não funciona na lista de tarefas.');
     if (!allow(`msg:${me.id}`, 8, 2)) fail(429, 'slow_down', 'Calma! Você está mandando mensagens rápido demais.');
     const input = await body(c, schemas.command);
-    const online = store.membersOf(ch.serverId).filter((m) => m.userId === me.id || hub.presenceOf(m.userId) !== 'offline');
+    // só entra no sorteio quem eu posso ver no ar: quem se escondeu não aparece por aqui
+    const online = store.membersOf(ch.serverId).filter((m) => m.userId === me.id || hub.presenceFor(m.userId, me.id) !== 'offline');
     const { content, roll } = runCommand(input.name, input.args, () => online.map((m) => m.nick || store.publicUser(m.userId)?.displayName || ''));
     const mentions = input.name === 'eu' ? store.resolveMentions(ch.serverId, me.id, content) : undefined;
     const message = store.createMessage(ch.id, me.id, content, mentions, { roll });

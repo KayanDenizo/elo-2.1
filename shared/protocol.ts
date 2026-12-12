@@ -4,6 +4,7 @@
 // ============================================================================
 
 import type { ChatRoll } from './commands.ts';
+import type { BotLevel } from './chessBot.ts';
 import type { SnakeDir, SnakeGame, SnakeTick } from './snake.ts';
 
 export type ID = string;
@@ -19,6 +20,8 @@ export const LIMITS = {
   displayNameMax: 32,
   /** apelido dentro de um servidor */
   nickMax: 32,
+  /** partidas contra o robô que ficam guardadas */
+  botGames: 100,
   passwordMin: 8,
   serverNameMax: 48,
   channelNameMax: 32,
@@ -484,6 +487,20 @@ export type ChessClock = (typeof CHESS_CLOCKS)[number];
 export const CHESS_TIMES = { invite: 30_000, over: 60_000, idle: 15 * 60_000 } as const;
 
 export type ChessResult = 'mate' | 'resign' | 'time' | 'stalemate' | 'material' | 'fifty' | 'repetition' | 'agreement' | 'left' | 'idle';
+
+/** Uma partida que acabou e ficou guardada, para rever. */
+export interface ChessRecord {
+  id: ID;
+  endedAt: number;
+  minutes: number;
+  /** null = o robô (se tem `level`) ou uma conta que foi apagada */
+  white: ID | null;
+  black: ID | null;
+  level: BotLevel | null;
+  winner: 'w' | 'b' | null;
+  reason: ChessResult;
+  moves: string[];
+}
 
 export interface ChessGame {
   id: ID;

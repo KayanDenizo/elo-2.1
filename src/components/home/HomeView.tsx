@@ -7,6 +7,7 @@ import { useSettings } from '../../lib/settings.ts';
 import { openModal, openServer, useStore } from '../../lib/store.ts';
 import { RadioScene } from '../auth/LazyRadioScene.tsx';
 import { HeadNews } from '../shell/WhatsNew.tsx';
+import { BotFace } from '../voice/BotFace.tsx';
 import { Avatar, ServerIcon } from '../ui/index.tsx';
 
 export function HomeView() {
@@ -43,6 +44,14 @@ export function HomeView() {
             <span>
               <strong>Entrar com convite</strong>
               <small>Alguém te mandou um código de 8 letras.</small>
+            </span>
+            <ArrowRight size={18} weight="bold" className="tilt-arrow" />
+          </TiltCard>
+          <TiltCard i={2} onClick={() => openModal({ kind: 'chess' })} accent="var(--idle)">
+            <BotFace level="medium" size={30} />
+            <span>
+              <strong>Xadrez com o robô</strong>
+              <small>Jogue enquanto ninguém chega, ou reveja suas partidas.</small>
             </span>
             <ArrowRight size={18} weight="bold" className="tilt-arrow" />
           </TiltCard>

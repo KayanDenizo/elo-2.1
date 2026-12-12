@@ -5,6 +5,7 @@ import type {
   Channel,
   ChannelType,
   ChessGame,
+  ChessRecord,
   DmThread,
   ID,
   IceConfig,
@@ -79,6 +80,8 @@ export type Modal =
   | { kind: 'new-recovery' }
   | { kind: 'delete-account' }
   | { kind: 'whats-new'; releases: string[] }
+  /** xadrez fora da sala: contra o robô, ou rever partidas */
+  | { kind: 'chess'; tab?: 'bot' | 'games'; replay?: ChessRecord }
   | { kind: 'confirm'; title: string; body: string; confirm: string; danger?: boolean; onConfirm: () => unknown }
   | {
       kind: 'crop';

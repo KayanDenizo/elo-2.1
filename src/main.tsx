@@ -24,6 +24,7 @@ import './styles/call.css';
 import './styles/reply.css';
 import './styles/commands.css';
 import './styles/snake.css';
+import './styles/chess-room.css';
 import './styles/privacy.css';
 import { startShortcuts } from './lib/shortcuts.ts';
 import { watchShift } from './lib/shiftHeld.ts';

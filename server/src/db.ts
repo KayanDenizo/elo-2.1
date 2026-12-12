@@ -10,6 +10,7 @@ import type {
   Attachment,
   CallLog,
   Channel,
+  ChessRecord,
   ChannelType,
   DeletionPlan,
   DmThread,
@@ -286,6 +287,21 @@ const MIGRATIONS: string[] = [
   ALTER TABLE users ADD COLUMN call_by TEXT NOT NULL DEFAULT 'all';
   ALTER TABLE users ADD COLUMN dm_by TEXT NOT NULL DEFAULT 'all';
   ALTER TABLE users ADD COLUMN paused_until INTEGER;
+
+  -- partidas de xadrez que acabaram; sem uma das pessoas e com level = contra o robô
+  CREATE TABLE chess_games (
+    id        TEXT PRIMARY KEY,
+    white_id  TEXT REFERENCES users(id) ON DELETE SET NULL,
+    black_id  TEXT REFERENCES users(id) ON DELETE SET NULL,
+    level     TEXT,
+    minutes   INTEGER NOT NULL DEFAULT 0,
+    moves     TEXT NOT NULL,
+    winner    TEXT,
+    reason    TEXT NOT NULL,
+    ended_at  INTEGER NOT NULL
+  );
+  CREATE INDEX chess_games_white ON chess_games(white_id, id);
+  CREATE INDEX chess_games_black ON chess_games(black_id, id);
   `,
 ];
 
@@ -1768,7 +1784,46 @@ export class Store {
 
   /** As mensagens, conversas e sessões vão junto (ON DELETE CASCADE). */
   deleteUser(userId: string) {
-    this.run('DELETE FROM users WHERE id = ?', userId);
+    this.tx(() => {
+      // partida contra o robô, ou com quem já tinha apagado a conta: não sobra ninguém para rever
+      this.run('DELETE FROM chess_games WHERE (white_id = ? OR black_id = ?) AND (white_id IS NULL OR black_id IS NULL)', userId, userId);
+      this.run('DELETE FROM users WHERE id = ?', userId);
+    });
+  }
+
+  // ---------------------------------------------- partidas de xadrez ---
+  /** Guarda a partida. Contra o robô ficam só as últimas `LIMITS.botGames`. */
+  addChessGame(g: ChessRecord) {
+    // a conta pode ter sido apagada no meio da partida
+    const white = g.white && this.userById(g.white) ? g.white : null;
+    const black = g.black && this.userById(g.black) ? g.black : null;
+    if (!white && !black) return;
+    this.run(
+      'INSERT INTO chess_games (id, white_id, black_id, level, minutes, moves, winner, reason, ended_at) VALUES (?,?,?,?,?,?,?,?,?)',
+      g.id, white, black, g.level, g.minutes, g.moves.join(' '), g.winner, g.reason, g.endedAt,
+    );
+    if (g.level) {
+      const me = white ?? black;
+      this.run(
+        `DELETE FROM chess_games WHERE level IS NOT NULL AND (white_id = ? OR black_id = ?) AND id NOT IN
+         (SELECT id FROM chess_games WHERE level IS NOT NULL AND (white_id = ? OR black_id = ?) ORDER BY id DESC LIMIT ?)`,
+        me, me, me, me, LIMITS.botGames,
+      );
+    }
+  }
+
+  chessGamesOf(userId: string, limit = 100): ChessRecord[] {
+    return this.all('SELECT * FROM chess_games WHERE white_id = ? OR black_id = ? ORDER BY id DESC LIMIT ?', userId, userId, limit).map((r) => ({
+      id: r.id,
+      endedAt: r.ended_at,
+      minutes: r.minutes,
+      white: r.white_id ?? null,
+      black: r.black_id ?? null,
+      level: r.level ?? null,
+      winner: r.winner ?? null,
+      reason: r.reason,
+      moves: r.moves.split(' '),
+    }));
   }
 
   /** Tudo que o servidor guarda sobre a pessoa, para ela baixar. */
@@ -1796,6 +1851,14 @@ export class Store {
       imagens: this.attachmentsOf(userId).map((a) => ({ ...toAttachment(a), enviadaEm: a.created_at })),
       bloqueados: this.blockedBy(userId).map((id) => this.userById(id)?.username).filter(Boolean),
       privacidade: this.privacyOf(userId),
+      partidasDeXadrez: this.chessGamesOf(userId, 10_000).map((g) => ({
+        em: g.endedAt,
+        cor: g.white === userId ? 'brancas' : 'pretas',
+        contra: g.level ? `robô (${g.level})` : (this.userById((g.white === userId ? g.black : g.white) ?? '')?.username ?? 'conta apagada'),
+        ganhou: g.winner === null ? null : g.winner === (g.white === userId ? 'w' : 'b'),
+        motivo: g.reason,
+        lances: g.moves,
+      })),
       denunciasFeitas: this.all('SELECT kind AS tipo, category AS motivo, details AS detalhes, created_at AS em, status AS situacao FROM reports WHERE reporter_id = ?', userId),
     };
   }
