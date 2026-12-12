@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type Keyboard
 import type { Gif } from '../../../shared/protocol.ts';
 import { emojiGroups, recentEmoji, rememberEmoji, savedTone, saveTone, searchEmoji, TONE_LABEL, withTone, type Emoji } from '../../lib/emoji.ts';
 import { findGifs, gifSent, gifTopics, toggleFav, useGifFavs, type GifItem, type GifTopic } from '../../lib/gifs.ts';
+import { isTouch } from '../../lib/device.ts';
 import { useStore } from '../../lib/store.ts';
 import { useDismiss } from '../ui/index.tsx';
 
@@ -39,7 +40,8 @@ export function Picker({
   useDismiss(ref, !leaving, onClose, toggles);
   useEffect(() => {
     setQuery('');
-    input.current?.focus({ preventScroll: true });
+    // com dedo, o teclado só sobe se a pessoa for buscar
+    if (!isTouch()) input.current?.focus({ preventScroll: true });
   }, [tab]);
 
   return (
@@ -258,7 +260,7 @@ function GifPane({ query, onQuery, onPick }: { query: string; onQuery: (q: strin
               }}
             />
           ) : (
-            <p className="picker-empty">Passe o mouse num GIF e clique na estrela. Ele fica guardado aqui.</p>
+            <p className="picker-empty">{isTouch() ? 'Toque na estrela de um GIF.' : 'Passe o mouse num GIF e clique na estrela.'} Ele fica guardado aqui.</p>
           )}
         </div>
       </>

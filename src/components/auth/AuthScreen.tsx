@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { LIMITS, MIN_AGE } from '../../../shared/protocol.ts';
 import { login, recoverAccount, register, setServerUrl } from '../../lib/actions.ts';
 import { ApiError, normalizeServerUrl, probeServer } from '../../lib/api.ts';
+import { isTouch } from '../../lib/device.ts';
 import { useSettings } from '../../lib/settings.ts';
 import { useStore } from '../../lib/store.ts';
 import { Button, Field, Segmented } from '../ui/index.tsx';
@@ -133,7 +134,9 @@ export function AuthScreen() {
               maxLength={LIMITS.usernameMax}
               value={username}
               onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/\s/g, ''))}
-              autoFocus
+              autoCapitalize="none"
+              autoCorrect="off"
+              autoFocus={!isTouch()}
             />
           </Field>
 

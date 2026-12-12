@@ -54,6 +54,28 @@ export function HomeView() {
   );
 }
 
+/** Celular: a lista é a própria tela de Início, então a saudação e os dois caminhos de entrada vão no alto dela. */
+export function HomeHello() {
+  const me = useStore((s) => s.me);
+  const empty = useStore((s) => s.serverOrder.length === 0);
+  return (
+    <header className="home-hello">
+      <h1 className="display">{greeting(me?.displayName ?? '')}</h1>
+      <p className="home-sub">{empty ? 'Crie o servidor do seu grupo, ou entre no de alguém com um convite.' : <WhoIsOn />}</p>
+      {empty && (
+        <div className="home-actions">
+          <Button variant="primary" icon={<Plus size={18} weight="bold" />} onClick={() => openModal({ kind: 'create-server' })}>
+            Criar servidor
+          </Button>
+          <Button variant="ghost" icon={<SignIn size={18} weight="bold" />} onClick={() => openModal({ kind: 'join-server' })}>
+            Entrar com convite
+          </Button>
+        </div>
+      )}
+    </header>
+  );
+}
+
 /** Quantas pessoas (fora você) estão no ar agora, somando os seus servidores. */
 function WhoIsOn() {
   const { on, talking } = useStore(

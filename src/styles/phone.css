@@ -1,0 +1,1114 @@
+/* ===========================================================================
+   Celular e tela de toque. As classes vêm de lib/device.ts:
+     html.phone   tela estreita: uma coisa por vez, a lista ou a conversa
+     html.touch   dedo no lugar do mouse: alvos maiores, nada que dependa de
+                  passar o mouse por cima
+     html.narrow  não cabe a coluna de membros ao lado
+   Fica por último no pacote: aqui só se ajusta o que os outros arquivos desenham.
+   =========================================================================== */
+
+:root {
+  --page: 240ms; /* igual ao PAGE_MS do AppShell */
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+}
+/* a barra de endereço do celular aparece e some: a altura é a que sobra */
+#root {
+  height: var(--app-h, 100dvh);
+}
+.keyboard {
+  --safe-b: 0px;
+}
+
+/* ------------------------------------------------------------------ dedo -- */
+.touch body {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  overscroll-behavior: none;
+}
+/* abaixo de 16px o iPhone dá zoom na página ao tocar no campo */
+.touch :is(input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select) {
+  font-size: max(16px, 1em);
+}
+.touch [data-tip]::after {
+  display: none;
+}
+.touch :is(.key-hint, .composer-hint, .kbd) {
+  display: none;
+}
+.touch :is(.messages, .msg-text) {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.touch .icon-btn {
+  min-width: 40px;
+  min-height: 40px;
+}
+.touch .ch-row,
+.touch .voice-user {
+  height: 44px;
+}
+.touch .voice-user {
+  height: 40px;
+}
+.touch .ch-section-head {
+  height: 32px;
+}
+.touch .ch-add {
+  width: 36px;
+  height: 32px;
+}
+.touch .member {
+  height: 50px;
+}
+.touch .menu-item {
+  min-height: 46px;
+  font-size: var(--t-md);
+}
+.touch .settings-link {
+  height: 46px;
+}
+/* o que aparecia ao passar o mouse: ou está sempre ali, ou foi para o menu de segurar */
+.touch :is(.msg-tools, .ch-actions) {
+  display: none;
+}
+.touch .ch-voice > .ch-row {
+  padding-right: 8px;
+}
+.touch .ch-voice > .ch-row > :is(.ch-chat-unread, .ch-music, .live-tag, .ch-count) {
+  display: revert;
+}
+.touch .msg:hover {
+  background: none;
+}
+.touch .msg.is-mention:hover {
+  background: var(--mention-bg, color-mix(in srgb, var(--brand) 7%, transparent));
+}
+.touch .stream-controls {
+  opacity: 1;
+  transform: none;
+}
+.touch :is(.ch-row, .dm-row, .member, .voice-user, .settings-link, .menu-item, .home-server):active {
+  background: var(--ink-4);
+}
+/* a linha de baixo do seu nome só desliza com o mouse */
+.touch .user-chip:not(.is-open):hover .user-chip-swap {
+  transform: none;
+}
+/* fila da rádio, GIF guardado, anexo: os botões ficam à vista */
+.touch :is(.track-actions, .pending-remove, .gif-fav, .task-grip, .task-del, .icon-picker-overlay) {
+  opacity: 1;
+}
+.touch .track.is-queued .track-grip {
+  opacity: 1;
+  width: 34px;
+}
+.touch .track.is-queued .track-num {
+  opacity: 0;
+}
+.voice-panel-actions {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+}
+
+/* arrastar para os lados é nosso; rolar para cima e para baixo é do navegador */
+/* (vale para cada filho: a regra não passa de uma área que rola para dentro dela) */
+:where([data-swipe-back], [data-swipe-back] *) {
+  touch-action: pan-y pinch-zoom;
+}
+:where([data-swipe-back]) :is(pre, pre *, .stage-strip, .stage-strip *, .x-scroll, .x-scroll *) {
+  touch-action: pan-x pan-y pinch-zoom;
+}
+:is([data-grip], [data-grip] *, [data-own-drag], [data-own-drag] *) {
+  touch-action: none;
+}
+.touch {
+  overscroll-behavior: none;
+}
+.is-dragged {
+  transition: none !important;
+  will-change: transform;
+}
+
+/* arrastar a mensagem para a esquerda: a seta vai se enchendo até "pegar" */
+.msg[data-can-reply].is-dragged::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 14px);
+  width: 30px;
+  height: 30px;
+  margin-top: -15px;
+  border-radius: 50%;
+  background:
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23e4ede5' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'><path d='M10 8L5 13l5 5'/><path d='M5 13h9a5 5 0 0 1 5 5'/></svg>") center / 17px no-repeat,
+    color-mix(in srgb, var(--brand) calc(var(--pull, 0) * 40%), var(--ink-4));
+  transform: scale(calc(0.6 + var(--pull, 0) * 0.4));
+  opacity: var(--pull, 0);
+}
+
+/* a coluna do chat da sala e da rádio flutua por cima quando não cabe ao lado */
+.narrow .stage .radio {
+  position: absolute;
+}
+/* e para antes do dock: com ela aberta ainda dá para mutar e sair da sala */
+.narrow:not(.phone) .stage .radio {
+  bottom: 88px;
+  border-radius: 0 0 0 var(--r-lg);
+  box-shadow: var(--lift), inset 1px -1px 0 var(--hair);
+}
+.narrow:not(.phone) .dock {
+  z-index: 9;
+  bottom: 16px;
+  max-width: calc(100% - 20px);
+}
+.narrow:not(.phone) :is(.dock-btn, .dock-leave) {
+  flex: 0 1 52px;
+  min-width: 34px;
+}
+
+/* ---------------------------------------------------- Início apertado ---- */
+/* o rádio fica ao lado dos botões, e não atrás deles */
+.home {
+  container: home / inline-size;
+}
+@container home (max-width: 700px) {
+  .home-hero {
+    padding: 40px 32px 32px;
+    min-height: 320px;
+  }
+  .home-scene {
+    top: 70px;
+    right: -84px;
+    width: 400px;
+    height: 272px;
+  }
+  .home-actions {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .home-servers {
+    padding-left: 32px;
+    padding-right: 32px;
+  }
+}
+
+/* ------------------------------------------------------- gaveta de membros -- */
+.drawer {
+  position: fixed;
+  inset: var(--titlebar) 0 0 0;
+  z-index: 60;
+  background: color-mix(in srgb, var(--ink-0) 60%, transparent);
+  animation: fade 160ms linear;
+}
+.drawer.is-leaving {
+  pointer-events: none;
+  animation: fade-out var(--page) var(--ease) forwards;
+}
+.drawer-panel {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(300px, 84vw);
+  display: flex;
+  padding-top: var(--safe-t);
+  background: var(--ink-1);
+  box-shadow: var(--lift);
+  animation: from-right var(--page) var(--ease-out);
+}
+.drawer.is-leaving .drawer-panel {
+  animation: to-right var(--page) var(--ease-out) forwards;
+}
+.drawer-panel .members {
+  display: block;
+  flex: 1;
+  padding-bottom: calc(16px + var(--safe-b));
+}
+@keyframes from-right {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes to-right {
+  from {
+    transform: translateX(var(--from, 0px));
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes from-below {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes to-below {
+  from {
+    transform: translateY(var(--from, 0px));
+  }
+  to {
+    transform: translateY(100%);
+  }
+}
+
+/* --------------------------------------------------- folhas: menu e janela -- */
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: color-mix(in srgb, var(--ink-0) 62%, transparent);
+  animation: fade 140ms linear;
+}
+.sheet-backdrop.is-leaving {
+  pointer-events: none;
+  animation: fade-out 120ms linear forwards;
+}
+.menu.is-sheet {
+  position: relative;
+  width: min(460px, 100%);
+  max-height: calc(var(--app-h, 100dvh) - var(--safe-t) - 40px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 8px calc(10px + var(--safe-b));
+  border-radius: var(--r-xl) var(--r-xl) 0 0;
+  background: var(--ink-1);
+  animation: from-below 260ms var(--ease-out);
+}
+.menu.is-sheet.is-leaving {
+  animation: to-below 120ms var(--ease-in) forwards;
+}
+.menu.is-sheet .menu-item {
+  height: auto;
+  min-height: 48px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  font-size: 15px;
+}
+.menu.is-sheet .menu-sep {
+  margin: 6px 12px;
+}
+/* a alça é um pedacinho de escala de rádio */
+.sheet-grip {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0 -8px 4px;
+  padding: 18px 20px 12px;
+  background: linear-gradient(var(--ink-1) 82%, transparent);
+  cursor: grab;
+}
+.sheet-grip::before,
+.phone .modal-head::before {
+  content: '';
+  position: absolute;
+  top: 7px;
+  left: 50%;
+  width: 45px;
+  height: 7px;
+  margin-left: -22.5px;
+  background: repeating-linear-gradient(90deg, var(--hair-3) 0 1.5px, transparent 1.5px 4.83px);
+}
+.sheet-subject {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 34px;
+}
+.sheet-subject-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+}
+.sheet-subject strong {
+  font-size: var(--t-lg);
+  font-weight: 750;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sheet-subject small {
+  font-size: var(--t-sm);
+  color: var(--paper-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.menu-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 0 4px 6px;
+}
+.menu-pair .menu-item {
+  justify-content: center;
+  background: var(--ink-3);
+}
+.menu-pair .menu-item:disabled {
+  opacity: 0.4;
+}
+.menu-rooms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 0 4px;
+}
+.menu-rooms button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: var(--r-sm);
+  background: var(--ink-3);
+  font-size: var(--t-md);
+  font-weight: 600;
+}
+
+/* ==================================================================== phone */
+.phone .shell {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+  padding-top: calc(var(--titlebar) + var(--safe-t));
+}
+
+/* a fila de servidores deita: uma escala de rádio, com a agulha na estação */
+.phone:not(.flat) .rail {
+  flex-direction: row;
+  align-items: stretch;
+  padding: 8px 0 0 10px;
+  min-width: 0;
+  position: relative;
+}
+.phone:not(.flat) .rail-list {
+  flex-direction: row;
+  align-items: stretch;
+  overflow: auto hidden;
+  gap: 2px;
+  padding: 0 10px 0 0;
+  overscroll-behavior-x: contain;
+}
+.phone:not(.flat) .rail-sep {
+  display: none;
+}
+.phone:not(.flat) .rail-item {
+  width: 58px;
+  height: 66px;
+  align-content: start;
+}
+.phone:not(.flat) .rail-item::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 9px;
+  background: repeating-linear-gradient(90deg, var(--hair-3) 0 1.5px, transparent 1.5px 9.66px);
+  -webkit-mask: linear-gradient(90deg, #000 0 1.5px, transparent 1.5px 28px, #000 28px 30.5px, transparent 30.5px), linear-gradient(transparent 4px, #000 4px);
+  mask: linear-gradient(90deg, #000 0 1.5px, transparent 1.5px 28px, #000 28px 30.5px, transparent 30.5px), linear-gradient(transparent 4px, #000 4px);
+}
+.phone:not(.flat) .rail-pip,
+.phone:not(.flat) .rail-item:hover .rail-pip {
+  top: auto;
+  bottom: 0;
+  left: 50%;
+  width: 3px;
+  height: 0;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  transform: none;
+  z-index: 1;
+}
+.phone:not(.flat) .rail-item.is-unread .rail-pip {
+  height: 5px;
+}
+.phone:not(.flat) .rail-item.is-active .rail-pip {
+  height: 15px;
+}
+.phone:not(.flat) .rail-voice {
+  right: 1px;
+  bottom: 14px;
+}
+
+/* a lista ocupa a largura toda */
+.phone:not(.flat) .sidebar {
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+  margin-top: 8px;
+  box-shadow: inset 0 1px 0 var(--hair);
+}
+.phone:not(.flat) .sidebar-head {
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+}
+.phone .sidebar-head {
+  padding: 0 16px;
+  height: 54px;
+}
+.phone .sidebar-title {
+  font-size: var(--t-lg);
+}
+.phone .sidebar-scroll {
+  padding: 12px 12px 20px;
+  overscroll-behavior: contain;
+}
+.phone .ch-row {
+  font-size: 15px;
+  gap: 11px;
+}
+.phone .ch-unread {
+  left: -12px;
+}
+.phone .invite-cta {
+  height: 42px;
+  font-size: var(--t-md);
+}
+.phone .user-panel {
+  height: calc(60px + var(--safe-b));
+  padding: 0 10px var(--safe-b);
+}
+.phone .me-pop {
+  width: calc(100% - 16px);
+  max-height: calc(var(--app-h, 100dvh) - 100px);
+  overflow-y: auto;
+}
+.home-hello {
+  padding: 20px 18px 8px;
+}
+.home-hello h1 {
+  font-size: clamp(28px, 9vw, 38px);
+}
+.home-hello .home-sub {
+  margin-top: 10px;
+  font-size: var(--t-md);
+}
+.home-hello .home-actions {
+  margin-top: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* a conversa desliza por cima da lista, que recua um pouco atrás dela */
+.phone .main {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  padding-top: calc(var(--titlebar) + var(--safe-t));
+  border-radius: 0;
+  box-shadow: -18px 0 40px -18px rgba(0, 0, 0, 0.6);
+  animation: from-right var(--page) var(--ease-out);
+}
+.phone .main.is-leaving {
+  animation: to-right var(--page) var(--ease-out) forwards;
+}
+.phone .shell > :is(.rail, .sidebar) {
+  transition: transform var(--page) var(--ease-out);
+}
+.phone .shell.is-covered > :is(.rail, .sidebar) {
+  transform: translateX(-14%);
+}
+/* a página já desliza: o conteúdo não precisa piscar junto */
+.phone .view-fade {
+  animation: none;
+}
+.back-btn {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 44px;
+  margin: 0 -6px 0 -10px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-sm);
+  color: var(--paper-2);
+}
+.back-btn:active {
+  background: var(--ink-4);
+}
+.back-btn i {
+  position: absolute;
+  top: 8px;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow: 0 0 0 2px var(--ink-2);
+}
+
+/* em voz e olhando outra conversa */
+.onair {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 46px;
+  padding: 0 6px 0 4px;
+  background: color-mix(in srgb, var(--phosphor) 13%, var(--ink-0));
+}
+.onair-where {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 10px;
+  font-size: var(--t-sm);
+  text-align: left;
+  --brand: var(--phosphor);
+}
+.onair-where strong {
+  min-width: 0;
+  font-size: var(--t-md);
+  color: var(--phosphor);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.onair-where span:last-child {
+  flex: none;
+  color: var(--paper-3);
+}
+.onair-btn {
+  flex: none;
+  width: 44px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-sm);
+  color: var(--paper-1);
+}
+.onair-btn.is-off,
+.onair-btn.is-leave {
+  color: var(--signal);
+}
+
+/* ----------------------------------------------------------- conversa ---- */
+.phone .chat-head,
+.phone .stage-head {
+  padding: 0 6px 0 12px;
+}
+.phone .chat-title,
+.phone .stage-head h1 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.phone :is(.chat-head-sep, .chat-topic, .dm-handle, .dm-presence, .tasks-topic) {
+  display: none;
+}
+.phone .dm-head {
+  min-width: 0;
+}
+.phone .msg {
+  grid-template-columns: 50px minmax(0, 1fr);
+  padding: 2px 14px 2px 12px;
+}
+.phone .msg-side-time {
+  display: none;
+}
+.phone .msg:not(.is-head) .msg-body {
+  grid-column: 2;
+}
+.phone .channel-start {
+  padding: 28px 16px 14px;
+}
+.phone .channel-start h2 {
+  font-size: 28px;
+  overflow-wrap: anywhere;
+}
+.phone .composer {
+  padding: 0 10px calc(10px + var(--safe-b));
+}
+.phone .composer-box {
+  padding: 4px 6px 4px 8px;
+  gap: 2px;
+  border-radius: var(--r-lg);
+}
+.phone .composer-input {
+  padding: 9px 4px;
+  min-height: 40px;
+  max-height: 34dvh;
+}
+.touch .composer-send {
+  width: 42px;
+  height: 36px;
+  margin: 0 0 5px 4px;
+}
+.phone .msg-image,
+.phone .msg-images {
+  max-width: 100%;
+}
+
+/* ------------------------------------------------------------- janelas ---- */
+.phone .modal-backdrop {
+  inset: 0 0 auto;
+  height: var(--app-h, 100dvh);
+  padding: calc(var(--safe-t) + 20px) 0 0;
+  place-items: end center;
+}
+.phone .modal {
+  width: 100% !important;
+  max-height: 100%;
+  border-radius: var(--r-xl) var(--r-xl) 0 0;
+  animation: from-below 300ms var(--ease-out);
+}
+.phone .modal-backdrop.is-leaving .modal {
+  animation: to-below var(--d-exit) var(--ease-in) forwards;
+}
+.phone .modal-head {
+  position: relative;
+  padding: 26px 18px 6px;
+}
+.phone .modal-body {
+  padding: 12px 18px calc(20px + var(--safe-b));
+  overscroll-behavior: contain;
+}
+.phone .modal:has(.modal-foot) .modal-body {
+  padding-bottom: 20px;
+}
+.phone .modal-foot {
+  padding: 12px 18px calc(14px + var(--safe-b));
+}
+.touch .modal-close {
+  width: 44px;
+  height: 44px;
+  margin: -10px -12px 0 0;
+}
+.postcard-dim {
+  position: fixed;
+  inset: 0;
+  z-index: 99; /* logo atrás do cartão */
+  background: color-mix(in srgb, var(--ink-0) 62%, transparent);
+  animation: fade 160ms linear;
+}
+.postcard-dim.is-leaving {
+  animation: fade-out var(--d-exit) linear forwards;
+}
+
+/* ------------------------------------------------------- configurações ---- */
+.phone .settings {
+  display: block;
+  overflow: hidden;
+  animation: from-below 300ms var(--ease-out);
+}
+.phone .settings.is-leaving {
+  animation: to-below var(--d-exit) var(--ease-in) forwards;
+}
+.phone .settings-nav {
+  position: absolute;
+  inset: 0;
+  display: block;
+  box-shadow: none;
+  overscroll-behavior: contain;
+}
+.phone .settings-nav-inner {
+  width: auto;
+  min-height: 100%;
+  padding: 0 14px calc(22px + var(--safe-b));
+}
+.phone .settings-link {
+  gap: 14px;
+  font-size: 15px;
+}
+.phone .settings-link > span:first-of-type {
+  flex: 1;
+}
+.phone .settings-content {
+  position: absolute;
+  inset: 0;
+  overscroll-behavior: contain;
+  background: var(--ink-2);
+}
+.phone .settings-content.is-pushed {
+  animation: from-right var(--page) var(--ease-out);
+}
+.phone .settings-content.is-leaving {
+  animation: to-right var(--page) var(--ease-out) forwards;
+}
+.phone .settings-close {
+  display: none;
+}
+.settings-bar {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  height: calc(52px + var(--safe-t));
+  padding: var(--safe-t) 10px 0;
+  display: flex;
+  align-items: center;
+  background: color-mix(in srgb, var(--ink-2) 92%, transparent);
+  backdrop-filter: blur(10px);
+}
+.settings-bar button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 44px;
+  padding: 0 10px 0 2px;
+  font-weight: 650;
+  color: var(--paper-2);
+}
+.settings-bar.is-list {
+  margin: 0 -14px;
+  padding: calc(var(--safe-t) + 8px) 8px 0 24px;
+  height: calc(64px + var(--safe-t));
+  background: var(--ink-1);
+}
+.settings-bar h1 {
+  flex: 1;
+  font-size: var(--t-2xl);
+  font-weight: 800;
+  font-variation-settings: 'wdth' 118;
+  letter-spacing: -0.015em;
+}
+.settings-bar.is-list button {
+  padding: 0 12px;
+}
+.phone .settings-page,
+.phone .settings-page:has(.account) {
+  max-width: none;
+  padding: 10px 18px calc(48px + var(--safe-b));
+  animation: none;
+}
+
+/* -------------------------------------------------------------- sala ------ */
+.phone .stage.is-preview > .stage-main {
+  justify-content: flex-start;
+  align-items: stretch;
+}
+.stage-head-name {
+  font-weight: 700;
+}
+.phone .stage-preview {
+  margin: auto;
+}
+.phone .stage-preview h1 {
+  overflow-wrap: anywhere;
+}
+.phone .stage-grid {
+  padding: 12px 12px calc(96px + var(--safe-b));
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr));
+}
+/* até duas pessoas, uma embaixo da outra; daí em diante, de duas em duas */
+.phone:not(.flat) .stage-grid:not(:has(> :nth-child(3))) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.phone .stage-grid:has(> :nth-child(3)) .tile:not(.is-stream) {
+  aspect-ratio: 1;
+}
+.phone .stage-grid .tile.is-stream {
+  grid-column: 1 / -1;
+  aspect-ratio: 16 / 9;
+}
+.phone .stage-grid:has(> :nth-child(3)) .tile-avatar .avatar {
+  --size: 68px !important;
+}
+.phone .stage-focus {
+  padding: 10px 10px calc(92px + var(--safe-b));
+}
+.phone .stage-strip .tile {
+  width: 132px;
+}
+.phone .dock {
+  left: 10px;
+  right: 10px;
+  bottom: calc(12px + var(--safe-b));
+  transform: none;
+  gap: 5px;
+  padding: 8px 8px 6px;
+}
+.phone :is(.dock-btn, .dock-leave) {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  height: 46px;
+}
+.phone .dock-toggle {
+  flex: 1 1 0;
+  display: flex;
+  min-width: 0;
+}
+.phone .dock-sep {
+  display: none;
+}
+.phone .dock-leave {
+  flex-grow: 1.3;
+}
+/* uma tela por vez: não há divisa para arrastar */
+.phone .pane-grip {
+  display: none;
+}
+/* chat da sala e rádio: uma página por cima do palco */
+.phone .radio {
+  inset: 0;
+  width: auto;
+  z-index: 8;
+  animation: from-right var(--page) var(--ease-out);
+}
+.phone .radio.is-leaving {
+  animation: to-right 200ms var(--ease-out) forwards;
+}
+.phone .call {
+  padding: 20px 14px calc(88px);
+}
+
+/* ------------------------------------------------------------- entrar ---- */
+.phone .auth {
+  display: block;
+  overflow-y: auto;
+  background: var(--ink-1);
+}
+.phone .auth-hero {
+  min-height: 0;
+  padding: calc(var(--titlebar) + var(--safe-t) + 22px) 22px 0;
+  border: 0;
+}
+.phone .auth-hero :is(.auth-sub, .spec, .auth-scene) {
+  display: none;
+}
+.phone .wordmark {
+  font-size: 34px;
+}
+.phone .auth-pitch {
+  margin-top: 22px;
+}
+.phone .auth-headline {
+  font-size: clamp(30px, 10vw, 44px);
+}
+.phone .dial {
+  margin-top: 26px;
+}
+.phone .auth-panel {
+  justify-content: flex-start;
+  padding: 26px 22px calc(22px + var(--safe-b));
+  min-height: 0;
+}
+.phone .server-picker {
+  position: static;
+  margin-top: 30px;
+}
+
+/* avisos: acima da barra de baixo, sem cobrir o botão de enviar */
+.phone .toasts {
+  bottom: calc(76px + var(--safe-b));
+  width: calc(100vw - 24px);
+}
+
+/* quem pediu menos movimento: as páginas só trocam */
+@media (prefers-reduced-motion: reduce) {
+  .phone :is(.main, .radio, .settings, .settings-content, .modal, .drawer-panel),
+  .menu.is-sheet {
+    animation-duration: 1ms !important;
+  }
+}
+.reduce-motion.phone :is(.main, .radio, .settings, .settings-content, .modal),
+.reduce-motion :is(.drawer-panel, .menu.is-sheet) {
+  animation-duration: 1ms !important;
+}
+
+/* formulários: um campo embaixo do outro */
+.phone .form-row {
+  grid-template-columns: minmax(0, 1fr);
+}
+.phone .form-row > * {
+  min-width: 0;
+}
+.phone .camera-row {
+  flex-direction: column;
+  align-items: stretch;
+}
+.phone .camera-preview {
+  width: 100%;
+}
+
+/* convites, ligação e partidas fora da sala: abaixo do entalhe, acima do teclado */
+.phone :is(.rps-invite, .ring) {
+  top: calc(var(--titlebar) + var(--safe-t) + 10px);
+  width: calc(100vw - 20px);
+  max-width: 460px;
+  flex-wrap: wrap;
+}
+.phone :is(.rps-invite, .ring) > :first-child {
+  flex: none;
+}
+.phone :is(.rps-invite-text, .ring-text) {
+  flex: 1 1 0;
+  min-width: 0;
+}
+/* atender ou recusar: dois botões largos, do tamanho do dedão */
+.phone :is(.rps-invite-actions, .ring-actions) {
+  flex: 1 1 100%;
+  display: flex;
+  gap: 10px;
+}
+.phone :is(.rps-invite-actions, .ring-actions) > button {
+  flex: 1;
+  height: 46px;
+  justify-content: center;
+}
+.phone :is(.rps.is-float, .chess-float) {
+  left: 10px;
+  right: 10px;
+  bottom: calc(76px + var(--safe-b));
+  width: auto;
+}
+.phone .rps:not(.is-float) {
+  bottom: calc(86px + var(--safe-b));
+  width: calc(100% - 20px);
+}
+
+/* membros no servidor: a pessoa em cima, o que dá para fazer com ela embaixo */
+.phone .member-admin {
+  max-height: none;
+}
+.phone .member-admin li {
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.phone .member-admin-who {
+  flex: 1 1 calc(100% - 60px);
+}
+.phone .member-admin li > .btn {
+  height: 38px;
+}
+.phone .member-admin li > .btn:first-of-type {
+  margin-left: 34px;
+}
+/* configurações do servidor: a folha fica do mesmo tamanho ao trocar de aba */
+.phone .modal.is-server {
+  height: 100%;
+}
+.phone .crop-stage {
+  margin: 0 auto;
+}
+
+/* opções lado a lado: nunca quebram a linha nem passam da tela */
+.touch .segmented button {
+  height: 36px;
+}
+.phone .segmented {
+  max-width: 100%;
+}
+.phone .segmented button {
+  padding: 0 clamp(6px, 2.6vw, 12px);
+  white-space: nowrap;
+}
+.phone .avatar-edit-actions {
+  min-width: 0;
+}
+.phone .settings-page .mono {
+  overflow-wrap: anywhere;
+}
+/* sem nada escrito não há o que enviar: o espaço fica para o texto */
+.touch .composer-send:disabled {
+  display: none;
+}
+/* pouca altura: o tabuleiro fica com o espaço da fila de pessoas */
+@media (max-height: 700px) {
+  .phone .stage-focus.is-chess > .stage-strip {
+    display: none;
+  }
+}
+@media (max-width: 359px) {
+  .phone .reach-row .segmented {
+    grid-column: 1 / -1;
+  }
+  .phone .chess-controls .btn svg,
+  .phone .access-kind svg {
+    display: none;
+  }
+}
+.phone .invite-code .mono {
+  white-space: nowrap;
+  font-size: clamp(18px, 6.6vw, 26px);
+  letter-spacing: clamp(0.06em, 0.4vw, 0.16em);
+}
+
+/* ------------------------------------------------------- celular deitado -- */
+/* falta altura e sobra largura: a fila de servidores volta para a esquerda */
+.flat .shell {
+  grid-template-columns: calc(72px + var(--safe-l)) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.flat .rail {
+  padding-left: var(--safe-l);
+}
+.flat .sidebar {
+  padding-right: var(--safe-r);
+}
+.flat .main,
+.flat .settings-nav,
+.flat .settings-content {
+  padding-left: var(--safe-l);
+  padding-right: var(--safe-r);
+}
+.flat :is(.chat-head, .stage-head, .sidebar-head) {
+  height: 44px;
+}
+.flat .user-panel {
+  height: calc(50px + var(--safe-b));
+}
+.flat .home-hello {
+  padding-top: 12px;
+}
+.flat .home-hello h1 {
+  font-size: 26px;
+}
+/* o palco usa a tela toda; o título e os botões ficam por cima */
+.flat .stage-head {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 4;
+  background: linear-gradient(color-mix(in srgb, var(--ink-0) 70%, transparent), transparent);
+  box-shadow: none;
+}
+.flat .stage-grid {
+  padding: 44px 12px calc(72px + var(--safe-b));
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+.flat .stage-grid .tile:not(.is-stream) {
+  aspect-ratio: 16 / 10;
+  max-height: 100%;
+}
+.flat .stage-focus {
+  padding: 0;
+}
+.flat .stage-focus:not(.is-chess) > .stage-strip {
+  display: none;
+}
+.flat .stage-focus > .tile.is-big {
+  border-radius: 0;
+}
+.flat .stage-focus.is-chess {
+  padding: 44px 10px 8px;
+}
+.flat .dock {
+  left: 50%;
+  right: auto;
+  width: min(440px, calc(100% - 20px));
+  bottom: calc(6px + var(--safe-b));
+  transform: translateX(-50%);
+  padding: 5px 7px 4px;
+}
+.flat :is(.dock-btn, .dock-leave) {
+  height: 38px;
+}
+.flat .modal-backdrop {
+  padding-top: calc(var(--safe-t) + 8px);
+}
+.flat .modal {
+  max-width: 560px;
+}
+.flat .radio {
+  inset: 0 0 0 auto;
+  width: min(380px, 100%);
+  padding-right: var(--safe-r);
+}

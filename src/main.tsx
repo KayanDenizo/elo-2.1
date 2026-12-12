@@ -30,6 +30,10 @@ import './styles/mate-edit.css';
 import './styles/board.css';
 import './styles/privacy.css';
 import './styles/postcard.css';
+import './styles/phone.css';
+import { startDevice } from './lib/device.ts';
+import { startBack } from './lib/back.ts';
+import { startTouch } from './lib/touch.ts';
 import { startShortcuts } from './lib/shortcuts.ts';
 import { watchShift } from './lib/shiftHeld.ts';
 
@@ -61,8 +65,11 @@ if (import.meta.env.DEV) {
   import('./lib/voice/denoise.ts').then((m) => ((window as any).__eloDev = { denoiseOffline: m.denoiseOffline }));
 }
 
+startDevice();
 startTheme();
 startA11y();
+startBack();
+startTouch();
 bootSession();
 startNotifications();
 startCalls();

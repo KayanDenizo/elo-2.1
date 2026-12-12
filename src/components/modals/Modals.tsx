@@ -34,6 +34,7 @@ import { MemberRoleChips, RolesEditor } from './RolesEditor.tsx';
 import { ServerMateEditor } from './ServerMateEditor.tsx';
 import { canI, isAbove, topFor } from '../../lib/perms.ts';
 import { Crown } from '@phosphor-icons/react';
+import { isTouch } from '../../lib/device.ts';
 
 export function Modals() {
   const current = useStore((s) => s.modal);
@@ -125,7 +126,7 @@ function NewDmModal({ onClose }: { onClose: () => void }) {
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => e.key === 'Enter' && list[0] && go(list[0].id)}
         aria-label="Buscar pessoa"
-        autoFocus
+        autoFocus={!isTouch()}
       />
       <ul className="dm-pick">
         {list.length === 0 && (
@@ -465,7 +466,7 @@ function ChannelModal({ onClose, serverId, type, channelId }: { onClose: () => v
           </div>
         )}
         <Field label="Nome" htmlFor="ch-name" error={error} hint={kind !== 'voice' && name ? `Vai ficar #${preview}` : undefined}>
-          <input id="ch-name" className="input" value={name} maxLength={LIMITS.channelNameMax} onChange={(e) => setName(e.target.value)} autoFocus />
+          <input id="ch-name" className="input" value={name} maxLength={LIMITS.channelNameMax} onChange={(e) => setName(e.target.value)} autoFocus={!isTouch()} />
         </Field>
         {kind !== 'voice' && (
           <Field label="Assunto (opcional)" htmlFor="ch-topic">
@@ -528,7 +529,7 @@ function ServerSettings({ onClose, serverId, initialTab, roleId }: { onClose: ()
       sub="configurações do servidor"
       onClose={onClose}
       width={tab === 'roles' ? 880 : 600}
-      className={tab === 'roles' ? 'is-roles' : ''}
+      className={`is-server${tab === 'roles' ? ' is-roles' : ''}`}
       footer={
         tab === 'overview' && can.overview ? (
           <>
@@ -767,7 +768,7 @@ function BanList({ serverId }: { serverId: ID }) {
     };
   }, [serverId]);
   if (!bans) return <p className="field-hint">carregando…</p>;
-  if (!bans.length) return <p className="field-hint">Ninguém foi banido. Para banir, use a aba Membros ou o botão direito na pessoa.</p>;
+  if (!bans.length) return <p className="field-hint">Ninguém foi banido. Para banir, use a aba Membros{isTouch() ? ', ou segure o dedo em cima da pessoa' : ' ou o botão direito na pessoa'}.</p>;
   return (
     <ul className="member-admin">
       {bans.map((b) => (

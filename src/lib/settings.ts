@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { ThemeColors } from './theme.ts';
+import { isTouch } from './device.ts';
 
 /**
  * De onde vem o som de uma transmissão:
@@ -131,8 +132,10 @@ const DEFAULTS: Settings = {
   sensitivity: 0.12,
   autoSensitivity: true,
   echoCancellation: true,
-  leakGuard: true,
-  noiseMode: 'ai',
+  // no celular não: ouvir o microfone mais duas vezes gasta bateria
+  leakGuard: !isTouch(),
+  // no celular, o filtro do próprio aparelho: já é bom e não gasta bateria
+  noiseMode: isTouch() ? 'standard' : 'ai',
   autoGainControl: true,
 
   streamAudioMode: 'app',

@@ -25,6 +25,7 @@ import type {
   VoiceState,
 } from '../../shared/protocol.ts';
 import { mentionsUser } from '../../shared/perms.ts';
+import { isPhone } from './device.ts';
 
 export type ServerMeta = Omit<Server, 'channels'>;
 
@@ -187,7 +188,11 @@ export interface State {
   lastChannel: Record<ID, ID>;
   modal: Modal | null;
   settingsOpen: SettingsSection | null;
+  /** Celular: configurações abertas na lista de páginas, e não numa delas. */
+  settingsList: boolean;
   memberList: boolean;
+  /** Membros como gaveta, nas telas em que a coluna não cabe ao lado. */
+  membersOpen: boolean;
   toasts: Toast[];
   menu: ContextMenuState | null;
   /** Mensagem sendo editada (só uma por vez, em qualquer canal). */
@@ -275,7 +280,9 @@ export const useStore = create<State>(() => ({
   lastChannel: savedUi.lastChannel,
   modal: null,
   settingsOpen: null,
+  settingsList: false,
   memberList: savedUi.memberList,
+  membersOpen: false,
   toasts: [],
   menu: null,
   editing: null,
@@ -470,8 +477,26 @@ export function goHome() {
   set({ view: { kind: 'home' } });
 }
 
+/** No celular, uma tela por vez: tem conversa (ou sala) aberta por cima da lista? */
+export const inPage = (view: View) => view.kind === 'dm' || (view.kind === 'server' && view.channelId !== null);
+
+/** Da conversa de volta para a lista de onde ela saiu. */
+export function goBack() {
+  const { view } = get();
+  if (view.kind === 'dm') set({ view: { kind: 'home' } });
+  else if (view.kind === 'server') set({ view: { ...view, channelId: null } });
+  set({ voiceChatOpen: false, radioOpen: false, membersOpen: false });
+}
+
+/** Sem dizer qual página: no celular, abre na lista delas. */
+export function openSettings(section?: SettingsSection) {
+  set({ settingsOpen: section ?? 'account', settingsList: !section && isPhone() });
+}
+
 export function openServer(serverId: ID) {
   const s = get();
+  // No celular o servidor abre na lista de canais: nada foi lido ainda.
+  if (isPhone()) return set({ view: { kind: 'server', serverId, channelId: null } });
   const channels = channelsOf(s, serverId);
   const remembered = s.lastChannel[serverId];
   const target =
@@ -555,6 +580,7 @@ export function signOutLocal() {
     view: { kind: 'home' },
     modal: null,
     settingsOpen: null,
+    membersOpen: false,
     menu: null,
   });
 }
@@ -817,7 +843,10 @@ export function applyEvent(e: ServerEvent) {
             : s.view;
         return { channels, history, tasks, voice, view };
       });
-      if (get().view.kind === 'server' && (get().view as any).channelId === null) openServer(e.serverId);
+      {
+        const { view } = get();
+        if (view.kind === 'server' && view.serverId === e.serverId && view.channelId === null) openServer(e.serverId);
+      }
       break;
     case 'server.create':
       addServer(e.server, e.members, e.users);

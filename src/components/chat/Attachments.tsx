@@ -13,6 +13,7 @@ import { create } from 'zustand';
 import { LIMITS, type Attachment, type ID } from '../../../shared/protocol.ts';
 import { uploadImage } from '../../lib/actions.ts';
 import { apiBase } from '../../lib/api.ts';
+import { useBack } from '../../lib/back.ts';
 import { openLightbox, toast, useStore } from '../../lib/store.ts';
 
 export const mediaUrl = (a: Pick<Attachment, 'url'>) => `${apiBase()}${a.url}`;
@@ -58,6 +59,7 @@ function MessageImage({ a, single }: { a: Attachment; single: boolean }) {
 // ------------------------------------------------------ tela cheia ------
 export function Lightbox() {
   const box = useStore((s) => s.lightbox);
+  useBack(Boolean(box), () => openLightbox(null));
   useEffect(() => {
     if (!box) return;
     const onKey = (e: KeyboardEvent) => {

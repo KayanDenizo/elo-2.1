@@ -4,6 +4,7 @@ import {
   Bell,
   Broadcast,
   Camera,
+  CaretLeft,
   CellTower,
   GameController,
   ImageSquare,
@@ -23,6 +24,8 @@ import { useShallow } from 'zustand/react/shallow';
 import { BANNER_SIZE, LIMITS, PORTAL_COLORS, VOICE_EFFECTS, type Crop as CropBox, type Me, type VoiceEffect } from '../../../shared/protocol.ts';
 import { signOut, updateMe, uploadProfileImage } from '../../lib/actions.ts';
 import { apiBase } from '../../lib/api.ts';
+import { useBack } from '../../lib/back.ts';
+import { canShareScreen, isTouch, useDevice } from '../../lib/device.ts';
 import { useCapabilities, useDevices } from '../../lib/hooks.ts';
 import { cropToBlob, imageToAvatar, openPicked, pickImage, type PickedImage } from '../../lib/image.ts';
 import { shrinkGif } from '../../lib/gif.ts';
@@ -77,15 +80,32 @@ const SECTIONS: { id: SettingsSection; label: string; icon: React.ReactNode; gro
  */
 let leaveGuard: (() => boolean) | null = null;
 const tryLeave = (then: () => void) => {
-  if (leaveGuard?.()) return;
+  if (leaveGuard?.()) return false;
   then();
+  return true;
 };
+
+/** O que não faz sentido neste aparelho fica fora da lista. */
+const fits = (id: SettingsSection) =>
+  id === 'overlay' ? Boolean(window.eloDesktop) : id === 'keys' ? !isTouch() : id === 'stream' ? canShareScreen() : true;
+/** Igual à troca de página do AppShell. */
+const PAGE_MS = 240;
 
 export function SettingsScreen() {
   const open = useStore((s) => s.settingsOpen);
   const isAdmin = useStore((s) => Boolean(s.me?.isAdmin));
   const openReports = useStore((s) => s.openReports);
   const { item: section, leaving } = usePresence(open);
+  // Celular: primeiro a lista, depois a página escolhida por cima dela.
+  const phone = useDevice((s) => s.phone);
+  const listing = useStore((s) => s.settingsList) && phone;
+  const pane = usePresence(listing ? null : section, PAGE_MS);
+  const viaList = useRef(false);
+  if (listing) viaList.current = true;
+  else if (!open) viaList.current = false;
+  const toList = () => tryLeave(() => setState({ settingsList: true }));
+  useBack(Boolean(open), () => close());
+  useBack(Boolean(open) && phone && !listing && viaList.current, toList);
   const dialog = useRef<HTMLDivElement>(null);
   useFocusTrap(dialog, Boolean(open));
   useEffect(() => {
@@ -96,21 +116,29 @@ export function SettingsScreen() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
+  const close = () => tryLeave(() => setState({ settingsOpen: null, settingsList: false }));
   if (!section) return null;
-  const close = () => tryLeave(() => setState({ settingsOpen: null }));
-  const go = (id: SettingsSection) => id !== section && tryLeave(() => setState({ settingsOpen: id }));
+  const go = (id: SettingsSection) => (id !== section || listing) && tryLeave(() => setState({ settingsOpen: id, settingsList: false }));
 
   return (
     <div ref={dialog} className={`settings${leaving ? ' is-leaving' : ''}`} role="dialog" aria-modal="true" aria-label="Configurações">
-      <nav className="settings-nav">
+      <nav className="settings-nav" aria-hidden={(phone && !listing) || undefined}>
         <div className="settings-nav-inner">
+          {phone && (
+            <header className="settings-bar is-list">
+              <h1>Configurações</h1>
+              <button onClick={close} aria-label="Fechar configurações">
+                <X size={20} weight="bold" />
+              </button>
+            </header>
+          )}
           {['Você', 'App'].map((group) => (
             <div key={group} className="settings-group">
               <p className="label">{group}</p>
-              {SECTIONS.filter((s) => s.group === group && (s.id !== 'overlay' || window.eloDesktop) && (s.id !== 'moderation' || isAdmin)).map((s) => (
-                <button key={s.id} className={`settings-link${section === s.id ? ' is-active' : ''}`} onClick={() => go(s.id)}>
+              {SECTIONS.filter((s) => s.group === group && fits(s.id) && (s.id !== 'moderation' || isAdmin)).map((s) => (
+                <button key={s.id} className={`settings-link${section === s.id && !phone ? ' is-active' : ''}`} onClick={() => go(s.id)}>
                   {s.icon}
-                  {s.label}
+                  <span>{s.label}</span>
                   {s.id === 'moderation' && openReports > 0 && <span className="settings-badge mono">{openReports}</span>}
                 </button>
               ))}
@@ -136,7 +164,16 @@ export function SettingsScreen() {
           </p>
         </div>
       </nav>
-      <div className="settings-content">
+      {pane.item && (
+      <div className={`settings-content${pane.leaving ? ' is-leaving' : ''}${viaList.current ? ' is-pushed' : ''}`} data-swipe-back={phone || undefined}>
+        {phone && (
+          <header className="settings-bar">
+            <button onClick={viaList.current ? toList : close}>
+              <CaretLeft size={20} weight="bold" />
+              {viaList.current ? 'Configurações' : 'Voltar'}
+            </button>
+          </header>
+        )}
         <div className="settings-page" key={section}>
           {section === 'account' && <AccountPage />}
           {section === 'privacy' && <PrivacyPage />}
@@ -156,6 +193,7 @@ export function SettingsScreen() {
           <Kbd>Esc</Kbd>
         </button>
       </div>
+      )}
     </div>
   );
 }
@@ -429,7 +467,7 @@ function AccountPage() {
   const errFor = (field: string) => (error?.field === field ? error.message : null);
 
   return (
-    <Page title="Meu perfil" lead="É assim que a galera te vê. A prévia ao lado muda enquanto você edita.">
+    <Page title="Meu perfil" lead="É assim que a galera te vê. A prévia muda enquanto você edita.">
       <div className="account">
         <div className="account-form">
           <Block title="Perfil">
@@ -800,7 +838,7 @@ const NOISE_OPTIONS: { value: NoiseMode; title: string; body: string; tag?: stri
   {
     value: 'ai',
     title: 'Forte (IA)',
-    body: 'Uma rede neural no seu PC separa a sua voz do resto: teclado, gente falando ao fundo, cachorro, ventilador. Nada sai do PC.',
+    body: 'Uma rede neural no seu aparelho separa a sua voz do resto: teclado, gente falando ao fundo, cachorro, ventilador. Nada do seu áudio é mandado para analisar.',
     tag: 'recomendado',
   },
   { value: 'standard', title: 'Padrão', body: 'O filtro do próprio navegador. Pega ruído constante (ventilador, chiado), mas deixa passar teclado e vozes.' },

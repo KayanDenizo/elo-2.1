@@ -19,6 +19,8 @@ import {
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { ID, VoiceState } from '../../../shared/protocol.ts';
+import { useBack } from '../../lib/back.ts';
+import { canShareScreen, useDevice } from '../../lib/device.ts';
 import { useSpeaking } from '../../lib/hooks.ts';
 import { useExiting, usePresence } from '../../lib/motion.ts';
 import { useSettings } from '../../lib/settings.ts';
@@ -38,6 +40,7 @@ import { boardSupported, openBoard, useBoard } from '../../lib/board.ts';
 import { GamesPanel, toggleGames, useGames, usePlaying } from './Games.tsx';
 import { RpsSpectator, RpsStage } from './Rps.tsx';
 import { VoiceChatPanel } from './VoiceChat.tsx';
+import { BackButton } from '../shell/BackButton.tsx';
 
 export const AUDIO_LABEL = {
   app: 'som só do app',
@@ -77,6 +80,7 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
     return (
       <div className="stage is-preview">
         <div className="stage-main">
+          <PhoneHead name={channel.name} />
           {leftAt > 0 && <StageFx key={leftAt} effect={myEffect} phase="out" color={myPortal} />}
           <div className="stage-preview">
             <p className="label">{server?.name}</p>
@@ -113,6 +117,7 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
     <div className={`stage${focused || table || arena || board ? ' is-focus' : ''}${duel ? ' has-rps' : ''}${table ? ' has-chess' : ''}`}>
       <div className="stage-main">
       <header className="stage-head">
+        <BackButton />
         <SpeakerHigh size={20} weight="fill" className="stage-head-icon" />
         <h1>{channel.name}</h1>
         <NowPlayingChip channelId={channelId} />
@@ -171,6 +176,18 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
   );
 }
 
+/** Antes de entrar na sala não há cabeçalho; no celular, é por ele que se volta. */
+function PhoneHead({ name }: { name: string }) {
+  if (!useDevice((s) => s.phone)) return null;
+  return (
+    <header className="stage-head">
+      <BackButton />
+      <SpeakerHigh size={20} weight="bold" className="stage-head-icon" />
+      <span className="stage-head-name">{name}</span>
+    </header>
+  );
+}
+
 /** Quanto dura o cartão sendo sugado pelo portal (tem que bater com o voice.css). */
 const TILE_LEAVE_MS = 1500;
 
@@ -188,8 +205,12 @@ function JoinPortal({ channelId }: { channelId: ID }) {
   return fresh ? <StageFx key={joinedAt} effect={effect} phase="in" color={color} /> : null;
 }
 
+/** A rádio e o chat da sala cobrem o palco (em vez de dividir o espaço com ele). */
+const usePanelsFloat = () => useDevice((s) => s.phone || (s.touch && s.narrow));
+
 function Radio({ channelId }: { channelId: ID }) {
   const open = useStore((s) => s.radioOpen);
+  useBack(usePanelsFloat() && open, () => setRadioPanel(false));
   const { item, leaving } = usePresence(open ? true : null, 200);
   if (!item) return null;
   return <RadioPanel channelId={channelId} leaving={leaving} onClose={() => setRadioPanel(false)} />;
@@ -197,6 +218,7 @@ function Radio({ channelId }: { channelId: ID }) {
 
 function VoiceChat({ channelId }: { channelId: ID }) {
   const open = useStore((s) => s.voiceChatOpen);
+  useBack(usePanelsFloat() && open, () => setVoiceChat(false));
   const { item, leaving } = usePresence(open ? true : null, 200);
   if (!item) return null;
   return <VoiceChatPanel channelId={channelId} leaving={leaving} onClose={() => setVoiceChat(false)} />;
@@ -389,13 +411,15 @@ export function Dock({ call = false }: { call?: boolean }) {
       <DockBtn label={camera ? 'Desligar câmera' : 'Ligar câmera'} on={camera} onClick={() => voice.toggleCamera()}>
         {camera ? <VideoCamera size={22} weight="fill" /> : <VideoCameraSlash size={22} weight="bold" />}
       </DockBtn>
-      <DockBtn
-        label={streaming ? 'Parar transmissão' : 'Transmitir'}
-        live={streaming}
-        onClick={() => (streaming ? voice.stopStream() : openModal({ kind: 'go-live' }))}
-      >
-        <MonitorArrowUp size={22} weight={streaming ? 'fill' : 'bold'} />
-      </DockBtn>
+      {canShareScreen() && (
+        <DockBtn
+          label={streaming ? 'Parar transmissão' : 'Transmitir'}
+          live={streaming}
+          onClick={() => (streaming ? voice.stopStream() : openModal({ kind: 'go-live' }))}
+        >
+          <MonitorArrowUp size={22} weight={streaming ? 'fill' : 'bold'} />
+        </DockBtn>
+      )}
       {!call && (
         <>
       <DockBtn label={chatOpen ? 'Esconder o chat' : chatUnread ? 'Chat da sala · mensagem nova' : 'Chat da sala'} on={chatOpen} dot={chatUnread} onClick={() => setVoiceChat(!chatOpen)}>

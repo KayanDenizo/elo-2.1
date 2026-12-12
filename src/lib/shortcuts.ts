@@ -1,7 +1,7 @@
 // Atalhos de teclado: o que cada um faz, qual é a tecla (a pessoa pode trocar) e,
 // no app instalado, os que continuam valendo com outra janela na frente.
 // Uma combinação é guardada assim: "Ctrl+Shift+KeyM".
-import { setState, channelsOf, get, openChannel } from './store.ts';
+import { setState, channelsOf, get, openChannel, openSettings } from './store.ts';
 import { settings, useSettings } from './settings.ts';
 import { useVoice, voice } from './voice/engine.ts';
 
@@ -34,7 +34,7 @@ export const SHORTCUTS: Shortcut[] = [
   { id: 'camera', label: 'Ligar / desligar a câmera', combo: null, run: () => inCall() && void voice.toggleCamera() },
   { id: 'prev', label: 'Canal de texto anterior', combo: 'Alt+ArrowUp', run: () => stepChannel(-1) },
   { id: 'next', label: 'Próximo canal de texto', combo: 'Alt+ArrowDown', run: () => stepChannel(1) },
-  { id: 'settings', label: 'Abrir configurações', combo: 'Ctrl+Comma', run: () => setState({ settingsOpen: 'account' }) },
+  { id: 'settings', label: 'Abrir configurações', combo: 'Ctrl+Comma', run: () => openSettings() },
 ];
 
 /** A tecla de agora: a que a pessoa escolheu ou a de fábrica. null = sem atalho. */

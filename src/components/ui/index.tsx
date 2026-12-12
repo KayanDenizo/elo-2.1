@@ -13,6 +13,8 @@ import {
 import type { PresenceStatus, PublicUser } from '../../../shared/protocol.ts';
 import { initials } from '../../lib/format.ts';
 import { USER_VOLUME_MAX } from '../../lib/settings.ts';
+import { useBack } from '../../lib/back.ts';
+import { isTouch } from '../../lib/device.ts';
 import { layers } from '../../lib/leaveChat.ts';
 import { useLeaving } from '../../lib/motion.ts';
 import { subscribeLevel } from '../../lib/voice/levels.ts';
@@ -442,6 +444,7 @@ export function Modal({
   const titleId = useId();
   const leaving = useLeaving();
   useFocusTrap(ref);
+  useBack(!leaving, onClose);
   const close = useRef(onClose);
   close.current = onClose;
 
@@ -464,7 +467,8 @@ export function Modal({
   useEffect(() => {
     const el = ref.current;
     if (!el || el.contains(document.activeElement)) return;
-    const field = el.querySelector<HTMLElement>('input:not([type=hidden]), textarea, select');
+    // com dedo não: o teclado subiria por cima da janela antes de dar para ler
+    const field = isTouch() ? null : el.querySelector<HTMLElement>('input:not([type=hidden]), textarea, select');
     (field ?? el).focus({ preventScroll: true });
   }, []);
 
@@ -480,9 +484,10 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        data-sheet
         style={{ width }}
       >
-        <header className="modal-head">
+        <header className="modal-head" data-grip>
           <div>
             <h2 id={titleId} className="modal-title">
               {title}
@@ -542,6 +547,7 @@ export function VuMeter({
 export function useDismiss(ref: React.RefObject<HTMLElement | null>, open: boolean, onClose: () => void, ignore?: React.RefObject<HTMLElement | null>) {
   const cb = useRef(onClose);
   cb.current = onClose;
+  useBack(open, onClose);
   useEffect(() => {
     if (!open) return;
     const onDown = (e: PointerEvent) => {
@@ -550,7 +556,7 @@ export function useDismiss(ref: React.RefObject<HTMLElement | null>, open: boole
       cb.current();
     };
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && (e.stopPropagation(), cb.current());
-    const onBlur = () => cb.current();
+    const onBlur = () => !isTouch() && cb.current();
     window.addEventListener('pointerdown', onDown, true);
     window.addEventListener('keydown', onKey);
     window.addEventListener('blur', onBlur);

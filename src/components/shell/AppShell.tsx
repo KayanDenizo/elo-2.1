@@ -1,21 +1,30 @@
-import { useEffect } from 'react';
-import { openServer, rememberedServer, useStore } from '../../lib/store.ts';
+import { useEffect, useRef } from 'react';
+import { useBack } from '../../lib/back.ts';
+import { useDevice } from '../../lib/device.ts';
+import { usePresence } from '../../lib/motion.ts';
+import { goBack, inPage, openServer, rememberedServer, setState, useStore, type View } from '../../lib/store.ts';
 import { ChatView } from '../chat/ChatView.tsx';
 import { DmView } from '../dm/DmView.tsx';
 import { HomeView } from '../home/HomeView.tsx';
 import { PaneGrip, usePaneStyle } from '../ui/PaneGrip.tsx';
 import { VoiceStage } from '../voice/VoiceStage.tsx';
 import { TasksView } from '../tasks/TasksView.tsx';
+import { useDismiss } from '../ui/index.tsx';
 import { MemberList } from './MemberList.tsx';
+import { OnAirBar } from './OnAirBar.tsx';
 import { ServerRail } from './ServerRail.tsx';
 import { HomeSidebar, ServerSidebar } from './Sidebar.tsx';
 
 let restored = false;
+/** Duração da troca de página no celular (igual ao phone.css). */
+const PAGE_MS = 240;
 
 export function AppShell() {
   const view = useStore((s) => s.view);
-  const channel = useStore((s) => (s.view.kind === 'server' && s.view.channelId ? s.channels[s.view.channelId] : null));
   const memberList = useStore((s) => s.memberList);
+  const phone = useDevice((s) => s.phone);
+  const narrow = useDevice((s) => s.narrow);
+  const touch = useDevice((s) => s.touch);
 
   // Volta para o último servidor aberto quando o app reabre.
   useEffect(() => {
@@ -25,37 +34,82 @@ export function AppShell() {
     if (last && useStore.getState().servers[last]) openServer(last);
   }, []);
 
+  useEffect(() => {
+    const s = useStore.getState();
+    // Celular e tablet em pé: a sala abre no palco, com o chat e a rádio fechados.
+    if (phone || (touch && narrow)) setState({ voiceChatOpen: false, radioOpen: false });
+    // A janela cresceu e a lista estava sozinha na tela: abre um canal ao lado.
+    if (!phone && s.view.kind === 'server' && !s.view.channelId) openServer(s.view.serverId);
+  }, [phone, touch && narrow]);
+
+  // No celular a conversa é uma página por cima da lista; ao sair, continua
+  // montada até terminar de deslizar.
+  const page = usePresence(!phone || inPage(view) ? view : null, PAGE_MS);
+  useBack(phone && inPage(view), goBack);
+
+  const channel = useStore((s) => (view.kind === 'server' && view.channelId ? s.channels[view.channelId] : null));
+  const hasMembers = view.kind === 'server' && channel?.type !== 'voice';
+  const beside = hasMembers && memberList && !narrow;
   const panes = usePaneStyle();
-  const showMembers = view.kind === 'server' && memberList && channel?.type !== 'voice';
 
   return (
-    <div className={`shell${showMembers ? ' with-members' : ''}`} style={panes}>
+    <div className={`shell${beside ? ' with-members' : ''}${phone && page.item && !page.leaving ? ' is-covered' : ''}`} style={panes}>
       <ServerRail />
       {view.kind === 'server' ? <ServerSidebar serverId={view.serverId} /> : <HomeSidebar />}
-      <main className="main">
-        {/* A chave troca a cada canal: o conteúdo novo entra com um fade curto. */}
-        <div className="view view-fade" key={view.kind === 'home' ? 'home' : view.kind === 'dm' ? view.threadId : (channel?.id ?? view.serverId)}>
-          {view.kind === 'home' ? (
-            <HomeView />
-          ) : view.kind === 'dm' ? (
-            <DmView threadId={view.threadId} />
-          ) : channel?.type === 'voice' ? (
-            <VoiceStage channelId={channel.id} />
-          ) : channel?.type === 'tasks' ? (
-            <TasksView channelId={channel.id} />
-          ) : channel ? (
-            <ChatView channelId={channel.id} />
-          ) : (
-            <div className="empty-main">
-              <p className="label">sem canais</p>
-              <p>Esse servidor ainda não tem canal de texto.</p>
-            </div>
-          )}
+      {page.item && (
+        <main className={`main${page.leaving ? ' is-leaving' : ''}`} data-swipe-back={phone || undefined}>
+          {phone && <OnAirBar view={page.item} />}
+          <Page view={page.item} />
+        </main>
+      )}
+      {beside && <MemberList serverId={view.serverId} />}
+      {hasMembers && narrow && <MembersDrawer serverId={view.serverId} />}
+      {!phone && <PaneGrip pane="sidebar" label="Largura da lista de canais" />}
+      {beside && <PaneGrip pane="members" label="Largura da lista de membros" />}
+    </div>
+  );
+}
+
+function Page({ view }: { view: View }) {
+  const channel = useStore((s) => (view.kind === 'server' && view.channelId ? s.channels[view.channelId] : null));
+  return (
+    // A chave troca a cada canal: o conteúdo novo entra com um fade curto.
+    <div className="view view-fade" key={view.kind === 'home' ? 'home' : view.kind === 'dm' ? view.threadId : (channel?.id ?? view.serverId)}>
+      {view.kind === 'home' ? (
+        <HomeView />
+      ) : view.kind === 'dm' ? (
+        <DmView threadId={view.threadId} />
+      ) : channel?.type === 'voice' ? (
+        <VoiceStage channelId={channel.id} />
+      ) : channel?.type === 'tasks' ? (
+        <TasksView channelId={channel.id} />
+      ) : channel ? (
+        <ChatView channelId={channel.id} />
+      ) : (
+        <div className="empty-main">
+          <p className="label">sem canais</p>
+          <p>Esse servidor ainda não tem canal de texto.</p>
         </div>
-      </main>
-      {showMembers && <MemberList serverId={view.serverId} />}
-      <PaneGrip pane="sidebar" label="Largura da lista de canais" />
-      {showMembers && <PaneGrip pane="members" label="Largura da lista de membros" />}
+      )}
+    </div>
+  );
+}
+
+/** Onde a coluna de membros não cabe, ela entra pela direita, por cima. */
+function MembersDrawer({ serverId }: { serverId: string }) {
+  const open = useStore((s) => s.membersOpen);
+  const { item, leaving } = usePresence(open ? true : null, PAGE_MS);
+  const ref = useRef<HTMLDivElement>(null);
+  const close = () => setState({ membersOpen: false });
+  useDismiss(ref, open, close);
+  // trocou de canal (ou saiu): não reabre sozinha depois
+  useEffect(() => close, []);
+  if (!item) return null;
+  return (
+    <div className={`drawer${leaving ? ' is-leaving' : ''}`}>
+      <div ref={ref} className="drawer-panel" role="dialog" aria-label="Membros" data-swipe-back>
+        <MemberList serverId={serverId} />
+      </div>
     </div>
   );
 }

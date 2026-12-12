@@ -6,6 +6,8 @@ import { useShallow } from 'zustand/react/shallow';
 import { LIMITS, type ID, type ServerRole } from '../../../shared/protocol.ts';
 import { ALL_PERMS, byHierarchy, cleanRoleName, DEFAULT_BASE_PERMS, PERM, PERM_GROUPS, ROLE_PRESETS, type PermKey } from '../../../shared/perms.ts';
 import { createRole, deleteRole, reorderRoles, setBasePerms, setMemberHasRole, updateRole } from '../../lib/actions.ts';
+import { useDevice } from '../../lib/device.ts';
+import { fingerDrag } from '../../lib/fingerDrag.ts';
 import { canEditRole, isAbove, memberRoles, myPerms, roleMemberIds, topFor } from '../../lib/perms.ts';
 import { get, nameOf, toast, useStore } from '../../lib/store.ts';
 import { Avatar, Button, Switch } from '../ui/index.tsx';
@@ -23,6 +25,7 @@ export function RolesEditor({ serverId, initialRole }: { serverId: ID; initialRo
   // ordem local enquanto arrasta (o servidor confirma ao soltar)
   const [dragOrder, setDragOrder] = useState<ID[] | null>(null);
   const dragging = useRef<ID | null>(null);
+  const touch = useDevice((s) => s.touch);
 
   // cargo apagado por outra pessoa: volta para "todos"
   useEffect(() => {
@@ -93,6 +96,7 @@ export function RolesEditor({ serverId, initialRole }: { serverId: ID; initialRo
             return (
               <li
                 key={r.id}
+                data-sort={r.id}
                 className={`ladder-item${dragging.current === r.id ? ' is-dragging' : ''}`}
                 onDragOver={(e) => onDragOver(e, i)}
                 onDrop={(e) => e.preventDefault()}
@@ -100,7 +104,7 @@ export function RolesEditor({ serverId, initialRole }: { serverId: ID; initialRo
                 <button
                   className={`ladder-row${sel === r.id ? ' is-sel' : ''}${locked ? ' is-locked' : ''}`}
                   style={r.color ? ({ '--rc': r.color } as CSSProperties) : undefined}
-                  draggable={!locked}
+                  draggable={!locked && !touch}
                   onDragStart={(e) => onDragStart(e, r.id)}
                   onDragEnd={onDragEnd}
                   onClick={() => setSel(r.id)}
@@ -108,7 +112,32 @@ export function RolesEditor({ serverId, initialRole }: { serverId: ID; initialRo
                   aria-label={`${r.name}, ${i + 1}º na hierarquia${locked ? ', trancado' : ''}`}
                   title={locked ? 'No seu nível ou acima: só dá para ver.' : 'Arraste (ou Alt + ↑/↓) para mudar o lugar.'}
                 >
-                  {locked ? <LockSimple size={13} weight="bold" className="ladder-grip" /> : <DotsSixVertical size={15} weight="bold" className="ladder-grip" />}
+                  {locked ? <LockSimple size={13} weight="bold" className="ladder-grip" /> : (
+                    <span
+                      className="ladder-grip"
+                      data-own-drag
+                      onPointerDown={(e) => {
+                        if (e.pointerType !== 'touch') return;
+                        dragging.current = r.id;
+                        let next = order;
+                        setDragOrder(order);
+                        fingerDrag(e, '.roles-ladder', {
+                          over: (id) => {
+                            if (id === r.id) return;
+                            next = moveTo(r.id, next.indexOf(id));
+                            setDragOrder(next);
+                          },
+                          end: (drop) => {
+                            dragging.current = null;
+                            setDragOrder(null);
+                            if (drop && next.some((x, k) => x !== order[k])) commit(next);
+                          },
+                        });
+                      }}
+                    >
+                      <DotsSixVertical size={15} weight="bold" />
+                    </span>
+                  )}
                   <span className="role-dot" />
                   <span className="ladder-name">{r.name}</span>
                   <RoleCount serverId={serverId} roleId={r.id} />

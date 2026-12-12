@@ -13,6 +13,7 @@ import { DropOverlay, useImageDrop } from '../chat/Attachments.tsx';
 import { Composer, MessageList } from '../chat/ChatView.tsx';
 import { HeadNews } from '../shell/WhatsNew.tsx';
 import { Avatar, Button } from '../ui/index.tsx';
+import { BackButton } from '../shell/BackButton.tsx';
 import { CallButton, CallStage } from './Call.tsx';
 
 export function DmView({ threadId }: { threadId: ID }) {
@@ -45,6 +46,7 @@ export function DmView({ threadId }: { threadId: ID }) {
     <div className="chat is-dm" {...(blocked ? {} : drop.props)}>
       <DropOverlay on={drop.over && !blocked} where={`para ${name}`} />
       <header className="chat-head">
+        <BackButton />
         <button className="dm-head" onClick={() => openModal({ kind: 'profile', userId: thread.userId })}>
           <Avatar user={user} size={28} status={status} ring="var(--ink-2)" />
           <h1 className="chat-title">{name}</h1>

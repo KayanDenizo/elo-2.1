@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import { Check, LockSimple } from '@phosphor-icons/react';
+import { ArrowDown, ArrowUp, Check, LockSimple, SpeakerHigh } from '@phosphor-icons/react';
 import { useShallow } from 'zustand/react/shallow';
 import { byHierarchy, decodeRoleMentions } from '../../../shared/perms.ts';
 import { canEditRole, canI, isAbove, roleMemberIds } from '../../lib/perms.ts';
@@ -8,22 +8,28 @@ import { askBlock, setBlocked } from '../../lib/safety.ts';
 import { challenge, myRpsGame, rpsSeats } from '../../lib/rps.ts';
 import { challengeChess, myChessGame } from '../../lib/chess.ts';
 import { settings, useSettings } from '../../lib/settings.ts';
+import { useBack } from '../../lib/back.ts';
+import { isTouch, useSheets } from '../../lib/device.ts';
 import { usePresence } from '../../lib/motion.ts';
 import { callUser } from '../../lib/calls.ts';
-import { callThread, get, markRead, nameOf, openMenu, openModal, setState, toast, useStore, channelsOf } from '../../lib/store.ts';
+import { moveToRoom, nudge, sectionOf, siblings } from '../../lib/order.ts';
+import { callThread, get, markRead, nameOf, openChannel, openMenu, openModal, setState, setVoiceChat, toast, useStore, channelsOf, type ContextMenuState } from '../../lib/store.ts';
 import { startReply } from '../chat/Reply.tsx';
 import { useVoice } from '../../lib/voice/engine.ts';
-import { Avatar, UserVolumeSlider } from '../ui/index.tsx';
+import { Avatar, ServerIcon, UserVolumeSlider } from '../ui/index.tsx';
 
 export function ContextMenu() {
   const current = useStore((s) => s.menu);
   const { item: menu, leaving } = usePresence(current, 120);
   const ref = useRef<HTMLDivElement>(null);
+  // No celular o menu não nasce no ponto tocado: sobe da beirada, no alcance do polegar.
+  const sheet = useSheets();
+  useBack(Boolean(current), () => openMenu(null));
   const [pos, setPos] = useState<{ x: number; y: number; flipY: boolean } | null>(null);
 
   // Mede antes de pintar: o menu nunca aparece cortado na borda da janela.
   useLayoutEffect(() => {
-    if (!current || !ref.current) return;
+    if (!current || !ref.current || sheet) return;
     const r = ref.current.getBoundingClientRect();
     const flipX = current.x + r.width > window.innerWidth - 8;
     const flipY = current.y + r.height > window.innerHeight - 8;
@@ -32,7 +38,7 @@ export function ContextMenu() {
       y: flipY ? Math.max(8, window.innerHeight - r.height - 8) : current.y,
       flipY,
     });
-  }, [current]);
+  }, [current, sheet]);
 
   useEffect(() => {
     if (!current) return;
@@ -60,30 +66,34 @@ export function ContextMenu() {
       const next = e.key === 'ArrowDown' ? (i + 1) % items.length : (i - 1 + items.length) % items.length;
       items[i < 0 ? (e.key === 'ArrowDown' ? 0 : items.length - 1) : next].focus();
     };
+    window.addEventListener('keydown', onKey, true);
+    // A folha fecha tocando no fundo; recolher o teclado ou girar a tela não a fecha.
+    if (sheet) return () => window.removeEventListener('keydown', onKey, true);
     window.addEventListener('pointerdown', close, true);
     window.addEventListener('blur', close);
     window.addEventListener('resize', close);
-    window.addEventListener('keydown', onKey, true);
     return () => {
       window.removeEventListener('pointerdown', close, true);
       window.removeEventListener('blur', close);
       window.removeEventListener('resize', close);
       window.removeEventListener('keydown', onKey, true);
     };
-  }, [current]);
+  }, [current, sheet]);
 
   if (!menu) return null;
   const done = () => openMenu(null);
 
-  return (
+  const box = (
     <div
       ref={ref}
       key={`${menu.kind}:${menu.id}:${menu.x}:${menu.y}`}
-      className={`menu${pos?.flipY ? ' is-up' : ''}${leaving ? ' is-leaving' : ''}${pos ? '' : ' is-measuring'}`}
+      className={`menu${sheet ? ' is-sheet' : pos?.flipY ? ' is-up' : ''}${leaving ? ' is-leaving' : ''}${pos || sheet ? '' : ' is-measuring'}`}
       role="menu"
-      style={{ left: pos?.x ?? menu.x, top: pos?.y ?? menu.y }}
+      data-sheet={sheet || undefined}
+      style={sheet ? undefined : { left: pos?.x ?? menu.x, top: pos?.y ?? menu.y }}
       onContextMenu={(e) => e.preventDefault()}
     >
+      {sheet && <MenuSubject menu={menu} />}
       {menu.kind === 'user' && <UserMenu userId={menu.id} serverId={menu.serverId} fromCard={menu.fromCard} done={done} />}
       {menu.kind === 'message' && <MessageMenu messageId={menu.id} done={done} />}
       {menu.kind === 'channel' && <ChannelMenu channelId={menu.id} done={done} />}
@@ -91,7 +101,60 @@ export function ContextMenu() {
       {menu.kind === 'role' && menu.serverId && <RoleMenu roleId={menu.id} serverId={menu.serverId} done={done} />}
     </div>
   );
+  if (!sheet) return box;
+  return (
+    <div className={`sheet-backdrop${leaving ? ' is-leaving' : ''}`} onClick={(e) => e.target === e.currentTarget && done()}>
+      {box}
+    </div>
+  );
 }
+
+/** Longe do ponto tocado, o menu precisa dizer sobre o que ele é. */
+function MenuSubject({ menu }: { menu: ContextMenuState }) {
+  const s = get();
+  let face: React.ReactNode = null;
+  let title = '';
+  let sub = '';
+  if (menu.kind === 'user') {
+    const u = s.users[menu.id];
+    face = <Avatar user={u} size={34} status={s.presence[menu.id] ?? 'offline'} ring="var(--ink-1)" />;
+    title = nameOf(s, menu.id, menu.serverId);
+    sub = u ? `@${u.username}` : '';
+  } else if (menu.kind === 'message') {
+    const m = findMessage(menu.id);
+    if (m) {
+      face = <Avatar user={s.users[m.authorId]} size={34} ring="var(--ink-1)" />;
+      title = nameOf(s, m.authorId, s.channels[m.channelId]?.serverId);
+      sub = m.gif ? 'GIF' : m.content.replace(/\s+/g, ' ').slice(0, 120) || (m.attachments?.length ? 'imagem' : '');
+    }
+  } else if (menu.kind === 'channel') {
+    const ch = s.channels[menu.id];
+    title = ch ? (ch.type === 'voice' ? ch.name : `#${ch.name}`) : '';
+    sub = ch ? (s.servers[ch.serverId]?.name ?? '') : '';
+  } else if (menu.kind === 'server') {
+    const srv = s.servers[menu.id];
+    if (srv) face = <ServerIcon server={srv} size={34} />;
+    title = srv?.name ?? '';
+  }
+  return (
+    <div className="sheet-grip" data-grip>
+      {title && (
+        <div className="sheet-subject">
+          {face}
+          <span className="sheet-subject-text">
+            <strong>{title}</strong>
+            {sub && <small>{sub}</small>}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const findMessage = (id: string) =>
+  Object.values(get().history)
+    .flatMap((h) => h.items)
+    .find((m) => m.id === id);
 
 function Item({ children, onClick, danger }: { children: React.ReactNode; onClick: () => void; danger?: boolean }) {
   return (
@@ -102,6 +165,7 @@ function Item({ children, onClick, danger }: { children: React.ReactNode; onClic
 }
 
 function UserMenu({ userId, serverId, fromCard, done }: { userId: string; serverId?: string; fromCard?: boolean; done: () => void }) {
+  const sheet = useSheets();
   const user = useStore((s) => s.users[userId]);
   const me = useStore((s) => s.me);
   const name = useStore((s) => nameOf(s, userId, serverId));
@@ -157,6 +221,7 @@ function UserMenu({ userId, serverId, fromCard, done }: { userId: string; server
       {serverId && target && canNick && (
         <Item onClick={() => (done(), openModal({ kind: 'nick', serverId, userId }))}>{isMe ? 'Mudar meu apelido' : 'Mudar apelido'}</Item>
       )}
+      {sheet && serverId && !isMe && <RoomItems userId={userId} serverId={serverId} done={done} />}
       {serverId && target && <RoleToggles serverId={serverId} userId={userId} />}
       {!isMe && (
         <>
@@ -286,9 +351,7 @@ function RoleMenu({ roleId, serverId, done }: { roleId: string; serverId: string
 
 function MessageMenu({ messageId, done }: { messageId: string; done: () => void }) {
   const s = get();
-  const msg = Object.values(s.history)
-    .flatMap((h) => h.items)
-    .find((m) => m.id === messageId);
+  const msg = findMessage(messageId);
   if (!msg) return null;
   const ch = s.channels[msg.channelId];
   const mine = msg.authorId === s.me?.id;
@@ -335,7 +398,10 @@ function MessageMenu({ messageId, done }: { messageId: string; done: () => void 
           danger
           onClick={() => {
             done();
-            deleteMessage(msg.id).catch((e) => toast(e.message, 'error'));
+            const del = () => deleteMessage(msg.id);
+            // com o dedo é fácil esbarrar: pergunta antes
+            if (isTouch()) openModal({ kind: 'confirm', title: 'Apagar mensagem?', body: 'Some para todo mundo e não tem volta.', confirm: 'Apagar', danger: true, onConfirm: del });
+            else del().catch((e) => toast(e.message, 'error'));
           }}
         >
           Apagar mensagem
@@ -345,13 +411,68 @@ function MessageMenu({ messageId, done }: { messageId: string; done: () => void 
   );
 }
 
+/** Celular: no lugar de arrastar, subir e descer um lugar por toque (o menu continua aberto). */
+function MoveItems({ channelId }: { channelId: string }) {
+  const ch = useStore((s) => s.channels[channelId]);
+  const pinned = useStore((s) => s.pins.includes(channelId));
+  const manage = useStore((s) => (ch ? canI(s, ch.serverId, 'manageChannels') : false));
+  useStore((s) => s.pins);
+  useStore((s) => s.channels);
+  if (!ch || (!pinned && !manage)) return null;
+  const section = pinned ? 'pinned' : sectionOf(ch.type);
+  const list = siblings(ch, section).filter((id) => pinned || id === ch.id || !get().pins.includes(id));
+  if (list.length < 2) return null;
+  const at = list.indexOf(ch.id);
+  return (
+    <div className="menu-pair">
+      <button role="menuitem" className="menu-item" disabled={at <= 0} onClick={() => nudge(ch, section, -1)}>
+        <ArrowUp size={16} weight="bold" /> Subir
+      </button>
+      <button role="menuitem" className="menu-item" disabled={at >= list.length - 1} onClick={() => nudge(ch, section, 1)}>
+        <ArrowDown size={16} weight="bold" /> Descer
+      </button>
+    </div>
+  );
+}
+
+/** Celular: no lugar de arrastar a pessoa para outra sala. */
+function RoomItems({ userId, serverId, done }: { userId: string; serverId: string; done: () => void }) {
+  const at = useStore((s) => Object.values(s.voice).find((v) => v.userId === userId && v.serverId === serverId) ?? null);
+  const allowed = useStore((s) => canI(s, serverId, 'moveMembers'));
+  const rooms = useStore(useShallow((s) => channelsOf(s, serverId).filter((c) => c.type === 'voice' && c.id !== at?.channelId)));
+  if (!at || !allowed || !rooms.length) return null;
+  return (
+    <>
+      <div className="menu-sep" />
+      <div className="menu-block">
+        <span className="label">levar para</span>
+        <div className="menu-rooms">
+          {rooms.map((c) => (
+            <button key={c.id} role="menuitem" onClick={() => (done(), moveToRoom(at, c.id))}>
+              <SpeakerHigh size={14} weight="bold" /> {c.name}
+            </button>
+          ))}
+        </div>
+      </div>
+    </>
+  );
+}
+
 function ChannelMenu({ channelId, done }: { channelId: string; done: () => void }) {
+  const sheet = useSheets();
   const ch = useStore((s) => s.channels[channelId]);
   const manage = useStore((s) => (ch ? canI(s, ch.serverId, 'manageChannels') : false));
   const pinned = useStore((s) => s.pins.includes(channelId));
   if (!ch) return null;
   return (
     <>
+      {sheet && <MoveItems channelId={ch.id} />}
+      {sheet && ch.type === 'voice' && (
+        <>
+          <Item onClick={() => (done(), setVoiceChat(true), openChannel(ch.id))}>Abrir o chat da sala</Item>
+          <Item onClick={() => (done(), openModal({ kind: 'invite', serverId: ch.serverId }))}>Convidar pessoas</Item>
+        </>
+      )}
       <Item onClick={() => (done(), togglePin(ch.id))}>{pinned ? 'Desafixar' : 'Fixar no topo'}</Item>
       <Item onClick={() => (markRead(ch.id), done())}>{ch.type === 'voice' ? 'Marcar chat como lido' : 'Marcar como lido'}</Item>
       {manage && (

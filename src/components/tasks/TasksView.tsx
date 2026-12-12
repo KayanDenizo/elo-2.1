@@ -10,6 +10,9 @@ import { addTask, deleteTask, editTask, loadTasks, moveTask, toggleTask } from '
 import { nameOf, toast, useStore } from '../../lib/store.ts';
 import { canI } from '../../lib/perms.ts';
 import { HeadNews } from '../shell/WhatsNew.tsx';
+import { useDevice } from '../../lib/device.ts';
+import { fingerDrag } from '../../lib/fingerDrag.ts';
+import { BackButton } from '../shell/BackButton.tsx';
 
 const day = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'short' });
 const fail = (err: unknown) => toast((err as Error).message || 'Não deu certo agora.', 'error');
@@ -23,7 +26,10 @@ export function TasksView({ channelId }: { channelId: ID }) {
   const [draft, setDraft] = useState('');
   const [adding, setAdding] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const touch = useDevice((s) => s.touch);
   const [drag, setDrag] = useState<ID | null>(null);
+  // arrastando com o dedo: onde a tarefa cairia agora
+  const [finger, setFinger] = useState<{ id: ID; after: boolean } | null>(null);
 
   useEffect(() => {
     loadTasks(channelId).catch(fail);
@@ -47,6 +53,12 @@ export function TasksView({ channelId }: { channelId: ID }) {
     moveTask(task, before?.id ?? null).catch(fail);
   };
 
+  /** Solta a tarefa `id` antes ou depois de outra. */
+  const dropAt = (id: ID, target: ID, after: boolean) => {
+    const at = shown.filter((x) => x.id !== id).findIndex((x) => x.id === target);
+    if (at >= 0) moveTo(id, at + (after ? 1 : 0));
+  };
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const text = draft.trim();
@@ -66,6 +78,7 @@ export function TasksView({ channelId }: { channelId: ID }) {
   return (
     <div className="tasks">
       <header className="chat-head tasks-head">
+        <BackButton />
         <ListChecks size={20} weight="bold" className="tasks-head-icon" />
         <h1 className="chat-title">{channel.name}</h1>
         {channel.topic && <span className="tasks-topic">{channel.topic}</span>}
@@ -106,9 +119,25 @@ export function TasksView({ channelId }: { channelId: ID }) {
                   onStep={(by) => moveTo(t.id, i + by)}
                   onDropHere={(after) => {
                     if (!drag) return;
-                    const at = shown.filter((x) => x.id !== drag).findIndex((x) => x.id === t.id);
                     setDrag(null);
-                    moveTo(drag, at + (after ? 1 : 0));
+                    dropAt(drag, t.id, after);
+                  }}
+                  mark={finger?.id === t.id && drag !== t.id ? (finger.after ? 'after' : 'before') : null}
+                  onFinger={(e) => {
+                    if (e.pointerType !== 'touch') return;
+                    let last: { id: ID; after: boolean } | null = null;
+                    setDrag(t.id);
+                    fingerDrag(e, '.tasks-scroll', {
+                      over: (id, after) => {
+                        if (last?.id === id && last.after === after) return;
+                        setFinger((last = { id, after }));
+                      },
+                      end: (drop) => {
+                        setDrag(null);
+                        setFinger(null);
+                        if (drop && last && last.id !== t.id) dropAt(t.id, last.id, last.after);
+                      },
+                    });
                   }}
                 />
               ))}
@@ -123,7 +152,8 @@ export function TasksView({ channelId }: { channelId: ID }) {
               value={draft}
               maxLength={LIMITS.taskMax}
               onChange={(e) => setDraft(e.target.value)}
-              placeholder="Nova tarefa (Enter adiciona)"
+              placeholder={touch ? 'Nova tarefa' : 'Nova tarefa (Enter adiciona)'}
+              enterKeyHint="done"
               aria-label="Nova tarefa"
               disabled={adding}
             />
@@ -142,9 +172,13 @@ interface RowProps {
   onDrag: (id: ID | null) => void;
   onStep: (by: -1 | 1) => void;
   onDropHere: (after: boolean) => void;
+  /** linha onde cairia, arrastando com o dedo */
+  mark: 'before' | 'after' | null;
+  onFinger: (e: React.PointerEvent<HTMLElement>) => void;
 }
 
-function TaskRow({ task, editable, drag, onDrag, onStep, onDropHere }: RowProps) {
+function TaskRow({ task, editable, drag, onDrag, onStep, onDropHere, mark, onFinger }: RowProps) {
+  const touch = useDevice((s) => s.touch);
   const row = useRef<HTMLLIElement>(null);
   const [edge, setEdge] = useState<'before' | 'after' | null>(null);
   const over = drag !== null && drag !== task.id;
@@ -190,7 +224,8 @@ function TaskRow({ task, editable, drag, onDrag, onStep, onDropHere }: RowProps)
   return (
     <li
       ref={row}
-      className={`task${task.done ? ' is-done' : ''}${drag === task.id ? ' is-dragging' : ''}${over && edge ? ` is-drop-${edge}` : ''}`}
+      data-sort={task.id}
+      className={`task${task.done ? ' is-done' : ''}${drag === task.id ? ' is-dragging' : ''}${mark ? ` is-drop-${mark}` : over && edge ? ` is-drop-${edge}` : ''}`}
       onDragOver={(e) => {
         if (!over) return;
         e.preventDefault();
@@ -213,7 +248,9 @@ function TaskRow({ task, editable, drag, onDrag, onStep, onDropHere }: RowProps)
           className="task-grip"
           aria-label={`Mudar ${task.text} de lugar. Alt, Shift e seta para cima ou para baixo`}
           data-tip="Arraste para mudar de lugar"
-          draggable
+          data-own-drag
+          draggable={!touch}
+          onPointerDown={onFinger}
           onDragStart={(e: DragEvent) => {
             e.dataTransfer.effectAllowed = 'move';
             e.dataTransfer.setData('application/x-sintonia-task', task.id);

@@ -10,6 +10,7 @@ import { openModal, toast, useStore } from '../../lib/store.ts';
 import { Block, Page } from '../settings/parts.tsx';
 import { Avatar, Button, Field } from '../ui/index.tsx';
 import { PrivacyLink, TermsLink } from './TermsGate.tsx';
+import { isTouch } from '../../lib/device.ts';
 
 export function SecurityPage() {
   const me = useStore((s) => s.me)!;
@@ -120,7 +121,7 @@ function BlockedList() {
   return (
     <Block title="Pessoas bloqueadas">
       {ids.length === 0 ? (
-        <p className="field-hint">Ninguém. Para bloquear, clique com o botão direito na pessoa ou abra o perfil dela.</p>
+        <p className="field-hint">Ninguém. Para bloquear, {isTouch() ? 'segure o dedo em cima da pessoa' : 'clique com o botão direito na pessoa'} ou abra o perfil dela.</p>
       ) : (
         <ul className="member-admin">
           {ids.map((id, i) => (

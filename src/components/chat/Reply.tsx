@@ -5,6 +5,7 @@ import type { ID, ReplyRef } from '../../../shared/protocol.ts';
 import { decodeRoleMentions } from '../../../shared/perms.ts';
 import { goToMessage, replyRef } from '../../lib/actions.ts';
 import { get, nameOf, setReplying, useStore, type ChatMessage } from '../../lib/store.ts';
+import { setSwipeReply } from '../../lib/touch.ts';
 import { Avatar, IconButton } from '../ui/index.tsx';
 
 /** Começa a responder esta mensagem. */
@@ -12,6 +13,14 @@ export function startReply(m: ChatMessage) {
   // avisar já vem ligado, menos quando respondo a mim mesmo
   setReplying(m.channelId, { ref: replyRef(m), ping: m.authorId !== get().me?.id });
 }
+
+// Arrastar a mensagem para a esquerda (celular) também responde.
+setSwipeReply((id) => {
+  const s = get();
+  const here = s.view.kind === 'dm' ? s.view.threadId : s.view.kind === 'server' ? s.view.channelId : null;
+  const m = here && s.history[here]?.items.find((x) => x.id === id);
+  if (m) startReply(m);
+});
 
 /** Uma linha só, sem as marcas do markdown e sem entregar spoiler. */
 function plain(text: string) {

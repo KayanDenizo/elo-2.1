@@ -4,11 +4,13 @@ import { useShallow } from 'zustand/react/shallow';
 import { LIMITS, type Gif, type ID } from '../../../shared/protocol.ts';
 import { backToLatest, deleteMessage, editMessage, loadMessages, loadNewer, sendMessage, togglePin } from '../../lib/actions.ts';
 import { fmtDay, fmtFull, fmtStamp, fmtTime, sameDay } from '../../lib/format.ts';
+import { isTouch, useDevice } from '../../lib/device.ts';
 import { reducedMotion, usePresence } from '../../lib/motion.ts';
 import { useSettings } from '../../lib/settings.ts';
 import { send } from '../../lib/socket.ts';
 import { get, markRead, nameOf, openMenu, openModal, pingsMe, setReplying, setState, takeUnreadMarker, toast, useStore, type ChatMessage } from '../../lib/store.ts';
 import { HeadNews } from '../shell/WhatsNew.tsx';
+import { BackButton } from '../shell/BackButton.tsx';
 import { Avatar, IconButton } from '../ui/index.tsx';
 import { AttachButton, DropOverlay, MessageImages, PendingTray, addImages, takeReadyImages, useImageDrop, usePendingImages } from './Attachments.tsx';
 import { pickImages } from '../../lib/image.ts';
@@ -29,7 +31,9 @@ const drafts = new Map<ID, string>();
 
 export function ChatView({ channelId }: { channelId: ID }) {
   const channel = useStore((s) => s.channels[channelId]);
-  const memberList = useStore((s) => s.memberList);
+  // tela estreita: em vez de coluna ao lado, gaveta
+  const narrow = useDevice((s) => s.narrow);
+  const membersShown = useStore((s) => (narrow ? s.membersOpen : s.memberList));
   // Onde a pessoa tinha parado — capturado uma vez, ao abrir o canal.
   const [marker] = useState(() => takeUnreadMarker(channelId));
 
@@ -58,6 +62,7 @@ export function ChatView({ channelId }: { channelId: ID }) {
     <div className="chat" {...drop.props}>
       <DropOverlay on={drop.over} where={`em #${channel.name}`} />
       <header className={`chat-head${news ? ' is-news' : ''}`}>
+        <BackButton />
         {news ? (
           <Megaphone size={20} weight="fill" className="chat-head-icon" aria-label="novidades da Sintonia" />
         ) : (
@@ -78,10 +83,10 @@ export function ChatView({ channelId }: { channelId: ID }) {
           <PushPin size={19} weight={pinned ? 'fill' : 'bold'} />
         </IconButton>
         <IconButton
-          label={memberList ? 'Esconder membros' : 'Mostrar membros'}
-          active={memberList}
+          label={membersShown ? 'Esconder membros' : 'Mostrar membros'}
+          active={membersShown}
           tipSide="bottom"
-          onClick={() => setState({ memberList: !memberList })}
+          onClick={() => setState(narrow ? { membersOpen: !membersShown } : { memberList: !membersShown })}
         >
           <UsersThree size={20} weight="bold" />
         </IconButton>
@@ -364,6 +369,7 @@ const MessageItem = memo(function MessageItem({ message: m, head, fresh, found }
     <article
       className={`msg${head ? ' is-head' : ''}${mentioned ? ' is-mention' : ''}${editing ? ' is-editing' : ''}${m.pending ? ' is-pending' : ''}${animate ? ' is-fresh' : ''}${found ? ' is-found' : ''}`}
       data-mid={m.id}
+      data-can-reply={(canReply && !m.call && !m.pending && !editing) || undefined}
       onContextMenu={(e) => {
         e.preventDefault();
         openMenu({ x: e.clientX, y: e.clientY, kind: 'message', id: m.id });
@@ -515,7 +521,7 @@ function EditBox({ message, onDone }: { message: ChatMessage; onDone: () => void
             e.stopPropagation();
             onDone();
           }
-          if (e.key === 'Enter' && !e.shiftKey) {
+          if (e.key === 'Enter' && !e.shiftKey && !isTouch()) {
             e.preventDefault();
             save();
           }
@@ -524,12 +530,12 @@ function EditBox({ message, onDone }: { message: ChatMessage; onDone: () => void
       <p className="edit-hint">
         <button className="link-btn" onClick={onDone}>
           cancelar
-        </button>{' '}
-        (Esc) ·{' '}
+        </button>
+        <span className="key-hint"> (Esc) ·</span>{' '}
         <button className="link-btn" onClick={save}>
           salvar
-        </button>{' '}
-        (Enter)
+        </button>
+        <span className="key-hint"> (Enter)</span>
       </p>
     </div>
   );
@@ -662,7 +668,8 @@ export function Composer({
 
   useEffect(() => {
     // No chat da sala o foco não é roubado: a pessoa pode estar usando os atalhos da call.
-    if (!compact) ref.current?.focus({ preventScroll: true });
+    // Com dedo também não: abrir a conversa não pode levantar o teclado por cima dela.
+    if (!compact && !isTouch()) ref.current?.focus({ preventScroll: true });
   }, [channelId, compact]);
 
   useEffect(() => {
@@ -696,7 +703,7 @@ export function Composer({
   const canGif = useStore((s) => Boolean(s.gifs)) && canAttach;
   const closePicker = () => {
     setPicker(null);
-    ref.current?.focus({ preventScroll: true });
+    if (!isTouch()) ref.current?.focus({ preventScroll: true });
   };
   /** Entra onde estava o cursor. keep = Shift segurado: a janelinha continua aberta. */
   const putEmoji = (char: string, keep: boolean) => {
@@ -708,10 +715,12 @@ export function Composer({
     const pos = from + char.length;
     setText(next);
     setCaret(pos);
-    if (!keep) setPicker(null);
+    // no celular os emojis ocupam o lugar do teclado e continuam abertos, como nele
+    const stay = keep || isTouch();
+    if (!stay) setPicker(null);
     requestAnimationFrame(() => {
       if (!el) return;
-      if (!keep) el.focus({ preventScroll: true });
+      if (!stay) el.focus({ preventScroll: true });
       el.setSelectionRange(pos, pos);
     });
   };
@@ -803,7 +812,8 @@ export function Composer({
       e.stopPropagation();
       return setReplying(channelId, null);
     }
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+    // No teclado do celular, Enter quebra linha; quem envia é o botão.
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !isTouch()) {
       e.preventDefault();
       submit();
     } else if (e.key === 'ArrowUp' && !text) {
@@ -877,7 +887,8 @@ export function Composer({
         />
         {remaining < 200 && <span className={`composer-count mono${remaining < 0 ? ' is-over' : ''}`}>{remaining}</span>}
         <PickerButtons open={picker} canGif={canGif} boxRef={pickerBtns} onToggle={(t) => setPicker((p) => (p === t ? null : t))} />
-        <button className={`composer-send${uploading ? ' is-waiting' : ''}`} onClick={submit} disabled={!canSend} aria-label="Enviar" tabIndex={canSend ? 0 : -1}>
+        {/* sem tirar o foco do campo: o teclado do celular continua aberto para a próxima */}
+        <button className={`composer-send${uploading ? ' is-waiting' : ''}`} onMouseDown={(e) => e.preventDefault()} onClick={submit} disabled={!canSend} aria-label="Enviar" tabIndex={canSend ? 0 : -1}>
           <PaperPlaneRight size={18} weight="fill" />
         </button>
       </div>

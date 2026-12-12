@@ -29,14 +29,16 @@ import {
 import { useEffect, useRef, useState, type CSSProperties, type DragEvent } from 'react';
 import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
-import { LIMITS, type Channel, type ChannelType, type ID, type PresenceStatus, type VoiceState } from '../../../shared/protocol.ts';
-import { reorderChannels, reorderPins, updateMe } from '../../lib/actions.ts';
+import { LIMITS, type Channel, type ID, type PresenceStatus, type VoiceState } from '../../../shared/protocol.ts';
+import { updateMe } from '../../lib/actions.ts';
+import { canShareScreen, isTouch, useDevice } from '../../lib/device.ts';
 import { fmtTime, PRESENCE_LABEL } from '../../lib/format.ts';
 import { useSpeaking } from '../../lib/hooks.ts';
 import { useExiting, usePresence } from '../../lib/motion.ts';
 import { fmtUntil, pausedUntil, resume } from '../../lib/privacy.ts';
 import { useSettings } from '../../lib/settings.ts';
-import { send, setPresence } from '../../lib/socket.ts';
+import { moveToRoom, moveWithin, nudge, sectionOf, siblings, type Section } from '../../lib/order.ts';
+import { setPresence } from '../../lib/socket.ts';
 import {
   channelsOf,
   dmList,
@@ -49,7 +51,7 @@ import {
   openDm,
   openMenu,
   openModal,
-  setState,
+  openSettings,
   setVoiceChat,
   toast,
   useStore,
@@ -63,6 +65,7 @@ import { RowFx } from '../fx/VoiceFx.tsx';
 import { PauseKeys } from '../settings/PrivacyPage.tsx';
 import { Avatar, Button, IconButton, ServerIcon, useDismiss } from '../ui/index.tsx';
 import { Equalizer } from '../voice/RadioPanel.tsx';
+import { HomeHello } from '../home/HomeView.tsx';
 
 // =========================================================== servidor ====
 export function ServerSidebar({ serverId }: { serverId: ID }) {
@@ -149,41 +152,7 @@ interface ChannelDrag {
   type: Section;
 }
 
-/** Seção da barra: texto (com as listas de tarefas), voz ou os fixados. */
-type Section = 'text' | 'voice' | 'pinned';
-const sectionOf = (type: ChannelType): Section => (type === 'voice' ? 'voice' : 'text');
-
-/** Meus fixados deste servidor, na minha ordem. */
-function pinnedIn(serverId: ID) {
-  const here = new Set(channelsOf(get(), serverId).map((c) => c.id));
-  return get().pins.filter((id) => here.has(id));
-}
-
-function movePin(serverId: ID, id: ID, to: number) {
-  const list = pinnedIn(serverId);
-  if (!list.includes(id)) return;
-  const ids = list.filter((x) => x !== id);
-  ids.splice(Math.max(0, Math.min(ids.length, to)), 0, id);
-  if (ids.join() === list.join()) return;
-  // volta para os mesmos lugares da lista inteira: fixados de outros servidores não mexem
-  const mine = new Set(list);
-  let k = 0;
-  reorderPins(get().pins.map((x) => (mine.has(x) ? ids[k++] : x)));
-}
-
 const useChannelDrag = create<{ drag: ChannelDrag | null }>(() => ({ drag: null }));
-
-function moveChannel(serverId: ID, type: 'text' | 'voice', id: ID, to: number) {
-  const list = channelsOf(get(), serverId)
-    .filter((c) => sectionOf(c.type) === type)
-    .map((c) => c.id);
-  const from = list.indexOf(id);
-  if (from < 0) return;
-  const ids = list.filter((x) => x !== id);
-  ids.splice(Math.max(0, Math.min(ids.length, to)), 0, id);
-  if (ids.join() === list.join()) return;
-  reorderChannels(serverId, type, ids).catch((err) => toast(err.message, 'error'));
-}
 
 function useChannelSort(channel: Channel, canSort: boolean, section: Section = sectionOf(channel.type)) {
   const drag = useChannelDrag((s) => s.drag);
@@ -193,17 +162,12 @@ function useChannelSort(channel: Channel, canSort: boolean, section: Section = s
     if (!ok) setEdge(null);
   }, [ok]);
 
-  const siblings = () =>
-    section === 'pinned'
-      ? pinnedIn(channel.serverId)
-      : channelsOf(get(), channel.serverId)
-          .filter((c) => sectionOf(c.type) === section)
-          .map((c) => c.id);
-  const move = (id: ID, to: number) => (section === 'pinned' ? movePin(channel.serverId, id, to) : moveChannel(channel.serverId, section, id, to));
+  // com o dedo, arrastar é rolar: lá a ordem muda pelo menu de segurar
+  const touch = useDevice((s) => s.touch);
 
   const handle = canSort
     ? {
-        draggable: true,
+        draggable: !touch,
         onDragStart: (e: DragEvent) => {
           e.dataTransfer.effectAllowed = 'move';
           e.dataTransfer.setData('application/x-sintonia-channel', channel.id);
@@ -213,8 +177,7 @@ function useChannelSort(channel: Channel, canSort: boolean, section: Section = s
         onKeyDown: (e: React.KeyboardEvent) => {
           if (!e.altKey || !e.shiftKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
           e.preventDefault();
-          const at = siblings().indexOf(channel.id);
-          move(channel.id, at + (e.key === 'ArrowUp' ? -1 : 1));
+          nudge(channel, section, e.key === 'ArrowUp' ? -1 : 1);
         },
       }
     : {};
@@ -234,11 +197,11 @@ function useChannelSort(channel: Channel, canSort: boolean, section: Section = s
           },
           onDrop: (e: DragEvent) => {
             e.preventDefault();
-            const ids = siblings().filter((x) => x !== drag.id);
+            const ids = siblings(channel, section).filter((x) => x !== drag.id);
             const at = ids.indexOf(channel.id) + (edge === 'after' ? 1 : 0);
             setEdge(null);
             useChannelDrag.setState({ drag: null });
-            move(drag.id, at);
+            moveWithin(channel.serverId, section, drag.id, at);
           },
         }
       : {};
@@ -341,18 +304,6 @@ interface VoiceDrag {
 
 const useVoiceDrag = create<{ drag: VoiceDrag | null }>(() => ({ drag: null }));
 
-function moveToChannel(d: VoiceDrag, channelId: ID) {
-  const s = get();
-  if (d.sessionId === s.sessionId) {
-    // Sou eu, nesta janela: é só trocar de sala (e a tela vem junto, se eu estava olhando a sala antiga).
-    const viewing = s.view.kind === 'server' && s.view.channelId === d.channelId;
-    voice.join(channelId);
-    if (viewing) openChannel(channelId);
-  } else {
-    send({ op: 'voice.move', sessionId: d.sessionId, channelId });
-  }
-}
-
 /** Deixa uma sala receber alguém arrastado. */
 function useVoiceDrop(channel: Channel) {
   const drag = useVoiceDrag((s) => s.drag);
@@ -379,7 +330,7 @@ function useVoiceDrop(channel: Channel) {
         e.preventDefault();
         setOver(false);
         useVoiceDrag.setState({ drag: null });
-        moveToChannel(drag, channel.id);
+        moveToRoom(drag, channel.id);
       },
     },
   };
@@ -489,7 +440,8 @@ export function VoiceUserRow({ state: v, leaving = false }: { state: VoiceState;
     return Date.now() + s.clockOffset - v.joinedAt < 2500;
   });
   // Arrastar: eu mesmo sempre; os outros, se eu for dono/admin do servidor.
-  const canDrag = useStore((s) => !leaving && (v.userId === s.me?.id || canI(s, v.serverId, 'moveMembers')));
+  const touch = useDevice((s) => s.touch);
+  const canDrag = useStore((s) => !leaving && !touch && (v.userId === s.me?.id || canI(s, v.serverId, 'moveMembers')));
   const dragging = useVoiceDrag((s) => s.drag?.sessionId === v.sessionId);
   const effect = user?.voiceEffect ?? 'portal';
   const cls = [`fx-${effect}`, leaving ? 'is-leaving' : arriving ? 'is-arriving' : '', dragging ? 'is-drag-source' : ''].filter(Boolean).join(' ');
@@ -532,6 +484,7 @@ export function VoiceUserRow({ state: v, leaving = false }: { state: VoiceState;
 
 // ================================================================ início ===
 export function HomeSidebar() {
+  const phone = useDevice((s) => s.phone);
   const active = useStore(
     useShallow((s) => {
       const byChannel = new Map<ID, number>();
@@ -541,10 +494,14 @@ export function HomeSidebar() {
   );
   return (
     <aside className="sidebar" data-pane="sidebar">
-      <div className="sidebar-head is-static">
-        <House size={18} weight="bold" />
-        <span className="sidebar-title">Início</span>
-      </div>
+      {phone ? (
+        <HomeHello />
+      ) : (
+        <div className="sidebar-head is-static">
+          <House size={18} weight="bold" />
+          <span className="sidebar-title">Início</span>
+        </div>
+      )}
       <div className="sidebar-scroll">
         <DmSection />
         <ChannelSection label="Em voz agora">
@@ -566,7 +523,7 @@ function DmSection() {
     <ChannelSection label="Mensagens diretas" onAdd={() => openModal({ kind: 'new-dm' })} addLabel="Nova conversa">
       {threads.length === 0 && (
         <li className="ch-empty">
-          Ninguém no privado ainda. Clique no <b>+</b> ou no perfil de alguém e mande um oi.
+          Ninguém no privado ainda. {isTouch() ? 'Toque' : 'Clique'} no <b>+</b> ou no perfil de alguém e mande um oi.
         </li>
       )}
       {threads.map((t) => (
@@ -696,13 +653,15 @@ function VoicePanel() {
           <VideoCamera size={17} weight={camera ? 'fill' : 'bold'} />
           Câmera
         </button>
-        <button
-          className={`vp-btn${streaming ? ' is-live' : ''}`}
-          onClick={() => (streaming ? voice.stopStream() : openModal({ kind: 'go-live' }))}
-        >
-          <MonitorArrowUp size={17} weight={streaming ? 'fill' : 'bold'} />
-          {streaming ? 'Parar' : 'Transmitir'}
-        </button>
+        {canShareScreen() && (
+          <button
+            className={`vp-btn${streaming ? ' is-live' : ''}`}
+            onClick={() => (streaming ? voice.stopStream() : openModal({ kind: 'go-live' }))}
+          >
+            <MonitorArrowUp size={17} weight={streaming ? 'fill' : 'bold'} />
+            {streaming ? 'Parar' : 'Transmitir'}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -749,7 +708,7 @@ function UserPanel() {
       <IconButton label={deafened ? 'Voltar a ouvir' : 'Ensurdecer'} active={deafened} className={deafened ? 'is-off' : ''} onClick={() => voice.setDeafened(!deafened)}>
         {deafened ? <SpeakerSlash size={19} weight="fill" /> : <Headphones size={19} weight="bold" />}
       </IconButton>
-      <IconButton label="Configurações" onClick={() => setState({ settingsOpen: 'account' })}>
+      <IconButton label="Configurações" onClick={() => openSettings()}>
         <GearSix size={19} weight="bold" />
       </IconButton>
     </div>
@@ -867,7 +826,7 @@ function MePopover({
           <p>
             <Pause size={14} weight="fill" />
             <span className="grow">{paused ? `Em pausa até ${fmtUntil(paused)}` : 'Pausar tudo por'}</span>
-            <button type="button" className="link-btn" onClick={() => (paused ? resume() : (onClose(), setState({ settingsOpen: 'privacy' })))}>
+            <button type="button" className="link-btn" onClick={() => (paused ? resume() : (onClose(), openSettings('privacy')))}>
               {paused ? 'voltar agora' : 'o que é?'}
             </button>
           </p>
@@ -890,7 +849,7 @@ function MePopover({
           className="menu-item"
           onClick={() => {
             onClose();
-            setState({ settingsOpen: 'account' });
+            openSettings('account');
           }}
         >
           <PencilSimple size={16} weight="bold" />

@@ -2,6 +2,8 @@
 // foto sai da lista, o cartão se abre em volta dela, e por último o carimbo bate.
 // Ao fechar, faz o caminho de volta.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useBack } from '../../lib/back.ts';
+import { isPhone, useSheets } from '../../lib/device.ts';
 import { EXIT_MS, reducedMotion, useLeaving } from '../../lib/motion.ts';
 import { lastOrigin, type Origin } from '../../lib/origin.ts';
 import { useFocusTrap } from '../ui/index.tsx';
@@ -15,6 +17,8 @@ export function CardPopover({ label, onClose, children }: { label: string; onClo
   const close = useRef(onClose);
   close.current = onClose;
   useFocusTrap(ref, true, true);
+  const sheet = useSheets();
+  useBack(!leaving, onClose);
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -66,9 +70,13 @@ export function CardPopover({ label, onClose, children }: { label: string; onClo
   }, [leaving, from]);
 
   return (
-    <div ref={ref} className="postcard" role="dialog" aria-label={label} tabIndex={-1}>
-      {children}
-    </div>
+    <>
+      {/* no celular o toque de fora só fecha: não pode cair no que está atrás */}
+      {sheet && <div className={`postcard-dim${leaving ? ' is-leaving' : ''}`} />}
+      <div ref={ref} className="postcard" role="dialog" aria-label={label} tabIndex={-1}>
+        {children}
+      </div>
+    </>
   );
 }
 
@@ -82,16 +90,18 @@ function putBeside(el: HTMLElement, from: Origin | null) {
   const h = Math.min(el.scrollHeight, room);
   el.classList.toggle('is-tall', el.scrollHeight > room + 1);
 
-  const box = from?.box;
+  // Celular: não existe "do lado". O cartão fica embaixo, perto do polegar.
+  const phone = isPhone();
+  const box = phone ? null : from?.box;
   let x = (window.innerWidth - w) / 2;
-  let y = (window.innerHeight - h) / 2;
+  let y = phone ? window.innerHeight - h - GAP : (window.innerHeight - h) / 2;
   if (box) {
     const toRight = box.right + GAP;
     const toLeft = box.left - GAP - w;
     const fitsRight = toRight + w <= window.innerWidth - GAP;
     x = fitsRight && (box.left < window.innerWidth / 2 || toLeft < GAP) ? toRight : Math.max(GAP, toLeft);
     const pic = el.querySelector<HTMLElement>('.stamp-pic');
-    const at = from.face ?? box;
+    const at = from?.face ?? box;
     y = at.top + at.height / 2 - (pic ? spot(el, pic).y + pic.offsetHeight / 2 : 40);
   }
   el.style.left = `${Math.round(Math.max(GAP, Math.min(x, window.innerWidth - w - GAP)))}px`;
