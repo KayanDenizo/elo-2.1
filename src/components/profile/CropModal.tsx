@@ -145,7 +145,6 @@ export function CropModal({ modal, onClose }: { modal: CropState; onClose: () =>
   return (
     <Modal
       title={shape === 'avatar' ? 'Recortar foto' : 'Recortar banner'}
-      eyebrow="seu perfil"
       onClose={onClose}
       width={fw + PAD * 2 + 48}
       className="crop-modal"

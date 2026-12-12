@@ -274,7 +274,6 @@ function ChannelSection({
           {icon && <span className="ch-section-icon">{icon}</span>}
           {label}
         </span>
-        <i className="ch-section-rule" />
         {onAdd && (
           <button className="ch-add" onClick={onAdd} aria-label={addLabel ?? `Criar canal de ${label.toLowerCase()}`} data-tip={addLabel ?? 'Criar canal'}>
             <Plus size={13} weight="bold" />
@@ -797,13 +796,12 @@ function MePopover({
       aria-label="Seu perfil e status"
       style={{ '--accent': me.accent } as React.CSSProperties}
     >
-      <div className="me-pop-banner" />
       <div className="me-pop-id">
-        <Avatar user={me} size={56} status={status} ring="var(--ink-0)" />
         <span className="grow">
           <strong>{me.displayName}</strong>
-          <span className="mono">@{me.username}</span>
+          <span>@{me.username}</span>
         </span>
+        <Avatar user={me} size={54} status={status} ring="#f5f7f3" animate />
       </div>
 
       {editing ? (

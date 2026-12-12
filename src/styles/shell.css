@@ -126,10 +126,13 @@
 .view-fade {
   animation: view-in 260ms var(--ease-out);
 }
+/* trocar de canal tem que parecer instantâneo: só amacia o corte */
 @keyframes view-in {
   from {
-    opacity: 0;
-    transform: translateY(5px);
+    opacity: 0.35;
+  }
+  35% {
+    opacity: 1;
   }
 }
 .shell.with-members {
@@ -485,10 +488,8 @@ html.is-resizing * {
   height: 24px;
   padding: 0 4px 0 8px;
 }
-.ch-section-rule {
-  flex: 1;
-  height: 1px;
-  background: var(--hair);
+.ch-section-head .ch-add {
+  margin-left: auto;
 }
 .ch-add {
   width: 20px;
@@ -869,8 +870,7 @@ html.is-resizing * {
   text-overflow: ellipsis;
 }
 .user-chip-swap > .mono {
-  font-size: 10.5px;
-  font-variation-settings: 'wdth' 87.5;
+  font-family: inherit;
 }
 .user-chip:hover .user-chip-swap,
 .user-chip.is-open .user-chip-swap {
@@ -891,12 +891,11 @@ html.is-resizing * {
   border-radius: var(--r-lg);
   background: var(--ink-0);
   box-shadow: var(--lift), inset 0 0 0 1px var(--hair-2);
-  transform-origin: 12% 100%;
-  animation: pop-in 300ms var(--ease-out);
+  animation: unroll-up 240ms var(--ease-out);
 }
 .me-pop.is-leaving {
   pointer-events: none;
-  animation: pop-out 140ms var(--ease-in) forwards;
+  animation: roll-down 130ms var(--ease-in) forwards;
 }
 @keyframes pop-in {
   from {
@@ -910,39 +909,43 @@ html.is-resizing * {
     transform: translateY(4px) scale(0.97);
   }
 }
-.me-pop-banner {
-  height: 54px;
-  background:
-    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.16) 0 1px, transparent 1px 7px) bottom / 100% 9px no-repeat,
-    linear-gradient(135deg, color-mix(in oklab, var(--accent) 62%, var(--ink-1)), color-mix(in oklab, var(--accent) 14%, var(--ink-1)));
-}
+/* o mesmo papel do cartão de perfil (postcard.css), em versão de bolso */
 .me-pop-id {
+  --stock: color-mix(in oklab, var(--accent) 84%, white);
+  --print: color-mix(in oklab, var(--accent) 14%, #0b0a0a);
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 0 14px;
-  margin-top: -28px;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--stock);
+  color: var(--print);
 }
-.me-pop-id .grow {
-  width: 100%;
+.me-pop-id .avatar,
+.me-pop-id .avatar > img,
+.me-pop-id .avatar-anim,
+.me-pop-id .avatar-initials {
+  border-radius: 2px;
 }
 .me-pop-id .avatar {
-  box-shadow: 0 0 0 4px var(--ink-0);
+  box-shadow: 0 0 0 4px #f5f7f3;
+  rotate: 1.4deg;
 }
 .me-pop-id strong {
   display: block;
-  font-weight: 750;
-  font-variation-settings: 'wdth' 108;
+  font-size: 22px;
+  line-height: 1.1;
+  font-weight: 860;
+  font-variation-settings: 'wdth' 118;
+  letter-spacing: -0.03em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.me-pop-id .mono {
+.me-pop-id .grow > span {
   display: block;
-  font-size: var(--t-xs);
-  color: var(--paper-3);
-  font-variation-settings: 'wdth' 87.5;
+  margin-top: 2px;
+  font-size: var(--t-sm);
+  font-weight: 600;
 }
 .me-pop-note {
   margin: 12px 12px 2px;

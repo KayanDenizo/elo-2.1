@@ -14,14 +14,18 @@
 }
 @keyframes settings-in {
   from {
-    opacity: 0;
-    transform: scale(1.02);
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    clip-path: inset(0);
   }
 }
 @keyframes settings-out {
+  from {
+    clip-path: inset(0);
+  }
   to {
-    opacity: 0;
-    transform: scale(1.012);
+    clip-path: inset(0 0 100% 0);
   }
 }
 .settings-nav {
@@ -295,12 +299,6 @@
   flex-direction: column;
   gap: 10px;
 }
-.account-preview .pcard {
-  --pcard-bg: var(--ink-1);
-  box-shadow:
-    0 24px 48px -24px rgba(0, 0, 0, 0.7),
-    inset 0 0 0 1px var(--hair-2);
-}
 .avatar-edit {
   display: flex;
   align-items: center;
@@ -430,294 +428,6 @@
   75% {
     transform: translateX(7px);
   }
-}
-
-/* ===================================================== cartão de perfil == */
-@property --pc {
-  syntax: '<color>';
-  inherits: true;
-  initial-value: #566058;
-}
-.pcard {
-  --pcard-bg: var(--ink-2);
-  --pc: var(--accent);
-  position: relative;
-  overflow: hidden;
-  border-radius: var(--r-lg);
-  background: var(--pcard-bg);
-  /* trocar a cor no editor desliza o degradê em vez de piscar */
-  transition: --pc 520ms var(--ease-out);
-}
-.pcard-banner {
-  position: relative;
-  height: 104px;
-  background:
-    radial-gradient(90% 140% at 0% 0%, color-mix(in oklab, var(--pc) 80%, white 6%), transparent 62%),
-    linear-gradient(135deg, color-mix(in oklab, var(--pc) 58%, var(--ink-1)), color-mix(in oklab, var(--pc) 14%, var(--ink-1)));
-}
-/* régua de dial no pé do banner — a assinatura "rádio" do Elo */
-.pcard-banner::after {
-  content: '';
-  position: absolute;
-  inset: auto 0 0;
-  height: 12px;
-  background: repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.22) 0 1px, transparent 1px 8px);
-  -webkit-mask: linear-gradient(transparent, #000);
-  mask: linear-gradient(transparent, #000);
-}
-.pcard-top {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 0 16px 0 18px;
-  margin-top: -46px;
-  position: relative;
-}
-.pcard-avatar {
-  position: relative;
-  border-radius: 50%;
-  box-shadow: 0 0 0 6px var(--pcard-bg);
-  animation: pcard-avatar-in 520ms var(--ease-spring);
-}
-@keyframes pcard-avatar-in {
-  from {
-    transform: scale(0.8);
-  }
-}
-.pcard-avatar.is-editable {
-  cursor: pointer;
-}
-.pcard-avatar-hover {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: color-mix(in srgb, var(--ink-0) 60%, transparent);
-  color: var(--paper-1);
-  opacity: 0;
-  transition: opacity var(--d-fast) var(--ease);
-}
-.pcard-avatar.is-editable:hover .pcard-avatar-hover,
-.pcard-avatar.is-editable:focus-visible .pcard-avatar-hover {
-  opacity: 1;
-}
-.pcard-actions {
-  display: flex;
-  gap: 4px;
-  padding-bottom: 6px;
-}
-.pcard-id {
-  padding: 12px 18px 0;
-}
-.pcard-name {
-  font-size: 22px;
-  font-weight: 800;
-  font-variation-settings: 'wdth' 112;
-  letter-spacing: -0.015em;
-  line-height: 1.15;
-  overflow-wrap: anywhere;
-}
-.pcard-handle {
-  margin-top: 2px;
-  font-size: var(--t-xs);
-  color: var(--paper-3);
-  font-variation-settings: 'wdth' 87.5;
-}
-/* selos ("Primeira turma") */
-.pcard-badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
-}
-.pcard-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 9px 3px 7px;
-  border-radius: 999px;
-  font-size: var(--t-xs);
-  font-weight: 700;
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent);
-  cursor: default;
-}
-/* só para quem cuida do serviço: tirar e devolver o selo */
-.pcard-badge-x {
-  display: grid;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-  margin: 0 -4px 0 1px;
-  border-radius: 50%;
-  color: inherit;
-  opacity: 0.55;
-  cursor: pointer;
-}
-.pcard-badge-x:hover,
-.pcard-badge-x:focus-visible {
-  opacity: 1;
-  background: color-mix(in srgb, var(--accent) 24%, transparent);
-}
-.pcard-badge.is-off {
-  color: var(--paper-3);
-  background: none;
-  box-shadow: none;
-  outline: 1px dashed var(--hair-2);
-  outline-offset: -1px;
-  cursor: pointer;
-}
-.pcard-badge.is-off:hover,
-.pcard-badge.is-off:focus-visible {
-  color: var(--paper-1);
-}
-/* recado — um balão de fala, que sai do avatar */
-.pcard-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin: 12px 18px 0;
-  padding: 9px 12px;
-  border-radius: 4px 14px 14px 14px;
-  background: var(--ink-3);
-  box-shadow: inset 0 0 0 1px var(--hair);
-  font-size: var(--t-sm);
-  color: var(--paper-1);
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-  transform-origin: top left;
-  animation: note-in 420ms var(--ease-spring);
-}
-.pcard-note svg {
-  flex: none;
-  margin-top: 1px;
-  color: var(--pc);
-}
-@keyframes note-in {
-  from {
-    opacity: 0;
-    transform: scale(0.85);
-  }
-}
-.pcard-sections {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  margin-top: 14px;
-  padding: 14px 18px 18px;
-  border-top: 1px solid var(--hair);
-}
-.pcard-section .label {
-  margin-bottom: 6px;
-}
-.pcard-bio {
-  color: var(--paper-1);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  line-height: 1.5;
-  user-select: text;
-}
-.pcard-since {
-  font-size: var(--t-sm);
-  color: var(--paper-2);
-}
-.pcard-presence {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: var(--t-sm);
-  font-weight: 600;
-  color: var(--paper-2);
-}
-.pcard-presence.is-offline {
-  color: var(--paper-3);
-}
-.pcard-voice {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 10px 10px 12px;
-  border-radius: var(--r-md);
-  background: var(--phosphor-wash);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--phosphor) 18%, transparent);
-  color: var(--phosphor);
-}
-.pcard-voice strong {
-  display: block;
-  font-size: var(--t-sm);
-  color: var(--paper-1);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.pcard-voice small {
-  display: block;
-  font-size: var(--t-xs);
-  color: var(--paper-3);
-}
-.pcard-servers {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.pcard-server {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  max-width: 100%;
-  height: 30px;
-  padding: 0 10px 0 4px;
-  border-radius: var(--r-full);
-  background: var(--ink-3);
-  box-shadow: inset 0 0 0 1px var(--hair);
-  font-size: var(--t-sm);
-  font-weight: 600;
-  color: var(--paper-2);
-  transition:
-    background var(--d-fast) var(--ease),
-    color var(--d-fast) var(--ease),
-    transform var(--d-fast) var(--ease);
-}
-.pcard-server:hover {
-  background: var(--ink-4);
-  color: var(--paper-1);
-}
-.pcard-server:active {
-  transform: scale(0.97);
-}
-.pcard-server .server-icon {
-  border-radius: 50%;
-}
-.pcard-server > span {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.pcard-role {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  font-style: normal;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--paper-3);
-  font-variation-settings: 'wdth' 87.5;
-}
-.pcard-role.is-owner {
-  color: var(--brand);
-}
-.pcard-volume {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.pcard-volume .slider {
-  flex: 1;
 }
 
 .swatches {
@@ -863,8 +573,6 @@
   padding: 56px 48px 40px;
   min-height: 340px;
   overflow: hidden;
-  border-bottom: 1px solid var(--hair);
-  background: radial-gradient(70% 90% at 80% 30%, color-mix(in srgb, var(--brand) 8%, transparent), transparent 70%);
 }
 .home-scene {
   position: absolute;
@@ -877,7 +585,6 @@
 }
 .home-hero h1 {
   position: relative;
-  margin-top: 10px;
   font-size: clamp(36px, 4.4vw, 58px);
   max-width: 14ch;
 }
@@ -895,114 +602,66 @@
   flex-wrap: wrap;
   gap: 12px;
 }
-/* cartões da home entram em sequência */
-.tilt-card,
-.server-card {
-  animation: card-in 480ms var(--ease-out) backwards;
-  animation-delay: calc(var(--i, 0) * 55ms);
-}
-@keyframes card-in {
-  from {
-    opacity: 0;
-    transform: translateY(12px);
-  }
-}
-.tilt-card {
-  --card-accent: var(--brand);
-  width: 300px;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 16px 18px;
-  border-radius: var(--r-lg);
-  text-align: left;
-  background: var(--ink-1);
-  box-shadow: inset 0 0 0 1px var(--hair-2);
-  transform: perspective(600px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
-  transition:
-    transform var(--d-slow) var(--ease),
-    box-shadow var(--d-mid) var(--ease);
-}
-.tilt-card:hover {
-  transition: transform 60ms linear;
-  box-shadow:
-    inset 0 0 0 1px color-mix(in oklab, var(--card-accent) 45%, transparent),
-    0 14px 30px -14px color-mix(in oklab, var(--card-accent) 40%, transparent);
-}
-.tilt-card > svg:first-child {
-  color: var(--card-accent);
-  flex: none;
-}
-.tilt-card strong {
-  display: block;
-  font-weight: 700;
-}
-.tilt-card small {
-  display: block;
-  margin-top: 2px;
-  font-size: var(--t-sm);
-  color: var(--paper-3);
-}
-.tilt-arrow {
-  flex: none;
-  margin-left: auto;
-  color: var(--paper-4);
-  transition: transform var(--d-mid) var(--ease);
-}
-.tilt-card:hover .tilt-arrow {
-  transform: translateX(3px);
-  color: var(--card-accent);
-}
 .home-servers {
-  padding: 28px 48px 48px;
+  max-width: 900px;
+  padding: 0 48px 48px;
 }
-.server-cards {
-  margin-top: 14px;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 10px;
+.home-servers h2 {
+  padding-bottom: 10px;
+  font-size: var(--t-lg);
+  font-weight: 700;
+  border-bottom: 2px solid var(--paper-1);
 }
-.server-card {
-  --card-accent: var(--brand);
+.home-servers ul {
+  list-style: none;
+}
+.home-servers li {
+  border-bottom: 1px solid var(--hair-2);
+}
+.home-server {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 14px;
-  border-radius: var(--r-lg);
-  background: var(--ink-1);
-  box-shadow: inset 0 0 0 1px var(--hair);
+  gap: 16px;
+  width: 100%;
+  padding: 12px 0;
   text-align: left;
-  transform: perspective(700px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
-  transition:
-    transform var(--d-slow) var(--ease),
-    box-shadow var(--d-mid) var(--ease),
-    background var(--d-mid) var(--ease);
 }
-.server-card:hover {
-  background: var(--ink-3);
-  transition: transform 60ms linear;
-  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--card-accent) 40%, transparent);
-}
-.server-card-text {
+/* sintonizar: o nome abre na largura, sem sair do lugar */
+.home-server strong {
   flex: 1;
   min-width: 0;
-}
-.server-card-text strong {
-  display: block;
+  font-size: var(--t-xl);
   font-weight: 700;
+  font-variation-settings: 'wdth' 96;
+  letter-spacing: -0.015em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  transition: font-variation-settings 320ms var(--ease-out);
 }
-.server-card-text small {
-  font-size: var(--t-xs);
-  color: var(--paper-3);
+.home-server:hover strong,
+.home-server:focus-visible strong {
+  font-variation-settings: 'wdth' 125;
 }
-.server-card-voice {
+.home-server-voice {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
+  font-size: var(--t-sm);
+  font-weight: 650;
   color: var(--phosphor);
+}
+.home-server-count {
+  flex: none;
+  min-width: 104px;
+  text-align: right;
+  font-size: var(--t-sm);
+  color: var(--paper-3);
+  font-variant-numeric: tabular-nums;
+}
+.home-server-count b {
+  font-weight: 700;
+  color: var(--paper-1);
 }
 .avatar-stack {
   display: flex;
@@ -1011,7 +670,7 @@
   margin-left: -7px;
 }
 .avatar-stack .avatar {
-  box-shadow: 0 0 0 2px var(--ink-3);
+  box-shadow: 0 0 0 2px var(--ink-2);
 }
 
 /* ============================================================ modais ==== */
@@ -1176,35 +835,6 @@
 .confirm-body {
   color: var(--paper-2);
   line-height: 1.55;
-}
-
-/* modal de perfil: o cartão ocupa tudo, o X flutua sobre o banner */
-.modal.profile .modal-head {
-  position: absolute;
-  right: 10px;
-  top: 10px;
-  z-index: 3;
-  padding: 0;
-}
-.modal.profile .modal-head > div {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-}
-.modal.profile .modal-close {
-  margin: 0;
-  background: color-mix(in srgb, var(--ink-0) 42%, transparent);
-  color: var(--paper-1);
-  backdrop-filter: blur(6px);
-}
-.modal.profile .modal-close:hover {
-  background: color-mix(in srgb, var(--ink-0) 70%, transparent);
-}
-.modal.profile .modal-body {
-  padding: 0;
-  gap: 0;
 }
 
 @media (max-width: 1180px) {

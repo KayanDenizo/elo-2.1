@@ -15,7 +15,6 @@ export function UpdateNotice() {
     return (
       <Modal
         title={`A atualização para a ${failed} não instalou`}
-        eyebrow="atualização"
         onClose={dismissFailed}
         footer={
           <>
@@ -59,7 +58,6 @@ export function UpdateNotice() {
     return (
       <Modal
         title="Sobrou uma cópia antiga da Sintonia"
-        eyebrow="atualização"
         onClose={postpone}
         footer={
           <>

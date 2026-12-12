@@ -42,10 +42,11 @@ export function fmtDay(ts: number) {
   return new Date(ts).getFullYear() === new Date().getFullYear() ? day.format(ts) : dayYear.format(ts);
 }
 
-/** "Hoje às 14:02" / "Ontem às 09:10" / "12/03 14:02" — para a linha do autor. */
+/** "14:02" (hoje) / "Ontem às 09:10" / "12/03/2026 14:02" — para a linha do autor. */
 export function fmtStamp(ts: number) {
   const label = fmtDay(ts);
-  if (label === 'Hoje' || label === 'Ontem') return `${label} às ${fmtTime(ts)}`;
+  if (label === 'Hoje') return fmtTime(ts);
+  if (label === 'Ontem') return `Ontem às ${fmtTime(ts)}`;
   return `${new Date(ts).toLocaleDateString('pt-BR')} ${fmtTime(ts)}`;
 }
 
@@ -59,7 +60,7 @@ export const PRESENCE_LABEL: Record<PresenceStatus, string> = {
   online: 'Disponível',
   idle: 'Ausente',
   dnd: 'Não perturbe',
-  offline: 'Offline',
+  offline: 'Fora do ar',
 };
 
 export function plural(n: number, one: string, many: string) {

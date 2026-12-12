@@ -49,7 +49,7 @@ export function ReportModal({ what: kind, id, onClose }: { what: ReportKind; id:
   return (
     <Modal
       title={title}
-      eyebrow="a pessoa não fica sabendo que foi você"
+      sub="a pessoa não fica sabendo que foi você"
       onClose={onClose}
       width={580}
       footer={
@@ -115,7 +115,7 @@ export function BanModal({ serverId, userId, onClose }: { serverId: ID; userId: 
   return (
     <Modal
       title={`Banir ${name}?`}
-      eyebrow={server?.name}
+      sub={server?.name}
       onClose={onClose}
       width={440}
       footer={
@@ -170,7 +170,7 @@ export function RecoveryModal({ code, onClose }: { code: string; onClose: () => 
   return (
     <Modal
       title="Guarde seu código de recuperação"
-      eyebrow="se esquecer a senha"
+      sub="Para quando esquecer a senha"
       onClose={close}
       width={480}
       footer={
@@ -235,7 +235,7 @@ export function DeleteAccountModal({ onClose }: { onClose: () => void }) {
   return (
     <Modal
       title={`Apagar @${me?.username}?`}
-      eyebrow="não tem volta"
+      sub="não tem volta"
       onClose={onClose}
       width={480}
       footer={
@@ -304,7 +304,7 @@ export function NewRecoveryModal({ onClose }: { onClose: () => void }) {
   return (
     <Modal
       title="Gerar código de recuperação"
-      eyebrow="se esquecer a senha"
+      sub="Para quando esquecer a senha"
       onClose={onClose}
       width={420}
       footer={

@@ -65,7 +65,7 @@ function ModalSwitch({ modal }: { modal: ModalState }) {
     case 'go-live':
       return <GoLiveModal />;
     case 'profile':
-      return <ProfileModal onClose={close} userId={modal.userId} />;
+      return <ProfileModal key={modal.userId} onClose={close} userId={modal.userId} />;
     case 'confirm':
       return <Confirm onClose={close} modal={modal} />;
     case 'new-dm':
@@ -117,7 +117,7 @@ function NewDmModal({ onClose }: { onClose: () => void }) {
     startDm(userId);
   };
   return (
-    <Modal title="Nova conversa" eyebrow="no privado" onClose={onClose} width={440}>
+    <Modal title="Nova conversa" onClose={onClose} width={440}>
       <input
         className="input"
         placeholder="Buscar pelo nome ou @usuário"
@@ -178,7 +178,6 @@ function CreateServer({ onClose }: { onClose: () => void }) {
   return (
     <Modal
       title="Criar servidor"
-      eyebrow="novo lugar"
       onClose={onClose}
       width={500}
       footer={
@@ -299,7 +298,6 @@ function JoinServer({ onClose, initial }: { onClose: () => void; initial?: strin
   return (
     <Modal
       title="Entrar com convite"
-      eyebrow="código de 8 letras"
       onClose={onClose}
       width={460}
       footer={
@@ -367,7 +365,7 @@ function InviteModal({ onClose, serverId }: { onClose: () => void; serverId: ID 
   };
 
   return (
-    <Modal title={`Chamar a galera para ${server?.name ?? ''}`} eyebrow="convite" onClose={onClose} width={480}>
+    <Modal title={`Chamar a galera para ${server?.name ?? ''}`} onClose={onClose} width={480}>
       <div className="invite-code">
         <span className="mono">{pretty}</span>
         <Button variant="primary" onClick={copy} icon={<Copy size={16} weight="bold" />} disabled={!invite}>
@@ -427,7 +425,7 @@ function ChannelModal({ onClose, serverId, type, channelId }: { onClose: () => v
   return (
     <Modal
       title={existing ? 'Editar canal' : 'Criar canal'}
-      eyebrow={kind === 'text' ? 'canal de texto' : kind === 'tasks' ? 'lista de tarefas' : 'canal de voz'}
+      sub={!existing ? undefined : kind === 'text' ? 'canal de texto' : kind === 'tasks' ? 'lista de tarefas' : 'canal de voz'}
       onClose={onClose}
       width={460}
       footer={
@@ -527,7 +525,7 @@ function ServerSettings({ onClose, serverId, initialTab, roleId }: { onClose: ()
   return (
     <Modal
       title={server.name}
-      eyebrow="configurações do servidor"
+      sub="configurações do servidor"
       onClose={onClose}
       width={tab === 'roles' ? 880 : 600}
       className={tab === 'roles' ? 'is-roles' : ''}
@@ -715,7 +713,7 @@ function NickModal({ serverId, userId, onClose }: { serverId: ID; userId: ID; on
   return (
     <Modal
       title={isMe ? 'Seu apelido' : `Apelido de ${user.displayName}`}
-      eyebrow={`só em ${server?.name ?? 'este servidor'}`}
+      sub={`só em ${server?.name ?? 'este servidor'}`}
       onClose={onClose}
       width={420}
       footer={

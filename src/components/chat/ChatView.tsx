@@ -1,4 +1,4 @@
-import { ArrowBendUpLeft, ArrowDown, ChatCircleDots, Flag, Hash, LockSimple, Megaphone, PaperPlaneRight, PencilSimple, PushPin, Trash, UsersThree } from '@phosphor-icons/react';
+import { ArrowBendUpLeft, ArrowDown, Flag, Hash, LockSimple, Megaphone, PaperPlaneRight, PencilSimple, PushPin, Trash, UsersThree } from '@phosphor-icons/react';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { LIMITS, type Gif, type ID } from '../../../shared/protocol.ts';
@@ -321,9 +321,6 @@ function ChannelStart({ name, voice }: { name: string; voice?: boolean }) {
   if (voice) {
     return (
       <div className="channel-start is-voice">
-        <span className="channel-start-icon">
-          <ChatCircleDots size={28} weight="bold" />
-        </span>
         <h2>Chat da sala {name}</h2>
         <p>Link, print, o nome daquele jogo. Fica salvo mesmo depois que a call acaba.</p>
       </div>
@@ -331,11 +328,8 @@ function ChannelStart({ name, voice }: { name: string; voice?: boolean }) {
   }
   return (
     <div className="channel-start">
-      <span className="channel-start-icon">
-        <Hash size={34} weight="bold" />
-      </span>
-      <h2>Começo de #{name}</h2>
-      <p>Tudo que for dito aqui fica guardado no servidor de vocês. Manda o primeiro "e aí".</p>
+      <h2>#{name}</h2>
+      <p>O canal começa aqui.</p>
     </div>
   );
 }

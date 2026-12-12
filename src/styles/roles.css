@@ -214,10 +214,8 @@ button.md-mention:hover {
   height: 17px;
   padding: 0 6px 0 5px;
   border-radius: 4px;
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  font-size: 11px;
+  font-weight: 650;
   color: color-mix(in srgb, var(--rc) 75%, white);
   background: color-mix(in srgb, var(--rc) 13%, transparent);
   white-space: nowrap;
@@ -267,11 +265,12 @@ button.md-mention:hover {
 }
 .mention-title {
   padding: 4px 8px 5px;
-  font-size: var(--t-micro);
-  font-weight: 500;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-size: var(--t-xs);
+  font-weight: 650;
   color: var(--paper-4);
+}
+.mention-title::first-letter {
+  text-transform: uppercase;
 }
 .mention-opt {
   width: 100%;
@@ -742,16 +741,6 @@ button.md-mention:hover {
 }
 .member-admin li > .btn {
   align-self: center;
-}
-.pcard-role.is-tag {
-  color: color-mix(in srgb, var(--rc) 70%, white);
-}
-.pcard-role.is-tag::before {
-  content: '';
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--rc);
 }
 
 /* ======================================================================

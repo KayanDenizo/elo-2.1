@@ -32,6 +32,52 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '4.0.0',
+    at: Date.parse('2026-12-18T12:00:00-03:00'),
+    items: [
+      {
+        kind: 'new',
+        title: 'Perfil em cartão postal',
+        text: 'Clique em alguém e o cartão abre do lado, sem cobrir a conversa. É impresso na cor da pessoa, com a foto de selo e o dia em que ela chegou no carimbo.',
+      },
+      {
+        kind: 'better',
+        title: 'Início mais direto',
+        text: 'Seus servidores numa lista só, com quem está no ar e quem está em voz. Passe o mouse num deles e o rádio sintoniza.',
+      },
+      {
+        kind: 'better',
+        title: 'Visual mais limpo',
+        text: 'Textos mais fáceis de ler, e menus e janelas que desenrolam em vez de crescer do nada.',
+      },
+      {
+        kind: 'fix',
+        title: 'Iniciais no tema claro',
+        text: 'As letras dos servidores e das pessoas sem foto quase sumiam no fundo claro. Agora dá para ler.',
+      },
+    ],
+    post: `**Sintonia 4.0 · Perfil em cartão postal**
+
+**O perfil mudou inteiro**
+• Quem conversa por rádio costuma trocar cartão postal com quem conheceu no ar. Agora cada pessoa aqui tem o seu.
+• O cartão é impresso na **cor da pessoa**, com o nome bem grande, a foto num selo e o **carimbo com o dia em que ela chegou** na Sintonia. Quem está fora do ar fica com o cartão desbotado.
+• Ele abre **do lado de quem você clicou**, sem escurecer a tela. Dá para continuar lendo a conversa, e clicar em outra pessoa já troca o cartão.
+• Para fechar: Esc, clique fora ou clique na mesma pessoa.
+• Clique no @ para copiar. Bloquear, denunciar e mudar apelido ficam nos três pontinhos.
+• Para mudar o seu: Configurações, Meu perfil. A prévia mostra o cartão enquanto você edita.
+
+**Início**
+• Os servidores viraram uma lista, com quantas pessoas estão no ar e quem está em voz. Passe o mouse num deles e a agulha do rádio vai até lá.
+
+**No resto do app**
+• Saíram os títulos em letra maiúscula miúda. Está tudo maior e mais fácil de ler.
+• Menus e janelas desenrolam, e trocar de canal ficou mais rápido.
+• A hora das mensagens de hoje aparece sem o "Hoje às" repetido.
+
+**Conserto**
+• No tema claro, as iniciais dos servidores e das pessoas sem foto quase sumiam. Agora dá para ler.`,
+  },
+  {
     version: '3.18.1',
     at: Date.parse('2026-12-16T02:05:00-03:00'),
     items: [

@@ -47,6 +47,9 @@
   font-size: 44px;
   color: var(--paper-1);
 }
+.auth-version::first-letter {
+  text-transform: none;
+}
 .auth-version {
   color: var(--paper-4);
 }

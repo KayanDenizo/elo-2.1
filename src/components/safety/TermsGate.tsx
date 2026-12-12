@@ -27,7 +27,6 @@ export function TermsGate() {
   return (
     <Modal
       title="As regras da Sintonia"
-      eyebrow="antes de continuar"
       onClose={() => {}}
       width={460}
       className="is-gate"

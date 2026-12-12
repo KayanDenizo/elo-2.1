@@ -103,15 +103,23 @@ textarea {
   background: transparent;
 }
 
-/* rótulo de instrumento: MONO, CAIXA ALTA, ESPAÇADO */
+/* rótulo: a mesma letra da interface, menor. Nada de CAIXA ALTA espaçada */
 .label {
-  font-family: var(--font-mono);
-  font-size: var(--t-micro);
-  font-weight: 500;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-size: var(--t-sm);
+  font-weight: 650;
   color: var(--paper-3);
-  font-variation-settings: 'wdth' 87.5;
+}
+.label::first-letter {
+  text-transform: uppercase;
+}
+/* ::first-letter só vale em caixa, não em texto corrido */
+:where(span, em).label {
+  display: inline-block;
+}
+time.mono {
+  font-family: var(--font-ui);
+  font-variation-settings: 'wdth' 92;
+  font-variant-numeric: tabular-nums;
 }
 
 .display {
@@ -167,11 +175,8 @@ html.a11y-big-text {
   --t-sm: 13.5px;
 }
 html.a11y-big-text
-  :is(.msg-side-time, .composer-hint code, .field-hint code, .whatsnew-release em, .pcard-role, .rail-voice, .live-tag, .user-chip-swap > .mono, .crash-detail, .rail-badge, .audio-tag, .kbd) {
+  :is(.msg-side-time, .composer-hint code, .field-hint code, .rail-voice, .live-tag, .crash-detail, .rail-badge, .audio-tag, .kbd) {
   font-size: 12px;
-}
-html.a11y-big-text .label {
-  letter-spacing: 0.08em;
 }
 /* Sublinhar links: não depender só da cor para saber o que é clicável */
 html.a11y-underline-links :is(a, .link-btn) {

@@ -29,6 +29,7 @@ import './styles/academy.css';
 import './styles/mate-edit.css';
 import './styles/board.css';
 import './styles/privacy.css';
+import './styles/postcard.css';
 import { startShortcuts } from './lib/shortcuts.ts';
 import { watchShift } from './lib/shiftHeld.ts';
 

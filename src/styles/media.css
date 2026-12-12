@@ -24,46 +24,6 @@
   border-radius: 0;
 }
 
-/* ---------------------------------------------------------------- banner -- */
-.pcard-banner {
-  display: block;
-  width: 100%;
-  height: auto;
-  aspect-ratio: 3 / 1;
-  overflow: hidden;
-}
-.pcard-banner.has-image {
-  background: var(--ink-1);
-}
-/* a régua do dial continua no pé, agora por cima da imagem */
-.pcard-banner::after {
-  z-index: 1;
-}
-.pcard-banner.is-editable {
-  cursor: pointer;
-}
-.pcard-banner-hover {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  padding-bottom: 22px;
-  font-size: var(--t-sm);
-  font-weight: 650;
-  font-variation-settings: 'wdth' 108;
-  color: var(--paper-1);
-  background: color-mix(in srgb, var(--ink-0) 58%, transparent);
-  opacity: 0;
-  transition: opacity var(--d-fast) var(--ease);
-}
-.pcard-banner.is-editable:hover .pcard-banner-hover,
-.pcard-banner.is-editable:focus-visible .pcard-banner-hover {
-  opacity: 1;
-}
-
 /* o quadrinho do banner em "Meu perfil" */
 .banner-edit {
   display: flex;
@@ -78,9 +38,7 @@
   aspect-ratio: 3 / 1;
   border-radius: var(--r-sm);
   overflow: hidden;
-  background:
-    radial-gradient(90% 140% at 0% 0%, color-mix(in oklab, var(--pc) 80%, white 6%), transparent 62%),
-    linear-gradient(135deg, color-mix(in oklab, var(--pc) 58%, var(--ink-1)), color-mix(in oklab, var(--pc) 14%, var(--ink-1)));
+  background: color-mix(in oklab, var(--pc) 84%, white);
   box-shadow: inset 0 0 0 1px var(--hair-2);
   transition: box-shadow var(--d-fast) var(--ease);
 }
@@ -101,8 +59,7 @@
   gap: 6px;
   font-size: var(--t-xs);
   font-weight: 650;
-  color: color-mix(in srgb, var(--paper-1) 88%, transparent);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  color: color-mix(in oklab, var(--pc) 14%, #0b0a0a);
 }
 .banner-edit .avatar-edit-actions {
   flex: 1;

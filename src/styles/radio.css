@@ -1007,12 +1007,6 @@ button.update-pill:active {
 .vchat .typing {
   padding: 0 12px;
 }
-.channel-start.is-voice .channel-start-icon {
-  width: 52px;
-  height: 52px;
-  border-radius: 15px;
-  color: var(--brand);
-}
 
 /* pontinho de "mensagem nova" no botão do dock */
 .dock-btn {

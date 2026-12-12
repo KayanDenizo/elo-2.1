@@ -1,20 +1,18 @@
-import { startDm } from '../../lib/actions.ts';
-import { callUser } from '../../lib/calls.ts';
-import { ChatCircleText, Check, Copy, Crown, Flag, PencilSimple, Phone, Prohibit, SpeakerHigh, SpeakerSimpleSlash } from '@phosphor-icons/react';
-import { useState, type CSSProperties } from 'react';
+import { ChatCircleText, Crown, DotsThree, PencilSimple, Phone, SpeakerSimpleSlash } from '@phosphor-icons/react';
 import { useShallow } from 'zustand/react/shallow';
 import type { ID } from '../../../shared/protocol.ts';
+import { startDm } from '../../lib/actions.ts';
+import { callUser } from '../../lib/calls.ts';
 import { colorRole } from '../../lib/perms.ts';
-import { MemberRoleChips } from '../modals/RolesEditor.tsx';
-import { fmtDate, PRESENCE_LABEL } from '../../lib/format.ts';
-import { askBlock, setBlocked, setFirstWave } from '../../lib/safety.ts';
+import { setBlocked, setFirstWave } from '../../lib/safety.ts';
 import { settings, useSettings } from '../../lib/settings.ts';
-import { callThread, openChannel, openModal, openServer, setState, useStore } from '../../lib/store.ts';
+import { callThread, openChannel, openMenu, openModal, openServer, setState, useStore } from '../../lib/store.ts';
 import { useVoice, voice } from '../../lib/voice/engine.ts';
 import { renderMarkdown } from '../chat/markdown.tsx';
-import { Button, IconButton, Modal, ServerIcon, UserVolumeSlider } from '../ui/index.tsx';
-import { ProfileCard, ProfileSection } from './ProfileCard.tsx';
-
+import { MemberRoleChips } from '../modals/RolesEditor.tsx';
+import { Button, IconButton, ServerIcon, UserVolumeSlider } from '../ui/index.tsx';
+import { CardPopover } from './CardPopover.tsx';
+import { CardLine, ProfileCard } from './ProfileCard.tsx';
 
 export function ProfileModal({ onClose, userId }: { onClose: () => void; userId: ID }) {
   const user = useStore((s) => s.users[userId]);
@@ -28,12 +26,8 @@ export function ProfileModal({ onClose, userId }: { onClose: () => void; userId:
     useShallow((s) =>
       s.serverOrder
         .filter((sid) => s.members[sid]?.[userId])
-        // dono, ou o cargo com cor mais alto (id|nome|cor)
-        .map((sid) => {
-          if (s.servers[sid]?.ownerId === userId) return `${sid}|owner`;
-          const r = colorRole(s, sid, userId);
-          return r ? `${sid}|${r.name}|${r.color}` : `${sid}|`;
-        }),
+        // dono, ou o cargo com cor mais alto (id|papel)
+        .map((sid) => `${sid}|${s.servers[sid]?.ownerId === userId ? 'owner' : (colorRole(s, sid, userId)?.name ?? '')}`),
     ),
   );
   const servers = useStore((s) => s.servers);
@@ -47,22 +41,15 @@ export function ProfileModal({ onClose, userId }: { onClose: () => void; userId:
   const myVoiceChannel = useVoice((s) => s.channelId);
   const inMyVoice = useVoice((s) => Object.values(s.remote).some((r) => r.userId === userId));
   const blocked = useStore((s) => s.blocked.includes(userId));
-  const [copied, setCopied] = useState(false);
-
   const inCall = useStore((s) => callThread(s)?.userId === userId);
   if (!user) return null;
 
-  const copy = () => {
-    navigator.clipboard.writeText(`@${user.username}`).catch(() => {});
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1400);
-  };
+  const together = Boolean(voiceChannel && myVoiceChannel === voiceChannel.id);
 
   const actions = isMe ? (
     <Button
-      size="sm"
-      variant="ghost"
-      icon={<PencilSimple size={15} weight="bold" />}
+      variant="primary"
+      icon={<PencilSimple size={16} weight="bold" />}
       onClick={() => {
         onClose();
         setState({ settingsOpen: 'account' });
@@ -73,14 +60,13 @@ export function ProfileModal({ onClose, userId }: { onClose: () => void; userId:
   ) : (
     <>
       {blocked ? (
-        <Button size="sm" variant="ghost" icon={<Prohibit size={15} weight="bold" />} onClick={() => setBlocked(userId, false)}>
+        <Button variant="primary" onClick={() => setBlocked(userId, false)}>
           Desbloquear
         </Button>
       ) : (
         <Button
-          size="sm"
           variant="primary"
-          icon={<ChatCircleText size={15} weight="fill" />}
+          icon={<ChatCircleText size={17} weight="fill" />}
           onClick={() => {
             onClose();
             startDm(userId);
@@ -90,135 +76,96 @@ export function ProfileModal({ onClose, userId }: { onClose: () => void; userId:
         </Button>
       )}
       {!blocked && !inCall && (
-        <IconButton
-          label="Ligar"
-          tipSide="bottom"
+        <Button
+          variant="ghost"
+          icon={<Phone size={16} weight="fill" />}
           onClick={() => {
             onClose();
             void callUser(userId);
           }}
         >
-          <Phone size={17} weight="bold" />
-        </IconButton>
+          Ligar
+        </Button>
       )}
-      <IconButton label={copied ? 'Copiado' : `Copiar @${user.username}`} tipSide="bottom" onClick={copy}>
-        {copied ? <Check size={17} weight="bold" /> : <Copy size={17} weight="bold" />}
+      <IconButton
+        label="Mais opções"
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          openMenu({ x: r.left, y: r.bottom + 6, kind: 'user', id: userId, serverId: here?.id, fromCard: true });
+        }}
+      >
+        <DotsThree size={22} weight="bold" />
       </IconButton>
     </>
   );
 
   return (
-    <Modal title={name} onClose={onClose} width={400} className="profile">
-      <ProfileCard user={user} nick={nick} status={status} actions={actions} onFirstWave={isAdmin && !isMe ? (on) => void setFirstWave(userId, on) : undefined}>
-        <p className={`pcard-presence is-${status}`}>
-          <i className={`status-dot status-${status} is-inline`} />
-          {PRESENCE_LABEL[status]}
-        </p>
-
-        {voiceAt && voiceChannel && (
-          <div className="pcard-voice">
-            <SpeakerHigh size={18} weight="fill" />
-            <span className="grow">
+    <CardPopover label={`Perfil de ${name}`} onClose={onClose}>
+      <ProfileCard
+        user={user}
+        nick={nick}
+        status={status}
+        bio={user.bio ? renderMarkdown(user.bio, meName) : null}
+        actions={actions}
+        onFirstWave={isAdmin && !isMe ? (on) => void setFirstWave(userId, on) : undefined}
+      >
+        {voiceChannel && (
+          <div className="pcard-air">
+            <p>
+              {isMe ? 'Você está em ' : together ? 'Está com você em ' : 'Está falando em '}
               <strong>{voiceChannel.name}</strong>
-              <small>{servers[voiceChannel.serverId]?.name}</small>
-            </span>
-            {!isMe && myVoiceChannel !== voiceChannel.id ? (
-              <Button
-                size="sm"
-                variant="primary"
-                onClick={() => {
-                  onClose();
-                  openChannel(voiceChannel.id);
-                  voice.join(voiceChannel.id);
-                }}
-              >
-                Entrar junto
-              </Button>
-            ) : (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  onClose();
-                  openChannel(voiceChannel.id);
-                }}
-              >
-                Ver sala
-              </Button>
-            )}
+              {voiceChannel.serverId !== here?.id && servers[voiceChannel.serverId] && <>, {servers[voiceChannel.serverId].name}</>}
+            </p>
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => {
+                onClose();
+                openChannel(voiceChannel.id);
+                if (!isMe && !together) voice.join(voiceChannel.id);
+              }}
+            >
+              {isMe || together ? 'Ver sala' : 'Entrar junto'}
+            </Button>
           </div>
         )}
 
         {!isMe && inMyVoice && <LocalVolume userId={userId} name={name} />}
 
-        {user.bio && (
-          <ProfileSection label="sobre">
-            <div className="pcard-bio">{renderMarkdown(user.bio, meName)}</div>
-          </ProfileSection>
-        )}
-
         {here && (
-          <ProfileSection label={`cargos em ${here.name}`}>
-            <MemberRoleChips serverId={here.id} userId={userId} empty={<p className="pcard-since">Nenhum cargo por aqui.</p>} />
-          </ProfileSection>
+          <CardLine label="Cargos">
+            <MemberRoleChips serverId={here.id} userId={userId} empty="Nenhum por aqui" />
+          </CardLine>
         )}
 
         {shared.length > 0 && (
-          <ProfileSection label={isMe ? 'seus servidores' : 'servidores em comum'}>
-            <div className="pcard-servers">
+          <CardLine label={isMe ? 'Servidores' : 'Em comum'}>
+            <span className="pcard-servers">
               {shared.map((key) => {
-                const [sid, role, color] = key.split('|') as [ID, string, string | undefined];
+                const [sid, role] = key.split('|') as [ID, string];
                 const server = servers[sid];
                 if (!server) return null;
                 return (
                   <button
                     key={sid}
                     className="pcard-server"
-                    style={{ '--accent': server.accent } as CSSProperties}
+                    title={role === 'owner' ? 'Dono do servidor' : role ? `Cargo: ${role}` : undefined}
                     onClick={() => {
                       onClose();
                       openServer(sid);
                     }}
                   >
-                    <ServerIcon server={server} size={22} />
+                    <ServerIcon server={server} size={20} />
                     <span>{server.name}</span>
-                    {role === 'owner' ? (
-                      <em className="pcard-role is-owner" title="dono">
-                        <Crown size={11} weight="fill" />
-                        dono
-                      </em>
-                    ) : role ? (
-                      <em className="pcard-role is-tag" style={{ '--rc': color } as CSSProperties} title={`cargo ${role}`}>
-                        {role}
-                      </em>
-                    ) : null}
+                    {role === 'owner' && <Crown size={13} weight="fill" aria-label="dono" />}
                   </button>
                 );
               })}
-            </div>
-          </ProfileSection>
-        )}
-
-        {user.createdAt ? (
-          <ProfileSection label="na sintonia desde">
-            <p className="pcard-since">{fmtDate(user.createdAt)}</p>
-          </ProfileSection>
-        ) : null}
-
-        {!isMe && (
-          <div className="pcard-safety">
-            {!blocked && (
-              <button className="link-btn" onClick={() => askBlock(userId)}>
-                <Prohibit size={14} weight="bold" /> Bloquear
-              </button>
-            )}
-            <button className="link-btn" onClick={() => openModal({ kind: 'report', what: 'user', id: userId })}>
-              <Flag size={14} weight="bold" /> Denunciar
-            </button>
-          </div>
+            </span>
+          </CardLine>
         )}
       </ProfileCard>
-    </Modal>
+    </CardPopover>
   );
 }
 
@@ -227,8 +174,8 @@ function LocalVolume({ userId, name }: { userId: ID; name: string }) {
   const volume = useSettings((s) => s.userVolumes[userId] ?? 1);
   const muted = useSettings((s) => Boolean(s.locallyMuted[userId]));
   return (
-    <ProfileSection label="volume para você">
-      <div className="pcard-volume">
+    <CardLine label="Volume">
+      <span className="pcard-volume">
         <UserVolumeSlider
           name={name}
           value={volume}
@@ -237,13 +184,12 @@ function LocalVolume({ userId, name }: { userId: ID; name: string }) {
         <IconButton
           label={muted ? 'Voltar a ouvir' : 'Silenciar só para mim'}
           active={muted}
-          danger={muted}
           onClick={() => settings().set({ locallyMuted: { ...settings().locallyMuted, [userId]: !muted } })}
         >
           <SpeakerSimpleSlash size={17} weight={muted ? 'fill' : 'bold'} />
         </IconButton>
-      </div>
-    </ProfileSection>
+      </span>
+    </CardLine>
   );
 }
 

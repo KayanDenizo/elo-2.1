@@ -19,7 +19,7 @@ export function ContextMenu() {
   const current = useStore((s) => s.menu);
   const { item: menu, leaving } = usePresence(current, 120);
   const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ x: number; y: number; flipX: boolean; flipY: boolean } | null>(null);
+  const [pos, setPos] = useState<{ x: number; y: number; flipY: boolean } | null>(null);
 
   // Mede antes de pintar: o menu nunca aparece cortado na borda da janela.
   useLayoutEffect(() => {
@@ -30,7 +30,6 @@ export function ContextMenu() {
     setPos({
       x: flipX ? Math.max(8, current.x - r.width) : current.x,
       y: flipY ? Math.max(8, window.innerHeight - r.height - 8) : current.y,
-      flipX,
       flipY,
     });
   }, [current]);
@@ -75,18 +74,17 @@ export function ContextMenu() {
 
   if (!menu) return null;
   const done = () => openMenu(null);
-  const origin = `${pos?.flipY ? 'bottom' : 'top'} ${pos?.flipX ? 'right' : 'left'}`;
 
   return (
     <div
       ref={ref}
       key={`${menu.kind}:${menu.id}:${menu.x}:${menu.y}`}
-      className={`menu${leaving ? ' is-leaving' : ''}${pos ? '' : ' is-measuring'}`}
+      className={`menu${pos?.flipY ? ' is-up' : ''}${leaving ? ' is-leaving' : ''}${pos ? '' : ' is-measuring'}`}
       role="menu"
-      style={{ left: pos?.x ?? menu.x, top: pos?.y ?? menu.y, transformOrigin: origin }}
+      style={{ left: pos?.x ?? menu.x, top: pos?.y ?? menu.y }}
       onContextMenu={(e) => e.preventDefault()}
     >
-      {menu.kind === 'user' && <UserMenu userId={menu.id} serverId={menu.serverId} done={done} />}
+      {menu.kind === 'user' && <UserMenu userId={menu.id} serverId={menu.serverId} fromCard={menu.fromCard} done={done} />}
       {menu.kind === 'message' && <MessageMenu messageId={menu.id} done={done} />}
       {menu.kind === 'channel' && <ChannelMenu channelId={menu.id} done={done} />}
       {menu.kind === 'server' && <ServerMenu serverId={menu.id} done={done} />}
@@ -103,7 +101,7 @@ function Item({ children, onClick, danger }: { children: React.ReactNode; onClic
   );
 }
 
-function UserMenu({ userId, serverId, done }: { userId: string; serverId?: string; done: () => void }) {
+function UserMenu({ userId, serverId, fromCard, done }: { userId: string; serverId?: string; fromCard?: boolean; done: () => void }) {
   const user = useStore((s) => s.users[userId]);
   const me = useStore((s) => s.me);
   const name = useStore((s) => nameOf(s, userId, serverId));
@@ -131,9 +129,9 @@ function UserMenu({ userId, serverId, done }: { userId: string; serverId?: strin
 
   return (
     <>
-      <Item onClick={() => (done(), openModal({ kind: 'profile', userId }))}>Ver perfil</Item>
-      {!isMe && !blocked && <Item onClick={() => (done(), startDm(userId))}>Mandar mensagem</Item>}
-      {!isMe && !blocked && !inCall && <Item onClick={() => (done(), callUser(userId))}>Ligar</Item>}
+      {!fromCard && <Item onClick={() => (done(), openModal({ kind: 'profile', userId }))}>Ver perfil</Item>}
+      {!fromCard && !isMe && !blocked && <Item onClick={() => (done(), startDm(userId))}>Mandar mensagem</Item>}
+      {!fromCard && !isMe && !blocked && !inCall && <Item onClick={() => (done(), callUser(userId))}>Ligar</Item>}
       {!isMe && !blocked && canDuel && <Item onClick={() => (done(), challenge(userId))}>Chamar para pedra, papel e tesoura</Item>}
       {!isMe && !blocked && canChess && <Item onClick={() => (done(), challengeChess(userId))}>Chamar para o xadrez</Item>}
       {!isMe && inMyVoice && (

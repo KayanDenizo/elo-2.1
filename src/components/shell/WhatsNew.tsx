@@ -1,5 +1,5 @@
 // A caixa de novidades: o que mudou nesta versão (veja lib/whatsNew.ts).
-import { Newspaper, Sparkle, TrendUp, Wrench } from '@phosphor-icons/react';
+import { Newspaper } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { TERMS_VERSION } from '../../../shared/protocol.ts';
 import { get, openModal, useStore } from '../../lib/store.ts';
@@ -8,11 +8,7 @@ import { useVoice } from '../../lib/voice/engine.ts';
 import { currentRelease, markReleasesSeen, pendingReleases, RELEASES, type ReleaseItem } from '../../lib/whatsNew.ts';
 import { Button, IconButton, Modal } from '../ui/index.tsx';
 
-const KIND: Record<ReleaseItem['kind'], { label: string; icon: typeof Sparkle }> = {
-  new: { label: 'novo', icon: Sparkle },
-  better: { label: 'melhorou', icon: TrendUp },
-  fix: { label: 'corrigido', icon: Wrench },
-};
+const KIND: Record<ReleaseItem['kind'], string> = { new: 'Novo', better: 'Melhorou', fix: 'Corrigido' };
 
 /** Abre sozinha depois de uma atualização, quando não atrapalha nada. */
 export function WhatsNewGate() {
@@ -76,7 +72,6 @@ export function WhatsNewModal({ versions, onClose }: { versions: string[]; onClo
   return (
     <Modal
       title="O que mudou na Sintonia"
-      eyebrow="novidades"
       onClose={onClose}
       width={500}
       className="whatsnew"
@@ -95,24 +90,17 @@ export function WhatsNewModal({ versions, onClose }: { versions: string[]; onClo
     >
       {list.map((r) => (
         <section key={r.version} className="whatsnew-release">
-          <h3 className="label">versão {r.version}</h3>
+          <h3>Versão {r.version}</h3>
           <ul>
-            {r.items.map((item) => {
-              const { label, icon: Icon } = KIND[item.kind];
-              return (
-                <li key={item.title} className={`is-${item.kind}`}>
-                  <span className="whatsnew-icon" aria-hidden="true">
-                    <Icon size={18} weight="fill" />
-                  </span>
-                  <div>
-                    <strong>
-                      {item.title} <em className="label">{label}</em>
-                    </strong>
-                    <p>{item.text}</p>
-                  </div>
-                </li>
-              );
-            })}
+            {r.items.map((item) => (
+              <li key={item.title} className={`is-${item.kind}`}>
+                <em>{KIND[item.kind]}</em>
+                <div>
+                  <strong>{item.title}</strong>
+                  <p>{item.text}</p>
+                </div>
+              </li>
+            ))}
           </ul>
         </section>
       ))}

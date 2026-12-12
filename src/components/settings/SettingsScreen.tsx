@@ -23,7 +23,6 @@ import { useShallow } from 'zustand/react/shallow';
 import { BANNER_SIZE, LIMITS, PORTAL_COLORS, VOICE_EFFECTS, type Crop as CropBox, type Me, type VoiceEffect } from '../../../shared/protocol.ts';
 import { signOut, updateMe, uploadProfileImage } from '../../lib/actions.ts';
 import { apiBase } from '../../lib/api.ts';
-import { fmtDate } from '../../lib/format.ts';
 import { useCapabilities, useDevices } from '../../lib/hooks.ts';
 import { cropToBlob, imageToAvatar, openPicked, pickImage, type PickedImage } from '../../lib/image.ts';
 import { shrinkGif } from '../../lib/gif.ts';
@@ -43,7 +42,7 @@ import { renderMarkdown } from '../chat/markdown.tsx';
 import { Portal } from '../fx/Portal.tsx';
 import { EFFECT_INFO, TileFx, type FxPhase } from '../fx/VoiceFx.tsx';
 import { Swatches } from '../modals/Modals.tsx';
-import { ProfileCard, ProfileSection } from '../profile/ProfileCard.tsx';
+import { ProfileCard } from '../profile/ProfileCard.tsx';
 import { CroppedImg } from '../profile/Media.tsx';
 import { ModerationPage } from '../safety/ModerationPage.tsx';
 import { SecurityPage } from '../safety/SecurityPage.tsx';
@@ -562,18 +561,13 @@ function AccountPage() {
 
         <aside className="account-preview">
           <p className="label">prévia</p>
-          <ProfileCard user={{ ...me, ...draft }} status={status} onAvatarClick={() => choose('avatar')} onBannerClick={() => choose('banner')}>
-            {draft.bio.trim() && (
-              <ProfileSection label="sobre">
-                <div className="pcard-bio">{renderMarkdown(draft.bio, me.username)}</div>
-              </ProfileSection>
-            )}
-            {me.createdAt ? (
-              <ProfileSection label="na sintonia desde">
-                <p className="pcard-since">{fmtDate(me.createdAt)}</p>
-              </ProfileSection>
-            ) : null}
-          </ProfileCard>
+          <ProfileCard
+            user={{ ...me, ...draft }}
+            status={status}
+            bio={draft.bio.trim() ? renderMarkdown(draft.bio, me.username) : null}
+            onAvatarClick={() => choose('avatar')}
+            onBannerClick={() => choose('banner')}
+          />
         </aside>
       </div>
 

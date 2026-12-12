@@ -526,50 +526,41 @@
 
 /* ----------------------------------------------------------- novidades --- */
 .whatsnew-release + .whatsnew-release {
-  padding-top: 18px;
-  border-top: 1px solid var(--hair);
+  margin-top: 8px;
 }
 .whatsnew-release h3 {
-  margin-bottom: 12px;
+  padding-bottom: 9px;
+  font-size: var(--t-lg);
+  font-weight: 750;
+  font-variation-settings: 'wdth' 112;
+  border-bottom: 2px solid var(--paper-1);
 }
 .whatsnew-release ul {
   list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
 }
 .whatsnew-release li {
-  --c: var(--brand);
-  display: flex;
-  gap: 13px;
-}
-.whatsnew-release li.is-better {
-  --c: var(--phosphor);
-}
-.whatsnew-release li.is-fix {
-  --c: var(--idle);
-}
-.whatsnew-icon {
-  flex: none;
-  width: 36px;
-  height: 36px;
   display: grid;
-  place-items: center;
-  border-radius: var(--r-md);
-  background: color-mix(in oklab, var(--c) 14%, transparent);
-  color: var(--c);
+  grid-template-columns: 78px minmax(0, 1fr);
+  gap: 10px;
+  padding: 12px 0;
 }
-.whatsnew-release strong {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px;
-  font-size: var(--t-md);
+.whatsnew-release li + li {
+  border-top: 1px solid var(--hair-2);
 }
 .whatsnew-release em {
   font-style: normal;
-  font-size: 9px;
-  color: var(--c);
+  font-size: var(--t-sm);
+  line-height: 20px;
+  font-weight: 650;
+  color: var(--paper-3);
+}
+.whatsnew-release li.is-new em {
+  color: var(--brand);
+}
+.whatsnew-release strong {
+  display: block;
+  font-size: var(--t-md);
+  line-height: 20px;
 }
 .whatsnew-release p {
   margin-top: 3px;

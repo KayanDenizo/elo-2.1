@@ -40,9 +40,24 @@ function stadium(w: number, h: number) {
   return s;
 }
 
-/** `zoom` aproxima a câmera (a tela de entrada tem mais espaço que o início) */
-export function RadioScene({ className = '', animate = true, zoom = 1 }: { className?: string; animate?: boolean; zoom?: number }) {
+/**
+ * `zoom` aproxima a câmera (a tela de entrada tem mais espaço que o início).
+ * `station` segura a agulha numa estação; sem ela, o rádio procura sozinho.
+ */
+export function RadioScene({
+  className = '',
+  animate = true,
+  zoom = 1,
+  station = null,
+}: {
+  className?: string;
+  animate?: boolean;
+  zoom?: number;
+  station?: number | null;
+}) {
   const host = useRef<HTMLDivElement>(null);
+  const held = useRef(station);
+  held.current = station;
 
   useEffect(() => {
     const el = host.current;
@@ -362,14 +377,21 @@ export function RadioScene({ className = '', animate = true, zoom = 1 }: { class
       pointer.x += (pointer.tx - pointer.x) * 0.04;
       pointer.y += (pointer.ty - pointer.y) * 0.04;
 
+      const hold = held.current;
+      if (hold !== null) {
+        const want = STATIONS[hold % STATIONS.length];
+        if (want !== target) locked = false;
+        target = want;
+        nextAt = t + 2.5;
+      }
       // a agulha procura estação: anda, para, "pega" o sinal e fica um tempo
-      if (t > nextAt) {
+      else if (t > nextAt) {
         const options = STATIONS.filter((s) => s !== target);
         target = options[Math.floor(Math.random() * options.length)];
         nextAt = t + 3.2 + Math.random() * 2.4;
         locked = false;
       }
-      frac += (target - frac) * (1 - Math.exp(-dt * 2.4));
+      frac += (target - frac) * (1 - Math.exp(-dt * (hold !== null ? 7 : 2.4)));
       if (!locked && Math.abs(target - frac) < 0.004) {
         locked = true;
         flash = 1;

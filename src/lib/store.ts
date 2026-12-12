@@ -109,6 +109,8 @@ export interface ContextMenuState {
   serverId?: ID;
   /** Aberto por um botão (cai abaixo dele) em vez do clique direito. */
   anchored?: boolean;
+  /** Aberto de dentro do cartão de perfil: não repete o que já está nele. */
+  fromCard?: boolean;
 }
 
 export type Connection = 'idle' | 'connecting' | 'ready' | 'reconnecting';

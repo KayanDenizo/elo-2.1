@@ -435,9 +435,3 @@
 .nick-form .field-hint {
   margin: 0;
 }
-.pcard-realname {
-  margin-top: 2px;
-  font-size: var(--t-sm);
-  color: var(--paper-2);
-  overflow-wrap: anywhere;
-}

@@ -375,10 +375,6 @@
   --face: var(--brand);
   --edge: color-mix(in srgb, var(--brand) 46%, #000);
   --label: var(--brand-ink);
-  font-family: var(--font-mono);
-  font-size: var(--t-xs);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
 }
 
 /* tecla travada: fica rente ao painel, riscada de leve */
@@ -491,10 +487,16 @@
 .icon-btn:hover {
   color: var(--paper-1);
 }
-.icon-btn:hover::before,
-.icon-btn.is-active::before {
+.icon-btn:hover::before {
   --sweep: 280deg;
   opacity: 1;
+  scale: 1;
+}
+.icon-btn.is-active::before {
+  opacity: 1;
+  scale: 1.25;
+}
+.icon-btn.is-active:hover::before {
   scale: 1;
 }
 .icon-btn:active::before {
@@ -808,7 +810,7 @@
   place-items: center;
   padding: 24px;
   background: color-mix(in srgb, var(--ink-0) 72%, transparent);
-  animation: fade var(--d-mid) var(--ease-out);
+  animation: fade 140ms linear;
 }
 .modal {
   position: relative;
@@ -819,7 +821,7 @@
   background: var(--ink-2);
   border-radius: var(--r-lg);
   box-shadow: var(--lift), inset 0 0 0 1px var(--hair-2);
-  animation: modal-in 360ms var(--ease-out);
+  animation: unroll 300ms var(--ease-out);
   overflow: hidden;
   outline: none;
 }
@@ -833,18 +835,41 @@
   animation: fade-out var(--d-exit) var(--ease-in) forwards;
 }
 .modal-backdrop.is-leaving .modal {
-  animation: modal-out var(--d-exit) var(--ease-in) forwards;
+  animation: roll-up var(--d-exit) var(--ease-in) forwards;
 }
-@keyframes modal-in {
+/* O que abre, desenrola: sai de uma beirada como papel saindo da impressora, em
+   vez de crescer do nada. A folga negativa deixa a sombra aparecer junto. */
+@keyframes unroll {
   from {
-    opacity: 0;
-    transform: translateY(14px) scale(0.965);
+    clip-path: inset(-70px -70px 100% -70px);
+    transform: translateY(-12px);
+  }
+  to {
+    clip-path: inset(-70px);
   }
 }
-@keyframes modal-out {
+@keyframes roll-up {
+  from {
+    clip-path: inset(-70px);
+  }
   to {
-    opacity: 0;
-    transform: translateY(6px) scale(0.98);
+    clip-path: inset(-70px -70px 100% -70px);
+  }
+}
+@keyframes unroll-up {
+  from {
+    clip-path: inset(100% -70px -70px -70px);
+  }
+  to {
+    clip-path: inset(-70px);
+  }
+}
+@keyframes roll-down {
+  from {
+    clip-path: inset(-70px);
+  }
+  to {
+    clip-path: inset(100% -70px -70px -70px);
   }
 }
 @keyframes fade-out {
@@ -859,15 +884,20 @@
   gap: 16px;
   padding: 22px 24px 4px;
 }
-.modal-eyebrow {
-  color: var(--brand);
-  margin-bottom: 6px;
-}
 .modal-title {
   font-size: var(--t-xl);
   font-weight: 700;
   font-variation-settings: 'wdth' 110;
   letter-spacing: -0.01em;
+}
+/* o que o título não disse, embaixo dele */
+.modal-sub {
+  margin-top: 3px;
+  font-size: var(--t-sm);
+  color: var(--paper-3);
+}
+.modal-sub::first-letter {
+  text-transform: uppercase;
 }
 .modal-close {
   width: 30px;
@@ -905,7 +935,7 @@
 @keyframes rise {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.985);
+    transform: translateY(6px);
   }
 }
 
@@ -1031,23 +1061,21 @@ body:has(.stage-main > .dock) .toasts {
   background: var(--ink-0);
   border-radius: var(--r-md);
   box-shadow: var(--lift), inset 0 0 0 1px var(--hair-2);
-  animation: menu-in 200ms var(--ease-out);
+  animation: unroll 170ms var(--ease-out);
+}
+.menu.is-up {
+  animation-name: unroll-up;
 }
 .menu.is-leaving {
   pointer-events: none;
-  animation: menu-out 120ms var(--ease-in) forwards;
+  animation: roll-up 110ms var(--ease-in) forwards;
 }
-@keyframes menu-in {
-  from {
-    opacity: 0;
-    transform: scale(0.94);
-  }
+.menu.is-up.is-leaving {
+  animation-name: roll-down;
 }
-@keyframes menu-out {
-  to {
-    opacity: 0;
-    transform: scale(0.97);
-  }
+/* aberto do cartão de perfil, o menu pode começar por um risco */
+.menu > .menu-sep:first-child {
+  display: none;
 }
 .menu-item small {
   font-size: var(--t-xs);

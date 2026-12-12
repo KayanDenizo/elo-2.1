@@ -381,7 +381,8 @@ export function Segmented<T extends string>({
 const traps: RefObject<HTMLElement | null>[] = [];
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export function useFocusTrap(ref: RefObject<HTMLElement | null>, active = true) {
+/** `polite`: ao fechar, só devolve o foco se ele ficou perdido (a pessoa pode já ter clicado em outro lugar). */
+export function useFocusTrap(ref: RefObject<HTMLElement | null>, active = true, polite = false) {
   useEffect(() => {
     if (!active) return;
     const opener = document.activeElement as HTMLElement | null;
@@ -413,14 +414,15 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active = true) 
       document.removeEventListener('keydown', onKey, true);
       const i = traps.lastIndexOf(ref);
       if (i >= 0) traps.splice(i, 1);
-      if (opener?.isConnected) opener.focus({ preventScroll: true });
+      const lost = !document.activeElement || document.activeElement === document.body;
+      if (opener?.isConnected && (lost || !polite)) opener.focus({ preventScroll: true });
     };
-  }, [active, ref]);
+  }, [active, ref, polite]);
 }
 
 export function Modal({
   title,
-  eyebrow,
+  sub,
   onClose,
   children,
   footer,
@@ -428,7 +430,8 @@ export function Modal({
   className = '',
 }: {
   title: ReactNode;
-  eyebrow?: string;
+  /** uma linha embaixo do título, só se ela disser algo que o título não disse */
+  sub?: string;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
@@ -481,10 +484,10 @@ export function Modal({
       >
         <header className="modal-head">
           <div>
-            {eyebrow && <p className="label modal-eyebrow">{eyebrow}</p>}
             <h2 id={titleId} className="modal-title">
               {title}
             </h2>
+            {sub && <p className="modal-sub">{sub}</p>}
           </div>
           <button className="modal-close" onClick={onClose} aria-label="Fechar">
             <X size={18} weight="bold" />

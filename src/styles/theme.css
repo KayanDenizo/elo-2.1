@@ -212,3 +212,11 @@
 :root[data-theme='custom-light'] .member-name[style*='color'] {
   filter: brightness(0.6) saturate(1.25);
 }
+
+/* iniciais e etiqueta de cargo: no claro, letra escura (a clara sumia no fundo claro) */
+:root[data-theme='custom-light'] :is(.server-icon, .avatar):not(.pcard *) {
+  color: color-mix(in oklab, var(--accent) 42%, #1a1512);
+}
+:root[data-theme='custom-light'] .msg-role {
+  color: color-mix(in oklab, var(--rc) 45%, #1a1512);
+}
