@@ -35,6 +35,7 @@ import { isAdmin, toMe, type Store } from './db.ts';
 import { newId } from './ids.ts';
 import { Calls, type CallTimes } from './calls.ts';
 import { cleanTrack, Radio } from './music.ts';
+import { Push, type PushOptions } from './push.ts';
 import { Chess, type ChessTimes } from './chess.ts';
 import { Rps, type RpsTimes } from './rps.ts';
 import { cleanStroke } from '../../shared/board.ts';
@@ -60,6 +61,9 @@ interface Session {
   rtcReset: boolean;
   /** este app liga e atende no privado */
   calls: boolean;
+  tokenHash: string;
+  /** a pessoa está olhando para esta janela (o app antigo não conta: vale que sim) */
+  here: boolean;
 }
 
 const AUTH_TIMEOUT_MS = 8000;
@@ -79,12 +83,15 @@ export class Hub {
   readonly snake: Snake;
   readonly boards: Boards;
   readonly calls: Calls;
+  /** notificação com a Sintonia fechada */
+  readonly push: Push;
   private store: Store;
   private latestApp: string | null;
   private stopWatching: () => void;
 
-  constructor(store: Store, opts: { watchUpdates?: boolean; rpsTimes?: Partial<RpsTimes>; chessTimes?: Partial<ChessTimes> & { minute?: number }; snakeTimes?: Partial<SnakeTimes>; callTimes?: Partial<CallTimes> } = {}) {
+  constructor(store: Store, opts: { watchUpdates?: boolean; rpsTimes?: Partial<RpsTimes>; chessTimes?: Partial<ChessTimes> & { minute?: number }; snakeTimes?: Partial<SnakeTimes>; callTimes?: Partial<CallTimes>; push?: PushOptions } = {}) {
     this.store = store;
+    this.push = new Push(store, { here: (id) => this.isHere(id), status: (id) => this.presenceOf(id) }, opts.push);
     this.wss = new WebSocketServer({ noServer: true, maxPayload: 512 * 1024 });
     this.wss.on('connection', (ws, req) => this.onConnection(ws, req));
     setInterval(() => this.heartbeat(), HEARTBEAT_MS).unref();
@@ -270,6 +277,12 @@ export class Hub {
     return this.chosenStatus.get(userId) ?? 'online';
   }
 
+  /** Alguma janela da pessoa está na frente dela agora? Então não precisa de notificação. */
+  private isHere(userId: ID) {
+    for (const sid of this.byUser.get(userId) ?? []) if (this.sessions.get(sid)?.here) return true;
+    return false;
+  }
+
   /** O que `viewer` pode saber: quem pausou ou não quer ser visto aparece offline. */
   presenceFor(userId: ID, viewer: ID): PresenceStatus {
     const real = this.presenceOf(userId);
@@ -368,7 +381,7 @@ export class Hub {
         const user = this.store.sessionUser(hashToken(op.token), config.sessionDays * 86_400_000);
         if (!user) return ws.close(4003, 'invalid-token');
         clearTimeout(authTimer);
-        session = this.register(ws, user.id);
+        session = this.register(ws, user.id, hashToken(op.token));
         const features: unknown[] = Array.isArray(op.features) ? op.features : [];
         session.rps = features.includes('rps');
         session.chess = features.includes('chess');
@@ -398,8 +411,8 @@ export class Hub {
     ws.on('error', () => {});
   }
 
-  private register(ws: WebSocket, userId: ID): Session {
-    const s: Session = { id: newId(), ws, userId, alive: true, lastTyping: new Map(), rps: false, chess: false, snake: false, board: false, rtcReset: false, calls: false };
+  private register(ws: WebSocket, userId: ID, tokenHash: string): Session {
+    const s: Session = { id: newId(), ws, userId, alive: true, lastTyping: new Map(), rps: false, chess: false, snake: false, board: false, rtcReset: false, calls: false, tokenHash, here: true };
     // Uma conta não ocupa todas as conexões do servidor: sai a janela mais antiga.
     const open = this.byUser.get(userId);
     if (open && open.size >= MAX_SESSIONS_PER_USER) this.sessions.get([...open][0])?.ws.close(4000, 'too-many-sessions');
@@ -648,8 +661,13 @@ export class Hub {
       case 'presence': {
         if (!['online', 'idle', 'dnd'].includes(op.status)) return;
         this.chosenStatus.set(s.userId, op.status);
+        this.store.setPushQuiet(s.tokenHash, op.status === 'dnd'); // vale também depois de fechar
         return this.broadcastPresence(s.userId);
       }
+
+      case 'attention':
+        s.here = op.here !== false;
+        return;
 
       case 'typing': {
         // Conversa privada: avisa só a outra pessoa.
@@ -924,14 +942,18 @@ export class Hub {
       // Fora do alcance: igual a quem foi bloqueado, e sem deixar registro.
       if (!this.store.reaches(p.call, dm.userId, s.userId)) return refuse('unavailable');
       const apps = [...(this.byUser.get(dm.userId) ?? [])].map((sid) => this.sessions.get(sid));
-      if (p.pausedUntil || !apps.some((x) => x?.calls)) {
+      // com a Sintonia fechada, mas com aviso ligado no celular, toca lá: dá tempo de abrir e atender
+      if (p.pausedUntil || (!apps.some((x) => x?.calls) && !this.push.reaches(dm.userId))) {
         // Fica o registro: ela vê que ligaram quando voltar.
         this.logCall(dm.id, s.userId, { answered: false, seconds: 0 });
         return refuse(apps.length && this.isSeenBy(dm.userId, s.userId) ? 'outdated' : 'offline');
       }
     }
     this.enterVoice(s, '', dm.id);
-    if (!this.calls.has(dm.id)) this.calls.start(dm.id, s.userId, dm.userId, ring);
+    if (!this.calls.has(dm.id)) {
+      const until = this.calls.start(dm.id, s.userId, dm.userId, ring);
+      if (until) this.push.ring(dm.id, s.userId, dm.userId, until);
+    }
     this.calls.joined(dm.id);
   }
 
@@ -943,6 +965,7 @@ export class Hub {
     const min = Math.max(1, Math.round(call.seconds / 60));
     const message = this.store.createDmMessage(threadId, from, call.answered ? `📞 Ligação de ${min} min` : '📞 Ligação perdida', { call });
     this.toUsers([t.user_a, t.user_b], { t: 'message.create', message, author });
+    this.push.message(message, author);
     this.becameKnown(from, t.user_a === from ? t.user_b : t.user_a);
   }
 

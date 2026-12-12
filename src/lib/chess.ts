@@ -5,6 +5,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { inCheck, parseFen, type Color } from '../../shared/chess.ts';
 import type { ChessClock, ChessGame, ID, VoiceState } from '../../shared/protocol.ts';
 import { againBot, BOT_ID, BOT_NAME, closeBot, isBot, moveBot } from './chessBot.ts';
+import { systemNotice } from './notice.ts';
 import { settings } from './settings.ts';
 import { send } from './socket.ts';
 import { editFx, play } from './sounds.ts';
@@ -186,13 +187,11 @@ function invited(g: ChessGame) {
   if (document.hasFocus() && !document.hidden) return;
   const cfg = settings();
   if (cfg.flashTaskbar) window.eloDesktop?.flashFrame();
-  if (!cfg.desktopNotifications || !('Notification' in window) || Notification.permission !== 'granted') return;
-  const from = s.users[g.players[0]];
-  const n = new Notification(`${roomName(s, g.players[0], 'Alguém')} te chamou para o xadrez`, {
+  systemNotice({
+    title: `${roomName(s, g.players[0], 'Alguém')} te chamou para o xadrez`,
     body: g.minutes ? `${g.minutes} minutos para cada um` : 'Sem relógio',
-    silent: true,
     tag: 'chess',
-    icon: from?.avatar || undefined,
+    icon: s.users[g.players[0]]?.avatar || undefined,
+    onClick: bringToFront,
   });
-  n.onclick = () => bringToFront();
 }

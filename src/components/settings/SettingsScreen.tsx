@@ -25,6 +25,7 @@ import { BANNER_SIZE, LIMITS, PORTAL_COLORS, VOICE_EFFECTS, type Crop as CropBox
 import { signOut, updateMe, uploadProfileImage } from '../../lib/actions.ts';
 import { apiBase } from '../../lib/api.ts';
 import { useBack } from '../../lib/back.ts';
+import { canKeepAwake } from '../../lib/awake.ts';
 import { canShareScreen, isTouch, useDevice } from '../../lib/device.ts';
 import { useCapabilities, useDevices } from '../../lib/hooks.ts';
 import { cropToBlob, imageToAvatar, openPicked, pickImage, type PickedImage } from '../../lib/image.ts';
@@ -53,6 +54,7 @@ import { openWhatsNew } from '../shell/WhatsNew.tsx';
 import { privacyUrl, termsUrl } from '../../lib/safety.ts';
 import { KeysPage } from './KeysPage.tsx';
 import { PrivacyPage } from './PrivacyPage.tsx';
+import { PushBlock } from './PushBlock.tsx';
 import { Avatar, Button, Field, Kbd, Segmented, Slider, Switch, useFocusTrap, VuMeter } from '../ui/index.tsx';
 import { AccessibilityPage } from './AccessibilityPage.tsx';
 import { AUDIO_OPTIONS, EchoDiagram } from '../voice/GoLiveModal.tsx';
@@ -707,6 +709,16 @@ function VoicePage() {
 
   return (
     <Page title="Voz e vídeo" lead="Vale para todos os servidores. Muda na hora, mesmo no meio da conversa.">
+      {canKeepAwake() && (
+        <Block title="Durante a conversa">
+          <Switch
+            label="Manter a tela acesa"
+            description="Com a tela apagada, muitos celulares cortam o microfone."
+            checked={s.keepAwake}
+            onChange={(v) => s.set({ keepAwake: v })}
+          />
+        </Block>
+      )}
       <Block title="Dispositivos">
         <div className="form-row">
           <Field label="Microfone" htmlFor="dev-in">
@@ -1220,10 +1232,11 @@ function NotificationsPage() {
         <Switch label="Ligações" description="Toca quando alguém te liga no privado. Em Não perturbe, não toca." checked={s.soundCalls} onChange={(v) => s.set({ soundCalls: v })} />
       </Block>
       <MateMusicBlock />
-      <Block title="Fora do app">
+      <PushBlock />
+      <Block title={isTouch() ? 'Com outro app na frente' : 'Fora do app'}>
         <Switch
           label="Notificação do sistema"
-          description="Quando a Sintonia está minimizada ou em segundo plano."
+          description={isTouch() ? 'Enquanto a Sintonia continua aberta por trás, como numa conversa de voz.' : 'Quando a Sintonia está minimizada ou em segundo plano.'}
           checked={s.desktopNotifications}
           onChange={(v) => {
             s.set({ desktopNotifications: v });

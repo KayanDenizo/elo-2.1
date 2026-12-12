@@ -49,14 +49,16 @@ export class Calls {
     return this.calls.has(threadId);
   }
 
-  /** `from` já entrou. ring = chama a outra; senão só espera ela voltar. */
-  start(threadId: ID, from: ID, to: ID, ring: boolean) {
-    if (this.calls.has(threadId)) return;
+  /** `from` já entrou. ring = chama a outra (devolve até quando); senão só espera ela voltar. */
+  start(threadId: ID, from: ID, to: ID, ring: boolean): number | null {
+    if (this.calls.has(threadId)) return null;
     const wait = ring ? this.times.ring : this.times.back;
     const call: Call = { threadId, from, to, rang: ring, until: Date.now() + wait, answeredAt: null, timer: null };
     this.calls.set(threadId, call);
     this.after(call, wait, ring ? 'missed' : 'ended');
-    if (ring) this.io.emit(threadId, { t: 'call.ring', threadId, from, until: call.until });
+    if (!ring) return null;
+    this.io.emit(threadId, { t: 'call.ring', threadId, from, until: call.until });
+    return call.until;
   }
 
   /** Alguém entrou: com as duas pessoas, é ligação valendo. */

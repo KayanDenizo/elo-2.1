@@ -24,6 +24,7 @@ import { config } from './config.ts';
 import { isMateSlot, toAttachment, toMe, type MateSlot, type ServerTemplate, type Store, type UserRow } from './db.ts';
 import { body, clientKey, fail, HttpError, type Env } from './http.ts';
 import type { Hub } from './hub.ts';
+import { validSub } from './push.ts';
 import { expel, mountSafety, removeMessage } from './safety.ts';
 import { detectImage, wavSeconds, type Uploads } from './uploads.ts';
 import { CatalogError, catalogAvailable, catalogTrack, searchCatalog } from './spotify.ts';
@@ -85,6 +86,7 @@ const roleColor = z.string().regex(/^(#[0-9A-Fa-f]{6})?$/, 'Cor inválida.');
 const perms = z.number().int().min(0).max(ALL_PERMS);
 
 const schemas = {
+  push: z.object({ endpoint: z.string().max(1024), keys: z.object({ p256dh: z.string().max(120), auth: z.string().max(60) }) }),
   register: z.object({
     username,
     password,
@@ -448,6 +450,30 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     store.setChessRating(me.id, after);
     hub.userChanged(me.id);
     return c.json({ ok: true, elo: { before: mine.elo, after } }, 201);
+  });
+
+  // ------------------------------------- notificação com o app fechado ---
+  app.get('/push', (c) => c.json({ key: hub.push.publicKey, on: Boolean(store.pushSubOf(c.get('tokenHash'))) }));
+
+  app.put('/push', async (c) => {
+    const me = c.get('user');
+    if (!allow(`push:${me.id}`, 10, 0.1)) fail(429, 'slow_down', 'Calma! Tente de novo daqui a pouco.');
+    const { endpoint, keys } = await body(c, schemas.push);
+    const sub = { endpoint, ...keys };
+    if (!validSub(sub, hub.push.hosts)) fail(400, 'bad_push', 'Esse navegador usa um serviço de notificação que a Sintonia não conhece.');
+    store.savePushSub(c.get('tokenHash'), me.id, { ...sub, quiet: hub.presenceOf(me.id) === 'dnd' });
+    return c.json({ on: true });
+  });
+
+  app.delete('/push', (c) => {
+    store.deletePushSub(c.get('tokenHash'));
+    return c.json({ on: false });
+  });
+
+  app.post('/push/test', (c) => {
+    if (!allow(`push-test:${c.get('user').id}`, 4, 0.1)) fail(429, 'slow_down', 'Calma! Tente de novo daqui a pouco.');
+    if (!hub.push.test(c.get('tokenHash'))) fail(400, 'push_off', 'O aviso ainda não está ligado neste aparelho.');
+    return c.json({ ok: true });
   });
 
   app.post('/me/password', async (c) => {
@@ -905,7 +931,9 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     const created = store.createMessage(ch.id, me.id, input.content, mentions, extraOf(input.gif, original, ping));
     store.claimAttachments(input.attachments, me.id, created.id);
     const message = store.message(created.id)!;
-    hub.toChannel(ch.id, { t: 'message.create', message, author: store.publicUser(me.id)! });
+    const author = store.publicUser(me.id)!;
+    hub.toChannel(ch.id, { t: 'message.create', message, author });
+    hub.push.message(message, author);
     return c.json(message, 201);
   });
 
@@ -1128,7 +1156,9 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     const created = store.createDmMessage(t.id, me.id, input.content, extraOf(input.gif, original, false));
     store.claimAttachments(input.attachments, me.id, created.id);
     const message = store.dmMessage(created.id)!;
-    hub.toUsers([me.id, t.userId], { t: 'message.create', message, author: store.publicUser(me.id)! });
+    const author = store.publicUser(me.id)!;
+    hub.toUsers([me.id, t.userId], { t: 'message.create', message, author });
+    hub.push.message(message, author);
     if (first) hub.becameKnown(me.id, t.userId);
     return c.json(message, 201);
   });

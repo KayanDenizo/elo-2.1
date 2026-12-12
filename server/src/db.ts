@@ -351,7 +351,36 @@ const MIGRATIONS: string[] = [
   ALTER TABLE servers ADD COLUMN mate_shot3 TEXT;
   ALTER TABLE servers ADD COLUMN mate_shot4 TEXT;
   `,
+
+  // v13: notificação com a Sintonia fechada. A inscrição é da SESSÃO: saiu da
+  // conta, trocou a senha ou foi suspensa, o aparelho para de receber sozinho.
+  // secrets guarda o que o servidor cria para si (a chave que assina os envios).
+  `
+  CREATE TABLE push_subs (
+    token_hash TEXT PRIMARY KEY REFERENCES sessions(token_hash) ON DELETE CASCADE,
+    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    endpoint   TEXT NOT NULL UNIQUE,
+    p256dh     TEXT NOT NULL,
+    auth       TEXT NOT NULL,
+    quiet      INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX push_subs_user ON push_subs(user_id);
+  CREATE TABLE secrets (
+    name  TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+  `,
 ];
+
+/** Um aparelho que pediu para ser avisado com a Sintonia fechada. */
+export interface PushSub {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  /** estava em "Não perturbe" da última vez que foi usado */
+  quiet: boolean;
+}
 
 /** O que uma mensagem leva além do texto. */
 export interface MessageExtra {
@@ -564,6 +593,7 @@ export interface AttachmentRow {
   created_at: number;
 }
 
+const toPushSub = (r: Row): PushSub => ({ endpoint: String(r.endpoint), p256dh: String(r.p256dh), auth: String(r.auth), quiet: Boolean(r.quiet) });
 export const toAttachment = (r: AttachmentRow): Attachment => ({
   id: r.id,
   url: `/uploads/${r.file}`,
@@ -852,6 +882,57 @@ export class Store {
   }
   deleteAllSessions(userId: string) {
     this.run('DELETE FROM sessions WHERE user_id = ?', userId);
+  }
+
+  // ------------------------------------- notificação com o app fechado ---
+  secret(name: string): string | undefined {
+    return this.get<{ value: string }>('SELECT value FROM secrets WHERE name = ?', name)?.value;
+  }
+  saveSecret(name: string, value: string) {
+    this.run('INSERT INTO secrets (name, value) VALUES (?,?) ON CONFLICT(name) DO UPDATE SET value = excluded.value', name, value);
+  }
+
+  savePushSub(tokenHash: string, userId: string, sub: PushSub) {
+    this.tx(() => {
+      // o mesmo aparelho entrou com outra conta: a inscrição antiga sai
+      this.run('DELETE FROM push_subs WHERE endpoint = ? OR token_hash = ?', sub.endpoint, tokenHash);
+      this.run(
+        'INSERT INTO push_subs (token_hash, user_id, endpoint, p256dh, auth, quiet, created_at) VALUES (?,?,?,?,?,?,?)',
+        tokenHash,
+        userId,
+        sub.endpoint,
+        sub.p256dh,
+        sub.auth,
+        sub.quiet ? 1 : 0,
+        Date.now(),
+      );
+    });
+  }
+  pushSubOf(tokenHash: string): PushSub | null {
+    const r = this.get('SELECT endpoint, p256dh, auth, quiet FROM push_subs WHERE token_hash = ?', tokenHash);
+    return r ? toPushSub(r) : null;
+  }
+  /** Os aparelhos da pessoa em que a sessão ainda vale. */
+  pushSubs(userId: string): PushSub[] {
+    const since = Date.now() - config.sessionDays * 86_400_000;
+    return this.all(
+      'SELECT p.endpoint, p.p256dh, p.auth, p.quiet FROM push_subs p JOIN sessions s ON s.token_hash = p.token_hash WHERE p.user_id = ? AND s.last_seen_at > ?',
+      userId,
+      since,
+    ).map(toPushSub);
+  }
+  /** Quem tem algum aparelho inscrito. */
+  pushUsers(): Set<string> {
+    return new Set(this.all<{ user_id: string }>('SELECT DISTINCT user_id FROM push_subs').map((r) => r.user_id));
+  }
+  deletePushSub(tokenHash: string) {
+    this.run('DELETE FROM push_subs WHERE token_hash = ?', tokenHash);
+  }
+  deletePushEndpoint(endpoint: string) {
+    this.run('DELETE FROM push_subs WHERE endpoint = ?', endpoint);
+  }
+  setPushQuiet(tokenHash: string, quiet: boolean) {
+    this.run('UPDATE push_subs SET quiet = ? WHERE token_hash = ? AND quiet <> ?', quiet ? 1 : 0, tokenHash, quiet ? 1 : 0);
   }
 
   // ---------------------------------------------------------- servers ----
@@ -2046,6 +2127,7 @@ export class Store {
         motivo: g.reason,
         lances: g.moves,
       })),
+      avisosComAppFechado: this.all<{ endpoint: string; em: number }>('SELECT endpoint, created_at AS em FROM push_subs WHERE user_id = ?', userId).map((p) => ({ servico: new URL(p.endpoint).hostname, desde: p.em })),
       denunciasFeitas: this.all('SELECT kind AS tipo, category AS motivo, details AS detalhes, created_at AS em, status AS situacao FROM reports WHERE reporter_id = ?', userId),
     };
   }

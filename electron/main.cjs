@@ -18,6 +18,7 @@ const {
   desktopCapturer,
   ipcMain,
   net,
+  powerMonitor,
   protocol,
   session,
   shell,
@@ -78,8 +79,9 @@ function createWindow() {
   const win = new BrowserWindow({
     width: 1340,
     height: 840,
-    minWidth: 960,
-    minHeight: 600,
+    // encolhe até o tamanho de um celular: dá para deixar num canto, ao lado do jogo
+    minWidth: 380,
+    minHeight: 520,
     show: false,
     backgroundColor: '#0A0C0B',
     title: 'Sintonia',
@@ -195,6 +197,9 @@ function setupIpc() {
     // O Spotify do PC aparece na lista de aparelhos com o nome do computador.
     hostname: os.hostname(),
   }));
+
+  // a página só conta ao servidor "está por aqui" ou "saiu", para decidir se avisa no celular
+  ipcMain.handle('elo:idle-seconds', () => powerMonitor.getSystemIdleTime());
 
   setupUpdater(() => mainWindow);
   overlay.attach();

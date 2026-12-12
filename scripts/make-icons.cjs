@@ -7,6 +7,12 @@
 //   icon.ico  Windows: exe, instalador e janela (16 a 256 px)
 //   icon.png  macOS e Linux (1024 px; o electron-builder tira os outros tamanhos)
 //
+// e, em public/icons/, os da versão web instalada na tela de início do celular:
+//   icon-192.png, icon-512.png   o ícone como ele é
+//   maskable-512.png             fundo inteiro: o Android recorta no formato que quiser
+//   apple-touch.png              fundo inteiro (180 px): o iPhone arredonda sozinho
+//   badge-96.png                 só a silhueta, para a barra de cima do Android
+//
 // Até 32 px usa o icon-small.svg, desenhado na grade de pixels; acima, o icon.svg.
 
 const { app, BrowserWindow } = require('electron');
@@ -20,6 +26,24 @@ const small = fs.readFileSync(path.join(dir, 'icon-small.svg'), 'utf8');
 const ICO_SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256];
 const PNG_SIZE = 1024;
 const svgFor = (size) => (size <= 32 ? small : big);
+
+const web = path.join(__dirname, '..', 'public', 'icons');
+/** Só o símbolo, sem a placa: tudo que vem depois dela no icon.svg. */
+const symbol = big.slice(big.indexOf('<!-- janela do dial -->'), big.lastIndexOf('</svg>'));
+const defs = big.slice(big.indexOf('<defs>'), big.indexOf('</defs>') + 7);
+/** Placa de ponta a ponta, com o símbolo no tamanho pedido (o recorte do Android come até 20% da borda). */
+const full = (scale) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">${defs}<rect width="256" height="256" fill="url(#placa)"/><g transform="translate(128 128) scale(${scale}) translate(-128 -128)">${symbol}</g></svg>`;
+const badge =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><defs><mask id="f"><rect width="256" height="256" fill="#fff"/><rect x="142" width="48" height="256" fill="#000"/></mask></defs>' +
+  '<rect x="24" y="76" width="208" height="104" rx="52" fill="none" stroke="#fff" stroke-width="24" mask="url(#f)"/><rect x="153" y="24" width="26" height="208" rx="13" fill="#fff"/></svg>';
+const WEB = [
+  ['icon-192.png', big, 192],
+  ['icon-512.png', big, 512],
+  ['maskable-512.png', full(0.94), 512],
+  ['apple-touch.png', full(1.08), 180],
+  ['badge-96.png', badge, 96],
+];
 
 /** Roda na página: desenha o SVG no tamanho pedido e devolve um PNG em data URL. */
 function rasterize(svg, size) {
@@ -39,8 +63,8 @@ function rasterize(svg, size) {
   });
 }
 
-async function render(win, size) {
-  const call = `(${rasterize})(${JSON.stringify(svgFor(size))}, ${size})`;
+async function render(win, size, svg = svgFor(size)) {
+  const call = `(${rasterize})(${JSON.stringify(svg)}, ${size})`;
   const url = await win.webContents.executeJavaScript(call);
   return Buffer.from(url.slice(url.indexOf(',') + 1), 'base64');
 }
@@ -73,6 +97,9 @@ app.whenReady().then(async () => {
     for (const size of ICO_SIZES) images.push({ size, png: await render(win, size) });
     fs.writeFileSync(path.join(dir, 'icon.ico'), ico(images));
     fs.writeFileSync(path.join(dir, 'icon.png'), await render(win, PNG_SIZE));
+    fs.mkdirSync(web, { recursive: true });
+    for (const [name, svg, size] of WEB) fs.writeFileSync(path.join(web, name), await render(win, size, svg));
+    console.log(`ícones da versão web: ${WEB.map(([name]) => name).join(', ')}`);
     console.log(`ícones gerados em ${path.relative(process.cwd(), dir)}: icon.ico (${ICO_SIZES.join(', ')} px) e icon.png (${PNG_SIZE} px)`);
   } catch (err) {
     console.error(err);

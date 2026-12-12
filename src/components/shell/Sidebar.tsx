@@ -66,6 +66,7 @@ import { PauseKeys } from '../settings/PrivacyPage.tsx';
 import { Avatar, Button, IconButton, ServerIcon, useDismiss } from '../ui/index.tsx';
 import { Equalizer } from '../voice/RadioPanel.tsx';
 import { HomeHello } from '../home/HomeView.tsx';
+import { InstallStrip } from './InstallStrip.tsx';
 
 // =========================================================== servidor ====
 export function ServerSidebar({ serverId }: { serverId: ID }) {
@@ -495,7 +496,10 @@ export function HomeSidebar() {
   return (
     <aside className="sidebar" data-pane="sidebar">
       {phone ? (
-        <HomeHello />
+        <>
+          <HomeHello />
+          <InstallStrip />
+        </>
       ) : (
         <div className="sidebar-head is-static">
           <House size={18} weight="bold" />

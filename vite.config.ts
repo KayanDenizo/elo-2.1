@@ -18,6 +18,7 @@ const CSP = [
   "font-src 'self' data:",
   "connect-src 'self' http: https: ws: wss:",
   "worker-src 'self' blob:",
+  "manifest-src 'self'",
 ].join('; ');
 
 function csp(): Plugin {
@@ -40,7 +41,8 @@ export default defineConfig({
   build: {
     outDir: 'web-dist',
     emptyOutDir: true,
-    target: 'chrome120',
+    // o Electron e, na versão web, também o iPhone
+    target: ['chrome120', 'safari16.4', 'firefox121'],
     chunkSizeWarningLimit: 900,
     // O worklet de áudio precisa ser um arquivo de verdade: o CSP (script-src
     // 'self') bloqueia módulo carregado de data: URL.

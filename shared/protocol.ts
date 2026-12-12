@@ -658,6 +658,8 @@ export type ClientOp =
   | { op: 'auth'; token: string; features?: string[] }
   | { op: 'ping' }
   | { op: 'presence'; status: Exclude<PresenceStatus, 'offline'> }
+  /** a pessoa está olhando para esta janela? Se nenhuma estiver, a mensagem vai também como notificação */
+  | { op: 'attention'; here: boolean }
   | { op: 'typing'; channelId: ID }
   /** call: só no privado. ring = chama a outra pessoa; answer = estou atendendo. */
   | { op: 'voice.join'; channelId: ID; call?: 'ring' | 'answer' }

@@ -1,6 +1,7 @@
 import {
   ArrowsIn,
   ArrowsOut,
+  CameraRotate,
   ChatCircleDots,
   CornersOut,
   GameController,
@@ -20,7 +21,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { ID, VoiceState } from '../../../shared/protocol.ts';
 import { useBack } from '../../lib/back.ts';
-import { canShareScreen, useDevice } from '../../lib/device.ts';
+import { canShareScreen, isTouch, useDevice } from '../../lib/device.ts';
 import { useSpeaking } from '../../lib/hooks.ts';
 import { useExiting, usePresence } from '../../lib/motion.ts';
 import { useSettings } from '../../lib/settings.ts';
@@ -282,6 +283,7 @@ export function ParticipantTile({ state: v, isMe, leaving = false }: { state: Vo
   const levelKey = isMe ? 'self' : `voice:${v.sessionId}`;
   const speaking = useSpeaking(levelKey) && !v.muted;
   const stream = isMe ? local : remote?.voice ?? null;
+  const backCamera = useVoice((s) => isMe && s.backCamera);
   const showVideo = v.camera && (isMe ? Boolean(local?.getVideoTracks().length) : hasLiveVideo(remote?.voice));
   const connecting = !isMe && !leaving && peerState !== 'connected';
   const effect = user?.voiceEffect ?? 'portal';
@@ -304,7 +306,7 @@ export function ParticipantTile({ state: v, isMe, leaving = false }: { state: Vo
     >
       <TileFx effect={effect} phase={phase} />
       {showVideo ? (
-        <Video stream={stream} mirror={isMe} />
+        <Video stream={stream} mirror={isMe && !backCamera} />
       ) : (
         <div className="tile-avatar">
           <Avatar user={user} size={84} speaking={speaking} levelKey={levelKey} ring="var(--ink-1)" />
@@ -323,6 +325,11 @@ export function ParticipantTile({ state: v, isMe, leaving = false }: { state: Vo
         ) : null}
       </div>
       {connecting && <span className="tile-status label">conectando</span>}
+      {isMe && showVideo && isTouch() && (
+        <button className="tile-flip" aria-label={backCamera ? 'Usar a câmera da frente' : 'Usar a câmera de trás'} onClick={() => void voice.flipCamera()}>
+          <CameraRotate size={22} weight="bold" />
+        </button>
+      )}
       <VuMeter levelKey={levelKey} segments={18} className="tile-vu" />
     </div>
   );

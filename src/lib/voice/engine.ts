@@ -19,6 +19,7 @@ import { create } from 'zustand';
 import type { CallEnd, ID, RtcSignal, ServerEvent, VoiceState } from '../../../shared/protocol.ts';
 import { QUALITY, settings, USER_VOLUME_MAX, useSettings, type StreamAudioMode, type StreamQuality } from '../settings.ts';
 import { announce } from '../announce.ts';
+import { isTouch } from '../device.ts';
 import { play } from '../sounds.ts';
 import { send } from '../socket.ts';
 import { get as getStore, onServerEvent, openChannel, roomName, toast, useStore } from '../store.ts';
@@ -51,6 +52,8 @@ interface VoiceUi {
   muted: boolean;
   deafened: boolean;
   camera: boolean;
+  /** celular: filmando com a câmera de trás */
+  backCamera: boolean;
   streaming: boolean;
   micError: string | null;
   localVoice: MediaStream | null;
@@ -77,6 +80,7 @@ export const useVoice = create<VoiceUi>(() => ({
   muted: false,
   deafened: false,
   camera: false,
+  backCamera: false,
   streaming: false,
   micError: null,
   localVoice: null,
@@ -260,6 +264,7 @@ class VoiceEngine {
   private micTrack: MediaStreamTrack | null = null;
   private voiceStream: MediaStream | null = null;
   private camTrack: MediaStreamTrack | null = null;
+  private flipping = false;
   private screenStream: MediaStream | null = null;
   /**
    * Etiquetas: com que id a tela e a rádio chegam do outro lado. São sempre as
@@ -291,6 +296,7 @@ class VoiceEngine {
       this.leakyMics.clear(); // trocou o fone: o vazamento pode ter ido embora com ele
       if (state().channelId && settings().inputDeviceId === 'default') this.restartMic();
     });
+    document.addEventListener('visibilitychange', () => void this.wakeAudio());
     useStore.subscribe((s, prev) => {
       if (s.blocked !== prev.blocked) this.applyVolumes();
     });
@@ -359,6 +365,7 @@ class VoiceEngine {
       serverId: null,
       status: 'idle',
       camera: false,
+      backCamera: false,
       streaming: false,
       stream: null,
       localScreen: null,
@@ -500,6 +507,18 @@ class VoiceEngine {
     }
   }
 
+  /**
+   * O celular tira o microfone e pausa o áudio da página quando a pessoa troca
+   * de app ou atende um telefonema. Na volta, religa o que tiver parado.
+   */
+  private async wakeAudio() {
+    if (document.hidden || !state().channelId || !this.micCtx) return;
+    if (this.rawMic?.getAudioTracks()[0]?.readyState === 'ended') await this.restartMic();
+    for (const ctx of [this.micCtx, this.boostCtx]) if (ctx && ctx.state !== 'running' && ctx.state !== 'closed') void ctx.resume().catch(() => {});
+    for (const p of this.peers.values())
+      for (const el of [p.voiceEl, p.screenEl, p.radioEl, p.boostEl]) if (el.srcObject && el.paused) void el.play().catch(() => {});
+  }
+
   private stopMic() {
     if (this.gateTimer) clearInterval(this.gateTimer);
     this.gateTimer = null;
@@ -551,25 +570,49 @@ class VoiceEngine {
     if (state().camera) return this.stopCamera(true);
     if (!state().channelId) return;
     try {
-      const id = settings().cameraDeviceId;
-      const cam = await navigator.mediaDevices.getUserMedia({
-        video: {
-          deviceId: id ? { exact: id } : undefined,
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-          frameRate: { ideal: 30 },
-        },
-      });
-      this.camTrack = cam.getVideoTracks()[0];
-      this.camTrack.contentHint = 'motion';
-      if (!this.voiceStream) this.voiceStream = new MediaStream();
-      this.voiceStream.addTrack(this.camTrack);
-      for (const p of this.peers.values()) this.attachCamera(p);
-      ui({ camera: true, localVoice: new MediaStream(this.voiceStream.getTracks()) });
+      await this.openCamera(false);
       this.publish();
     } catch {
       toast('Não consegui abrir a câmera.', 'error');
     }
+  }
+
+  private async openCamera(back: boolean) {
+    const id = settings().cameraDeviceId;
+    const cam = await navigator.mediaDevices.getUserMedia({
+      video: {
+        // no celular quem manda é o botão de virar; no computador, a câmera escolhida
+        ...(isTouch() ? { facingMode: back ? { exact: 'environment' } : 'user' } : { deviceId: id ? { exact: id } : undefined }),
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+        frameRate: { ideal: 30 },
+      },
+    });
+    const old = this.camTrack;
+    this.camTrack = cam.getVideoTracks()[0];
+    this.camTrack.contentHint = 'motion';
+    if (!this.voiceStream) this.voiceStream = new MediaStream();
+    if (old) this.voiceStream.removeTrack(old);
+    this.voiceStream.addTrack(this.camTrack);
+    for (const p of this.peers.values()) this.attachCamera(p);
+    ui({ camera: true, backCamera: back, localVoice: new MediaStream(this.voiceStream.getTracks()) });
+  }
+
+  /** Celular: da câmera da frente para a de trás, e vice-versa. */
+  async flipCamera() {
+    if (!this.camTrack || this.flipping) return;
+    this.flipping = true;
+    const back = !state().backCamera;
+    this.camTrack.stop(); // muitos aparelhos só abrem uma câmera por vez
+    try {
+      await this.openCamera(back);
+    } catch {
+      toast(back ? 'Não achei a câmera de trás.' : 'Não consegui virar a câmera.', 'error');
+      await this.openCamera(!back).catch(() => this.stopCamera(true));
+    }
+    this.flipping = false;
+    // saiu da sala, ou desligou a câmera, enquanto a outra abria
+    if (!state().channelId) this.stopCamera(false);
   }
 
   private stopCamera(publish: boolean) {
@@ -583,7 +626,7 @@ class VoiceEngine {
     this.voiceStream?.removeTrack(this.camTrack);
     this.camTrack.stop();
     this.camTrack = null;
-    ui({ camera: false, localVoice: this.voiceStream ? new MediaStream(this.voiceStream.getTracks()) : null });
+    ui({ camera: false, backCamera: false, localVoice: this.voiceStream ? new MediaStream(this.voiceStream.getTracks()) : null });
     if (publish) this.publish();
   }
 

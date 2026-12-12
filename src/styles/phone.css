@@ -1056,6 +1056,55 @@
 .flat .user-panel {
   height: calc(50px + var(--safe-b));
 }
+/* pôr a Sintonia na tela de início */
+.install-strip {
+  display: grid;
+  grid-template-columns: 46px 1fr auto;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 12px 14px 4px;
+  padding: 12px 8px 12px 12px;
+  border-radius: 16px;
+  background: var(--ink-2);
+}
+.install-strip img {
+  border-radius: 11px;
+}
+.install-strip p {
+  margin: 0;
+  font-size: var(--t-sm);
+  line-height: 1.4;
+}
+.install-strip .install-how {
+  color: var(--paper-2);
+}
+.install-strip .icon-btn {
+  align-self: start;
+}
+.install-strip .btn {
+  grid-column: 2 / -1;
+  justify-self: start;
+  margin-top: 8px;
+}
+.share-glyph {
+  vertical-align: -3px;
+  color: var(--brand-2);
+}
+/* virar a câmera: no meu quadro, e não na barra, que já está cheia */
+.tile-flip {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  background: rgba(8, 10, 9, 0.6);
+}
+
 .flat .home-hello {
   padding-top: 12px;
 }

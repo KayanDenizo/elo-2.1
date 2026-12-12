@@ -126,6 +126,7 @@ export function privacyPage() {
   <li><b>Partidas de xadrez</b> que você terminou: os lances, o resultado e com quem foi. Só quem jogou consegue rever. Contra o robô, ficam as últimas 100.</li>
   <li><b>Quadros de ideias</b> das salas de voz: os desenhos e textos, e quem fez cada um, até alguém apagar.</li>
   <li><b>Sessões:</b> quando você entrou, quando usou por último e o tipo de aparelho ou navegador.</li>
+  <li><b>Avisos com a Sintonia fechada</b>, só se você ligar: o endereço que o seu navegador cria para entregar notificações naquele aparelho. Some ao desligar ou sair da conta.</li>
   <li><b>Denúncias</b> que você faz, com uma cópia do conteúdo denunciado.</li>
 </ul>
 <p>As mensagens viajam criptografadas até o servidor (HTTPS), mas <b>não são criptografadas de ponta a ponta</b>: quem mantém o servidor tem acesso técnico ao banco de dados.
@@ -148,6 +149,7 @@ No app, quem cuida das denúncias só vê o conteúdo que foi denunciado. As ima
   <li><b>Servidores de conexão de voz</b> ${turn ? '(STUN do Google e o TURN configurado neste servidor)' : '(STUN do Google)'} recebem seu IP para montar a chamada${turn ? '. O TURN repassa a voz criptografada quando a conexão direta não funciona' : ''}.</li>
   ${config.spotifyClientId ? '<li><b>Spotify:</b> as buscas de música vão para o Spotify. Se você conectar sua conta, o acesso fica guardado só no seu computador e pode ser desfeito em Configurações.</li>' : ''}
   ${config.klipyKey ? '<li><b>Klipy:</b> a busca de GIFs vai direto do seu aparelho para o serviço Klipy, com um código sorteado no lugar do seu nome. Ver um GIF no chat também baixa a imagem de lá. Com isso, a Klipy vê seu endereço IP e o que você buscou.</li>' : ''}
+  <li><b>O serviço de notificações do seu navegador</b> (Google, Apple, Mozilla ou Microsoft), só se você ligar os avisos com a Sintonia fechada. O aviso vai cifrado para o seu aparelho: o serviço sabe que chegou um, e quando, mas não consegue ler.</li>
   <li><b>Autoridades</b>, quando a lei obrigar.</li>
 </ul>
 

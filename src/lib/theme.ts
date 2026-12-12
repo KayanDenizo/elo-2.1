@@ -224,6 +224,8 @@ export function applyTheme(t: ThemeColors | null, root = document.documentElemen
   }
   // botões nativos da janela (Windows) acompanham a barra de título
   window.eloDesktop?.themeColors?.({ bar: p ? p['--ink-0'] : '#0a0c0b', symbol: p ? p['--paper-2'] : '#b5beb6' });
+  // e, no celular, a barra do sistema
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', p ? p['--ink-0'] : '#0a0c0b');
   window.dispatchEvent(new CustomEvent('sintonia:theme'));
 }
 

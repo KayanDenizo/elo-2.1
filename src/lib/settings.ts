@@ -74,6 +74,12 @@ export interface Settings {
   mateMusicStart: number;
   desktopNotifications: boolean;
   flashTaskbar: boolean;
+  /** avisar neste aparelho mesmo com a Sintonia fechada (lib/push.ts) */
+  pushClosed: boolean;
+  /** celular: não deixar a tela apagar durante uma conversa de voz */
+  keepAwake: boolean;
+  /** celular: já dispensou a faixa "na tela de início" */
+  installHidden: boolean;
 
   /** tema de cor (lib/theme.ts): um dos prontos ou "custom" */
   themeId: string;
@@ -152,6 +158,9 @@ const DEFAULTS: Settings = {
   mateMusicStart: 0,
   desktopNotifications: true,
   flashTaskbar: true,
+  pushClosed: false,
+  keepAwake: true,
+  installHidden: false,
 
   themeId: 'portal',
   themeCustom: null,

@@ -3,6 +3,7 @@
 import { useShallow } from 'zustand/react/shallow';
 import { create } from 'zustand';
 import type { ID, RpsFormat, RpsGame, RpsMove, VoiceState } from '../../shared/protocol.ts';
+import { systemNotice } from './notice.ts';
 import { settings } from './settings.ts';
 import { send } from './socket.ts';
 import { play } from './sounds.ts';
@@ -151,13 +152,11 @@ function invited(g: RpsGame) {
   if (document.hasFocus() && !document.hidden) return;
   const cfg = settings();
   if (cfg.flashTaskbar) window.eloDesktop?.flashFrame();
-  if (!cfg.desktopNotifications || !('Notification' in window) || Notification.permission !== 'granted') return;
-  const from = s.users[g.players[0]];
-  const n = new Notification(`${roomName(s, g.players[0], 'Alguém')} te desafiou`, {
+  systemNotice({
+    title: `${roomName(s, g.players[0], 'Alguém')} te desafiou`,
     body: `Pedra, papel e tesoura, ${RPS_FORMAT_LABEL[g.bestOf]}`,
-    silent: true,
     tag: 'rps',
-    icon: from?.avatar || undefined,
+    icon: s.users[g.players[0]]?.avatar || undefined,
+    onClick: bringToFront,
   });
-  n.onclick = () => bringToFront();
 }

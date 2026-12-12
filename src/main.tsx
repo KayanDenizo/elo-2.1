@@ -56,6 +56,9 @@ import { startSpotifySync } from './lib/spotify.ts';
 import { startTheme } from './lib/theme.ts';
 import { startA11y } from './lib/a11y.ts';
 import { startUpdates } from './lib/updates.ts';
+import { startAwake } from './lib/awake.ts';
+import { startInstall } from './lib/install.ts';
+import { startPush } from './lib/push.ts';
 
 if (!window.eloDesktop) document.documentElement.style.setProperty('--titlebar', '0px');
 document.documentElement.dataset.platform = window.eloDesktop?.platform || 'web';
@@ -70,6 +73,8 @@ startTheme();
 startA11y();
 startBack();
 startTouch();
+startInstall();
+startPush();
 bootSession();
 startNotifications();
 startCalls();
@@ -85,6 +90,7 @@ startChess();
 watchChessRole();
 startSnake();
 startBoard();
+startAwake();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -38,6 +38,8 @@ interface EloDesktopBridge {
   platform: string;
   /** edição da Microsoft Store (atualiza por lá, sem o modo DJ) */
   store?: boolean;
+  /** há quantos segundos ninguém mexe neste computador, em qualquer janela */
+  idleSeconds?: () => Promise<number>;
   openStoreUpdates?(): Promise<void>;
   capabilities(): Promise<{ platform: string; appAudio: boolean; version: string; updates?: boolean; hostname?: string }>;
   checkUpdate(serverUrl: string): Promise<EloUpdateCheck>;

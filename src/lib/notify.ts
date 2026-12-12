@@ -1,11 +1,13 @@
 // Som, notificação do sistema e piscar a barra de tarefas quando chega
 // mensagem num canal que a pessoa não está olhando.
-import { decodeRoleMentions } from '../../shared/perms.ts';
+import { notePreview } from '../../shared/preview.ts';
 import { settings } from './settings.ts';
 import { play } from './sounds.ts';
 import { get, isDmUnread, nameOf, onServerEvent, pingsMe } from './store.ts';
 import { goToMessage } from './actions.ts';
 import { isPaused } from './privacy.ts';
+import { systemNotice } from './notice.ts';
+import { pushCovers } from './push.ts';
 import { bringToFront } from './window.ts';
 
 export function startNotifications() {
@@ -28,28 +30,25 @@ export function startNotifications() {
     // "Não perturbe" silencia os canais; mensagem no privado ainda pisca a barra.
     if (s.presence[s.me.id] === 'dnd' && !dm) return;
 
+    // o servidor já mandou a notificação para este aparelho, com o som do sistema
+    if ((dm || pinged) && pushCovers()) return;
+
     play(pinged ? 'mention' : 'message');
     const cfg = settings();
     if (!focused && cfg.flashTaskbar) window.eloDesktop?.flashFrame();
-    if (!focused && cfg.desktopNotifications && 'Notification' in window) {
-      const channel = s.channels[e.message.channelId];
-      const show = () => {
-        const replied = e.message.reply?.authorId === get().me?.id;
-        const where = dm ? '(no privado)' : channel?.type === 'voice' ? `no chat da sala ${channel.name}` : `em #${channel?.name ?? '…'}`;
-        const n = new Notification(`${nameOf(s, e.author.id, channel?.serverId, e.author.displayName)} ${replied ? 'te respondeu ' : pinged ? 'te chamou ' : ''}${where}`, {
-          body: e.message.gif ? '🎞️ GIF' : decodeRoleMentions(e.message.content, (channel && s.servers[channel.serverId]?.roles) || []).slice(0, 180) || (e.message.attachments.length ? '📷 imagem' : ''),
-          silent: true,
-          tag: e.message.channelId,
-          icon: e.author.avatar || undefined,
-        });
-        n.onclick = () => {
-          bringToFront();
-          n.close();
-          void goToMessage(e.message.channelId, e.message.id);
-        };
-      };
-      if (Notification.permission === 'granted') show();
-      else if (Notification.permission === 'default') Notification.requestPermission().then((p) => p === 'granted' && show());
-    }
+    if (focused) return;
+    const replied = e.message.reply?.authorId === s.me.id;
+    const where = dm ? '(no privado)' : ch?.type === 'voice' ? `no chat da sala ${ch.name}` : `em #${ch?.name ?? '…'}`;
+    systemNotice({
+      title: `${nameOf(s, e.author.id, ch?.serverId, e.author.displayName)} ${replied ? 'te respondeu ' : pinged ? 'te chamou ' : ''}${where}`,
+      body: notePreview(e.message, (ch && s.servers[ch.serverId]?.roles) || []),
+      tag: e.message.channelId,
+      icon: e.author.avatar || undefined,
+      go: `${e.message.channelId}:${e.message.id}`,
+      onClick: () => {
+        bringToFront();
+        void goToMessage(e.message.channelId, e.message.id);
+      },
+    });
   });
 }

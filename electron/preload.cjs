@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('eloDesktop', {
   /** edição da Microsoft Store */
   store: process.argv.includes('--sintonia-store'),
   capabilities: () => ipcRenderer.invoke('elo:capabilities'),
+  idleSeconds: () => ipcRenderer.invoke('elo:idle-seconds'),
   getSources: () => ipcRenderer.invoke('elo:get-sources'),
   selectSource: (id, systemLoopback, name) => ipcRenderer.invoke('elo:select-source', { id, systemLoopback, name }),
   startAppAudio: (sourceId, mode) => ipcRenderer.invoke('elo:app-audio-start', { sourceId, mode }),

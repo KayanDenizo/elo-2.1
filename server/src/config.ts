@@ -41,6 +41,8 @@ export const config = {
   contactEmail: (process.env.CONTACT_EMAIL || '').trim(),
   /** Quem responde pelo serviço, nas páginas públicas. */
   operatorName: (process.env.OPERATOR_NAME || '').trim(),
+  /** Endereço público, que os serviços de notificação pedem para saber quem está mandando. */
+  publicUrl: (process.env.PUBLIC_URL || (process.env.FLY_APP_NAME ? `https://${process.env.FLY_APP_NAME}.fly.dev` : 'https://localhost')).trim(),
   /** A Fly escreve o IP real neste cabeçalho; fora dela qualquer um poderia forjar. */
   onFly: Boolean(process.env.FLY_APP_NAME),
   /**

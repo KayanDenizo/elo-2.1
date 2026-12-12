@@ -11,6 +11,15 @@ let attempt = 0;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let pingTimer: ReturnType<typeof setInterval> | null = null;
 let wanted = false;
+/** quando chegou a última coisa do servidor */
+let heard = 0;
+
+const connected = new Set<() => void>();
+/** Roda a cada conexão pronta (a primeira e as reconexões). */
+export function onConnected(fn: () => void) {
+  connected.add(fn);
+  if (get().connection === 'ready') fn();
+}
 
 function wsUrl(base: string) {
   return base.replace(/^http/i, 'ws') + '/ws';
@@ -31,6 +40,7 @@ export function connectSocket() {
   };
 
   socket.onmessage = (msg) => {
+    heard = Date.now();
     let event: ServerEvent;
     try {
       event = JSON.parse(String(msg.data));
@@ -43,6 +53,7 @@ export function connectSocket() {
     if (event.t === 'ready') {
       const status = effectivePresence();
       if (status !== 'online') send({ op: 'presence', status });
+      for (const fn of connected) fn();
     }
   };
 
@@ -70,6 +81,35 @@ export function connectSocket() {
   if (pingTimer) clearInterval(pingTimer);
   pingTimer = setInterval(() => send({ op: 'ping' }), 30_000);
 }
+
+/**
+ * O celular congela a página em segundo plano, e na volta a conexão pode estar
+ * morta sem o navegador saber. Ao voltar (ou quando a rede volta), reconecta na
+ * hora em vez de esperar a próxima tentativa, e confere se a atual responde.
+ */
+function comeBack() {
+  if (!wanted || document.hidden) return;
+  if (ws?.readyState === WebSocket.CONNECTING) return;
+  if (ws?.readyState !== WebSocket.OPEN) return reconnect();
+  const socket = ws;
+  const asked = Date.now();
+  send({ op: 'ping' });
+  setTimeout(() => {
+    if (ws === socket && wanted && heard < asked) reconnect();
+  }, 3000);
+}
+
+function reconnect() {
+  const old = ws;
+  ws = null; // a velha pode levar minutos para o navegador dar por fechada
+  old?.close();
+  if (retryTimer) clearTimeout(retryTimer);
+  attempt = 1; // 1, e não 0: mantém a tela onde estava, só com o aviso de reconectando
+  connectSocket();
+}
+
+document.addEventListener('visibilitychange', comeBack);
+window.addEventListener('online', comeBack);
 
 export function disconnectSocket() {
   wanted = false;

@@ -3,6 +3,8 @@
 // atendi, se estou em "Não perturbe"), então nunca sobra um toque perdido.
 import type { ID } from '../../shared/protocol.ts';
 import { startDm } from './actions.ts';
+import { systemNotice } from './notice.ts';
+import { pushCovers } from './push.ts';
 import { settings, useSettings } from './settings.ts';
 import { send } from './socket.ts';
 import { ringTone } from './sounds.ts';
@@ -44,7 +46,7 @@ export function incoming(s: State, inCall: ID | null): ID[] {
 export function startCalls() {
   let playing: 'in' | 'out' | null = null;
   let stop: (() => void) | null = null;
-  const notes = new Map<ID, Notification>();
+  const notes = new Map<ID, { close(): void }>();
   const timers = new Map<ID, ReturnType<typeof setTimeout>>();
 
   const sync = () => {
@@ -89,20 +91,21 @@ export function startCalls() {
     for (const id of ringing) {
       if (notes.has(id) || settings().presence === 'dnd') continue;
       if (settings().flashTaskbar) window.eloDesktop?.flashFrame();
-      if (!settings().desktopNotifications || !('Notification' in window) || Notification.permission !== 'granted') continue;
+      if (pushCovers()) continue; // já chegou pelo servidor
       const from = s.calls[id].from;
-      const n = new Notification(`${nameOf(s, from)} está te ligando`, {
+      const n = systemNotice({
+        title: `${nameOf(s, from)} está te ligando`,
         body: 'Abra a Sintonia para atender.',
-        silent: true,
-        requireInteraction: true,
         tag: `call:${id}`,
         icon: s.users[from]?.avatar || undefined,
+        sticky: true,
+        go: id,
+        onClick: () => {
+          bringToFront();
+          openDm(id);
+        },
       });
-      n.onclick = () => {
-        bringToFront();
-        openDm(id);
-      };
-      notes.set(id, n);
+      if (n) notes.set(id, n);
     }
   };
 
