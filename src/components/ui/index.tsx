@@ -13,6 +13,7 @@ import {
 import type { PresenceStatus, PublicUser } from '../../../shared/protocol.ts';
 import { initials } from '../../lib/format.ts';
 import { USER_VOLUME_MAX } from '../../lib/settings.ts';
+import { layers } from '../../lib/leaveChat.ts';
 import { useLeaving } from '../../lib/motion.ts';
 import { subscribeLevel } from '../../lib/voice/levels.ts';
 import { CroppedImg } from '../profile/Media.tsx';
@@ -550,7 +551,9 @@ export function useDismiss(ref: React.RefObject<HTMLElement | null>, open: boole
     window.addEventListener('pointerdown', onDown, true);
     window.addEventListener('keydown', onKey);
     window.addEventListener('blur', onBlur);
+    layers.open++;
     return () => {
+      layers.open--;
       window.removeEventListener('pointerdown', onDown, true);
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('blur', onBlur);

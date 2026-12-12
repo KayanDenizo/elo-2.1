@@ -1135,7 +1135,8 @@ function KeysPage() {
     ['Canal de texto anterior / próximo', ['Alt', '↑ ↓']],
     ['Editar sua última mensagem', ['↑']],
     ['Abrir configurações', ['Ctrl', ',']],
-    ['Fechar janela ou modal', ['Esc']],
+    ['Apagar mensagem sem perguntar', ['Shift', 'clique na lixeira']],
+    ['Fechar o que está aberto, ou sair da conversa', ['Esc']],
   ];
   return (
     <Page title="Atalhos" lead="Funcionam com a Sintonia em foco.">

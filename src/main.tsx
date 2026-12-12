@@ -22,6 +22,7 @@ import './styles/media.css';
 import './styles/picker.css';
 import './styles/call.css';
 import './styles/reply.css';
+import { watchShift } from './lib/shiftHeld.ts';
 
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -53,6 +54,7 @@ startA11y();
 bootSession();
 startNotifications();
 startCalls();
+watchShift();
 startOverlayBridge();
 startUpdates();
 startSpotifySync();

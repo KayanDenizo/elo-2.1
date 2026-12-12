@@ -1,6 +1,7 @@
 // Markdown mínimo e seguro: gera nós React (nunca innerHTML).
 //   ```bloco```  `código`  **negrito**  *itálico*  ~~riscado~~  ||spoiler||
 //   links http(s) e menções: @pessoa, <@&cargo>, @todos e @online.
+//   no começo da linha: # título, ## médio, ### pequeno, - item, > citação
 import { Fragment, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import type { ID, Mentions, PublicUser } from '../../../shared/protocol.ts';
 import { nameOf, openMenu, openModal, useStore } from '../../lib/store.ts';
@@ -141,6 +142,16 @@ function inline(text: string, opts: MdOptions, keyBase: string): ReactNode[] {
   return out;
 }
 
+/** Linha que vira um bloco: título, item de lista ou citação. */
+function blockOf(line: string): { tag: 'span' | 'strong'; cls: string; text: string } | null {
+  const title = /^(#{1,3})\s+(\S.*)$/.exec(line);
+  if (title) return { tag: 'strong', cls: `md-title is-${title[1].length}`, text: title[2].replace(/\s+#+\s*$/, '') };
+  const item = /^(\s{0,6})[-*]\s+(\S.*)$/.exec(line);
+  if (item) return { tag: 'span', cls: `md-item${item[1].length >= 2 ? ' is-deep' : ''}`, text: item[2] };
+  if (line.startsWith('> ')) return { tag: 'span', cls: 'md-quote', text: line.slice(2) };
+  return null;
+}
+
 export function renderMarkdown(text: string, options?: string | MdOptions): ReactNode {
   const opts: MdOptions = typeof options === 'string' ? { me: options } : (options ?? {});
   const parts = text.split(/```(?:[a-z0-9+-]*\n)?([\s\S]*?)```/gi);
@@ -150,12 +161,12 @@ export function renderMarkdown(text: string, options?: string | MdOptions): Reac
     return (
       <Fragment key={i}>
         {lines.map((line, j) => {
-          const quote = line.startsWith('> ');
-          const content = inline(quote ? line.slice(2) : line, opts, `${i}-${j}`);
+          const block = blockOf(line);
+          const content = inline(block ? block.text : line, opts, `${i}-${j}`);
           return (
             <Fragment key={j}>
-              {quote ? <span className="md-quote">{content}</span> : content}
-              {j < lines.length - 1 && !quote && <br />}
+              {block ? <block.tag className={block.cls}>{content}</block.tag> : content}
+              {j < lines.length - 1 && !block && <br />}
             </Fragment>
           );
         })}

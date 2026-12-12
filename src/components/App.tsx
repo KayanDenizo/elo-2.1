@@ -4,6 +4,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { downloadUpdate, installUpdate, useUpdate } from '../lib/updates.ts';
 import { UpdateNotice } from './shell/UpdateNotice.tsx';
 import { NewsButton, WhatsNewGate } from './shell/WhatsNew.tsx';
+import { beforeEscape, escapeChat } from '../lib/leaveChat.ts';
 import { useSettings } from '../lib/settings.ts';
 import { get, openChannel, channelsOf, dismissToast, setState, useStore } from '../lib/store.ts';
 import { useVoice, voice } from '../lib/voice/engine.ts';
@@ -156,6 +157,8 @@ function useGlobalShortcuts(enabled: boolean) {
       } else if (mod && e.shiftKey && e.key.toLowerCase() === 'd') {
         e.preventDefault();
         voice.setDeafened(!v.deafened);
+      } else if (e.key === 'Escape' && !mod && !e.altKey && !e.shiftKey && !e.isComposing) {
+        if (escapeChat(e)) e.preventDefault();
       } else if (mod && e.key === ',') {
         e.preventDefault();
         setState({ settingsOpen: 'account' });
@@ -171,7 +174,12 @@ function useGlobalShortcuts(enabled: boolean) {
         }
       }
     };
+    const early = (e: KeyboardEvent) => e.key === 'Escape' && beforeEscape();
+    window.addEventListener('keydown', early, true);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', early, true);
+      window.removeEventListener('keydown', onKey);
+    };
   }, [enabled]);
 }

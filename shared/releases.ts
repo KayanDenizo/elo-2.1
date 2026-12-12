@@ -32,6 +32,40 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.15.0',
+    at: Date.parse('2026-12-14T12:00:00-03:00'),
+    items: [
+      {
+        kind: 'new',
+        title: 'Títulos e listas no chat',
+        text: 'Comece a linha com # para um título (## e ### são menores) ou com - para um item de lista.',
+      },
+      {
+        kind: 'better',
+        title: 'Apagar direto, sem susto',
+        text: 'Segure Shift em cima da mensagem: a lixeira fica vermelha e avisa que vai apagar sem perguntar.',
+      },
+      {
+        kind: 'new',
+        title: 'Esc sai da conversa',
+        text: 'Aperte Esc para sair do canal ou do privado. Em chamada, ele leva de volta para a sala.',
+      },
+    ],
+    post: `**Sintonia 3.15.0 · Chat mais esperto**
+
+**Títulos e listas**
+• Comece a linha com \`# \` para um título grande. \`## \` e \`### \` fazem os menores.
+• Comece com \`- \` para um item de lista. Com dois espaços antes, ele vira um subitem.
+
+**Apagar sem perguntar**
+• Segure **Shift** com o mouse em cima da sua mensagem. A lixeira vira um botão vermelho, *Apagar já*, e a mensagem fica marcada para você ter certeza de qual é.
+
+**Esc sai da conversa**
+• Aperte **Esc** no canal ou no privado para sair dele. Se você está em chamada, volta para a sala; se não, vai para o Início.
+• Se tiver algo aberto por cima (menu, GIFs, uma resposta pela metade), o primeiro Esc só fecha isso.
+• O que você estava escrevendo fica guardado.`,
+  },
+  {
     version: '3.14.0',
     at: Date.parse('2026-12-12T22:20:00-03:00'),
     items: [

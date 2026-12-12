@@ -439,12 +439,13 @@ const MessageItem = memo(function MessageItem({ message: m, head, fresh, found }
             <IconButton
               label="Apagar"
               danger
+              className="msg-del"
               onClick={(e) => {
                 if (e.shiftKey) return void deleteMessage(m.id).catch((err) => toast(err.message, 'error'));
                 openModal({
                   kind: 'confirm',
                   title: 'Apagar mensagem?',
-                  body: 'Some para todo mundo e não tem volta. (Dica: Shift + clique apaga direto.)',
+                  body: 'Some para todo mundo e não tem volta. (Dica: segure Shift para apagar direto.)',
                   confirm: 'Apagar',
                   danger: true,
                   onConfirm: () => deleteMessage(m.id),
@@ -452,6 +453,9 @@ const MessageItem = memo(function MessageItem({ message: m, head, fresh, found }
               }}
             >
               <Trash size={16} weight="bold" />
+              <span className="msg-del-now" aria-hidden="true">
+                Apagar já
+              </span>
             </IconButton>
           )}
         </div>
@@ -830,7 +834,7 @@ export function Composer({
       </div>
       {!compact && (
       <p className="composer-hint">
-        <b>Enter</b> envia · <b>Shift+Enter</b> quebra linha · <b>↑</b> edita a última · <b>@</b> marca alguém · <code>**negrito**</code> <code>`código`</code> <code>||spoiler||</code>
+        <b>Enter</b> envia · <b>Shift+Enter</b> quebra linha · <b>↑</b> edita a última · <b>@</b> marca alguém · <code>**negrito**</code> <code>`código`</code> <code>||spoiler||</code> <code># título</code>
       </p>
       )}
     </div>
