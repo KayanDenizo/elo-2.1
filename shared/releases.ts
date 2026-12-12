@@ -37,45 +37,58 @@ export const RELEASES: Release[] = [
     items: [
       {
         kind: 'new',
+        title: 'Sintonia no celular',
+        text: 'Abra pelo navegador, ponha na tela de início e ela vira um app. Uma tela por vez: arraste para voltar e segure o dedo em qualquer coisa para ver as opções.',
+      },
+      {
+        kind: 'new',
+        title: 'Aviso com tudo fechado',
+        text: 'Mensagem no privado, alguém te chamando e ligação chegam no celular mesmo com a Sintonia fechada. Ligue em Configurações, Notificações.',
+      },
+      {
+        kind: 'new',
         title: 'Perfil em cartão postal',
         text: 'Clique em alguém e o cartão abre do lado, sem cobrir a conversa. É impresso na cor da pessoa, com a foto de selo e o dia em que ela chegou no carimbo.',
       },
       {
         kind: 'better',
-        title: 'Início mais direto',
-        text: 'Seus servidores numa lista só, com quem está no ar e quem está em voz. Passe o mouse num deles e o rádio sintoniza.',
+        title: 'Janela do tamanho que quiser',
+        text: 'O aplicativo encolhe até o tamanho de um celular, para ficar num canto enquanto você faz outra coisa.',
       },
       {
         kind: 'better',
         title: 'Visual mais limpo',
-        text: 'Textos mais fáceis de ler, e menus e janelas que desenrolam em vez de crescer do nada.',
+        text: 'Textos mais fáceis de ler, servidores em lista no Início, e menus e janelas que desenrolam em vez de crescer do nada.',
       },
       {
         kind: 'fix',
-        title: 'Iniciais no tema claro',
-        text: 'As letras dos servidores e das pessoas sem foto quase sumiam no fundo claro. Agora dá para ler.',
+        title: 'Tema claro',
+        text: 'As iniciais de quem está sem foto e o painel de pedra, papel e tesoura quase sumiam no fundo claro. Agora dá para ler.',
       },
     ],
-    post: `**Sintonia 4.0 · Perfil em cartão postal**
+    post: `**Sintonia 4.0 · No celular, e de cara nova**
 
-**O perfil mudou inteiro**
-• Quem conversa por rádio costuma trocar cartão postal com quem conheceu no ar. Agora cada pessoa aqui tem o seu.
-• O cartão é impresso na **cor da pessoa**, com o nome bem grande, a foto num selo e o **carimbo com o dia em que ela chegou** na Sintonia. Quem está fora do ar fica com o cartão desbotado.
-• Ele abre **do lado de quem você clicou**, sem escurecer a tela. Dá para continuar lendo a conversa, e clicar em outra pessoa já troca o cartão.
-• Para fechar: Esc, clique fora ou clique na mesma pessoa.
-• Clique no @ para copiar. Bloquear, denunciar e mudar apelido ficam nos três pontinhos.
-• Para mudar o seu: Configurações, Meu perfil. A prévia mostra o cartão enquanto você edita.
+**No celular**
+• Abra a Sintonia pelo navegador do celular e ponha na **tela de início**: ela vira um app, em tela cheia. A conta é a mesma.
+• Uma tela por vez. **Arraste para a direita** para voltar, **para a esquerda** numa mensagem para responder, e **segure o dedo** em mensagem, canal ou pessoa para ver as opções.
+• Voz, câmera (com botão para virar), ligação no privado, jogos e assistir transmissão funcionam. Só transmitir a tela continua sendo coisa de PC.
+• Na conversa de voz, a tela fica acesa para o microfone não cair.
 
-**Início**
-• Os servidores viraram uma lista, com quantas pessoas estão no ar e quem está em voz. Passe o mouse num deles e a agulha do rádio vai até lá.
+**Aviso com tudo fechado**
+• Mensagem no privado, alguém te chamando num canal e ligação chegam como notificação. Ligue em Configurações, Notificações.
+• Se você está com a Sintonia na frente no PC, o celular fica quieto. Em Não perturbe e na pausa, também.
 
-**No resto do app**
-• Saíram os títulos em letra maiúscula miúda. Está tudo maior e mais fácil de ler.
-• Menus e janelas desenrolam, e trocar de canal ficou mais rápido.
-• A hora das mensagens de hoje aparece sem o "Hoje às" repetido.
+**Perfil em cartão postal**
+• Quem conversa por rádio troca cartão postal com quem conheceu no ar. Agora cada pessoa aqui tem o seu, na **cor dela**, com a foto num selo e o **carimbo do dia em que chegou**.
+• Ele abre do lado de quem você clicou, sem escurecer a tela. Clique no @ para copiar. O resto fica nos três pontinhos.
 
-**Conserto**
-• No tema claro, as iniciais dos servidores e das pessoas sem foto quase sumiam. Agora dá para ler.`,
+**No computador**
+• A janela encolhe até o tamanho de um celular: cabe num canto, ao lado do jogo.
+• Os servidores viraram uma lista no Início, com quem está no ar e em voz.
+• Saíram os títulos em letra maiúscula miúda, e menus e janelas desenrolam.
+
+**Consertado**
+• No tema claro, as iniciais e o painel de pedra, papel e tesoura quase sumiam. Agora dá para ler.`,
   },
   {
     version: '3.18.1',

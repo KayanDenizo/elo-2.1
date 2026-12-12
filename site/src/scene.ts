@@ -500,9 +500,18 @@ export function createScene(canvas: HTMLCanvasElement, reduced: boolean): SceneA
     return { h, w: h * camera.aspect };
   }
 
+  // O tamanho é o do quadro, que no celular vale a tela com a barra do navegador
+  // recolhida (100lvh): assim o dial não pula quando ela some ou volta na rolagem.
+  const size = () => ({ W: canvas.clientWidth || window.innerWidth, H: canvas.clientHeight || window.innerHeight });
+  let laid = '';
+  function relayout() {
+    const { W, H } = size();
+    if (laid !== `${W}x${H}`) layout();
+  }
+
   function layout() {
-    const W = window.innerWidth;
-    const H = window.innerHeight;
+    const { W, H } = size();
+    laid = `${W}x${H}`;
     renderer.setSize(W, H, false);
     view.set(W * renderer.getPixelRatio(), H * renderer.getPixelRatio());
     camera.aspect = W / H;
@@ -516,8 +525,6 @@ export function createScene(canvas: HTMLCanvasElement, reduced: boolean): SceneA
     const dialW = portrait ? v.w * 0.86 : Math.min(v.w * 0.5, 5.4);
     st.dialScale = dialW / DIAL_RATIO;
     st.needleK = (10 - 0.38 * st.dialScale) / (10 - 0.302 * st.dialScale);
-    st.centerFrac = portrait ? 0.44 : 0.43;
-    st.dialY = (0.5 - st.centerFrac) * v.h;
     dial.scale.setScalar(st.dialScale);
 
     // a palavra: um pouco mais larga que o dial, sem passar da tela
@@ -526,6 +533,9 @@ export function createScene(canvas: HTMLCanvasElement, reduced: boolean): SceneA
     const wh = (st.wordFrac / wordAspect) * camera.aspect;
     // altura da janela do dial + agulha, em fração da tela
     const dialHalf = ((0.81 * dialW) / DIAL_RATIO / v.h);
+    // em pé, o conjunto encosta no topo: sobra tela para o botão logo abaixo
+    st.centerFrac = portrait ? 92 / H + wh + 0.02 + dialHalf : 0.43;
+    st.dialY = (0.5 - st.centerFrac) * v.h;
     st.wordTop = portrait ? st.centerFrac - dialHalf - wh / 2 - 0.02 : st.centerFrac;
     backMat.uniforms.uWordRect.value.set(0.5, 1 - st.wordTop, st.wordFrac, wh);
     applyScroll();
@@ -534,7 +544,7 @@ export function createScene(canvas: HTMLCanvasElement, reduced: boolean): SceneA
   }
 
   function applyScroll() {
-    const H = window.innerHeight;
+    const { H } = size();
     const v = visAt(10);
     const hp = st.scroll / H;
     dial.position.y = st.dialY + (st.scroll / H) * v.h;
@@ -597,7 +607,7 @@ export function createScene(canvas: HTMLCanvasElement, reduced: boolean): SceneA
     }
   }
 
-  window.addEventListener('resize', layout);
+  window.addEventListener('resize', relayout);
   drawScale();
   drawWord();
   Promise.all([
@@ -639,8 +649,7 @@ export function createScene(canvas: HTMLCanvasElement, reduced: boolean): SceneA
     },
     tunerRect() {
       // projeta as pontas da escala com a página no topo, sem inclinação
-      const W = window.innerWidth;
-      const H = window.innerHeight;
+      const { W, H } = size();
       const toScreen = (x: number, y: number) => {
         project.set(x * st.dialScale, st.dialY + y * st.dialScale, needle.position.z * st.dialScale).project(camera);
         return { x: ((project.x + 1) / 2) * W, y: ((1 - project.y) / 2) * H };

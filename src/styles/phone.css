@@ -591,7 +591,13 @@
 /* ----------------------------------------------------------- conversa ---- */
 .phone .chat-head,
 .phone .stage-head {
-  padding: 0 6px 0 12px;
+  padding: 0 16px 0 12px;
+}
+.phone .banner-edit {
+  flex-wrap: wrap;
+}
+.phone .banner-edit .avatar-edit-actions {
+  flex: 1 0 auto;
 }
 .phone .chat-title,
 .phone .stage-head h1 {
@@ -673,7 +679,17 @@
 .phone .modal:has(.modal-foot) .modal-body {
   padding-bottom: 20px;
 }
+.phone .modal-foot .foot-left {
+  padding-inline: 8px;
+}
+@media (max-width: 380px) {
+  .phone .modal-foot .foot-left {
+    flex: 1 0 100%;
+    order: 1;
+  }
+}
 .phone .modal-foot {
+  flex-wrap: wrap;
   padding: 12px 18px calc(14px + var(--safe-b));
 }
 .touch .modal-close {
@@ -1135,6 +1151,18 @@
 }
 .flat .stage-focus > .tile.is-big {
   border-radius: 0;
+}
+/* transmissão: o título fica claro sobre a imagem, em qualquer tema */
+.flat .stage.is-focus:not(.has-chess) .stage-head {
+  color: #fff;
+  background: linear-gradient(rgba(0, 0, 0, 0.65), transparent);
+  border-color: transparent;
+}
+.flat .stage.is-focus:not(.has-chess) .stage-head * {
+  color: inherit;
+}
+.flat .stage-focus > .tile.is-big .stream-top {
+  top: 50px;
 }
 .flat .stage-focus.is-chess {
   padding: 44px 10px 8px;

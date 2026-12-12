@@ -17,6 +17,7 @@ declare const __SITE_SERVER__: string;
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const touch = matchMedia('(hover: none) and (pointer: coarse)').matches;
 const root = document.documentElement;
 
 const scene = createScene($<HTMLCanvasElement>('#scene'), reduced);
@@ -161,10 +162,20 @@ const levels = { call: 0, radio: 0 };
 mountCall($('#stage'), (lv) => (levels.call = lv));
 mountRadio($('#radio'), (lv) => (levels.radio = lv));
 for (const el of document.querySelectorAll('.js-version')) el.textContent = `Versão ${latestRelease.version}`;
-const fine = document.querySelector('.fineprint');
+const fine = document.querySelector('.fineprint.mouse');
 if (fine) fine.lastChild!.textContent = `, de ${releaseDay(latestRelease.at)}.`;
 mountReleases($('#log'));
 mountDock($('#dock'), $('#call'));
+// no celular, a versão que roda ali mesmo vem primeiro (a primeira dobra já sai certa pelo CSS)
+if (touch) {
+  const web = $<HTMLAnchorElement>('#presetWeb');
+  web.removeAttribute('target');
+  web.parentElement!.prepend(web);
+  web.parentElement!.querySelectorAll('.preset').forEach((p, i) => {
+    p.classList.toggle('is-main', i === 0);
+    p.querySelector('.preset-key')!.textContent = String(i + 1);
+  });
+}
 initDownloads((published) => {
   // servido pela Fly: vale a versão que dá para baixar, não a mais nova escrita
   const r = releaseOf(published);
@@ -179,9 +190,10 @@ startScript();
 try {
   const s = JSON.parse(localStorage.getItem('elo:session') || 'null') as { token?: string } | null;
   if (s?.token && location.origin === new URL(__SITE_SERVER__).origin) {
-    const top = $<HTMLAnchorElement>('.top-actions .btn');
-    top.textContent = 'Abrir a Sintonia';
-    top.href = '/app/';
+    for (const top of document.querySelectorAll<HTMLAnchorElement>('.top-actions .btn')) {
+      top.textContent = 'Abrir a Sintonia';
+      top.href = '/app/';
+    }
   }
 } catch {
   /* localStorage bloqueado: fica o "Baixar" */
@@ -238,7 +250,7 @@ onScroll();
 
 // fim da página sem ter baixado
 new IntersectionObserver((es) => {
-  if (es[0].isIntersecting && !root.classList.contains('did-download')) crew.react('footer', 'bia', 'Chegou no fim e ainda não baixou? Tô vendo, hein.');
+  if (es[0].isIntersecting && !root.classList.contains('did-download')) crew.react('footer', 'bia', `Chegou no fim e ainda não ${touch ? 'entrou' : 'baixou'}? Tô vendo, hein.`);
 }).observe($('.foot'));
 
 // ===================================================================== mouse → paralaxe do dial

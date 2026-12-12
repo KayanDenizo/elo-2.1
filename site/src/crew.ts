@@ -104,7 +104,7 @@ const SCRIPT: Line[] = [
   { who: 'bia', text: 'Contigo não, você rouba.' },
   { who: 'duda', text: 'Não tem como. O servidor é o juiz.' },
   { who: 'teo', text: 'Quem é esse que entrou calado aí?', act: 'notice-you' },
-  { who: 'bia', text: 'Clica com o botão direito em mim, vai.' },
+  { who: 'bia', text: matchMedia('(pointer: coarse)').matches ? 'Toca nos meus três pontinhos, vai.' : 'Clica com o botão direito em mim, vai.' },
   { who: 'teo', text: 'Alguém põe música na rádio?' },
   { who: 'bia', text: 'Já pus. Eu sou a DJ hoje, aceitem.' },
 ];

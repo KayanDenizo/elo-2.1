@@ -375,9 +375,12 @@ export function StreamTile({ state: v, isMe, big }: { state: VoiceState; isMe: b
         <button className="stream-btn" onClick={() => voice.setFocus(focused ? null : v.sessionId)} aria-label={focused ? 'Sair do foco' : 'Focar'} data-tip={focused ? 'Sair do foco' : 'Focar'}>
           {focused ? <ArrowsIn size={18} weight="bold" /> : <ArrowsOut size={18} weight="bold" />}
         </button>
-        <button className="stream-btn" onClick={() => ref.current?.requestFullscreen?.()} aria-label="Tela cheia" data-tip="Tela cheia">
-          <CornersOut size={18} weight="bold" />
-        </button>
+        {/* o iPhone não abre página em tela cheia */}
+        {document.fullscreenEnabled && (
+          <button className="stream-btn" onClick={() => ref.current?.requestFullscreen?.()} aria-label="Tela cheia" data-tip="Tela cheia">
+            <CornersOut size={18} weight="bold" />
+          </button>
+        )}
       </div>
       {hasAudio && <VuMeter levelKey={isMe ? 'self:screen' : `screen:${v.sessionId}`} segments={24} className="tile-vu is-stream" />}
     </div>

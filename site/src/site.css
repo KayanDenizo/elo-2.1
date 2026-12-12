@@ -16,8 +16,16 @@ img, svg { max-width: 100%; }
 .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 [hidden]:not(.dock) { display: none !important; }
 
-#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 0; }
+#scene { position: fixed; inset: 0 0 auto; width: 100%; height: 100lvh; display: block; z-index: 0; }
 main, .foot { position: relative; z-index: 1; }
+
+/* o que muda entre mouse e dedo: o botão principal e as instruções */
+.touch { display: none !important; }
+@media (hover: none) and (pointer: coarse) {
+  .touch { display: revert !important; }
+  .btn.touch { display: inline-flex !important; }
+  .mouse { display: none !important; }
+}
 
 /* ------------------------------------------------------------------ vidro */
 .glass, .tile, .topbar, .ctx, .preset {
@@ -101,7 +109,7 @@ html:not(.is-scrolled) .topbar { background: rgba(13, 16, 14, 0.18); box-shadow:
 .hero-pitch { justify-self: end; }
 .lede { margin: 0 0 18px; font-size: clamp(18px, 1.5vw, 21px); line-height: 1.42; color: var(--paper-1); max-width: 30ch; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; }
-.fineprint { margin: 12px 0 0; font-size: 13.5px; color: var(--paper-3); }
+.fineprint { margin: 12px 0 0; font-size: 13.5px; color: var(--paper-3); max-width: 46ch; }
 
 /* ------------------------------------------------------------------ seções */
 .band { padding: clamp(80px, 13vh, 150px) max(16px, 5vw); }
@@ -338,7 +346,8 @@ html.no-webgl .needle-tag { display: none; }
   .topbar { grid-template-columns: auto minmax(0, 1fr); }
   .top-actions { justify-self: end; }
   .hero-foot { grid-template-columns: minmax(0, 1fr); }
-  .hero-pitch { justify-self: stretch; }
+  .hero-pitch { justify-self: stretch; order: -1; }
+  .lede { max-width: 40ch; }
   .sec-head, .radio-copy { grid-template-columns: minmax(0, 1fr); }
   .radio-copy h2 { grid-row: auto; }
   .log-panel { grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 24px 18px 28px; }
@@ -346,8 +355,9 @@ html.no-webgl .needle-tag { display: none; }
 }
 @media (max-width: 600px) {
   .deck { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'top' 'now' 'ctl' 'queue' 'note'; padding: 18px; }
-  .hero-actions { flex-direction: column; }
   .hero-actions .btn { width: 100%; }
+  .hero-actions .btn-ghost { display: none; }
+  .foot { padding-bottom: 104px; }
   .hide-sm { display: none; }
   .chip-live b { display: none; }
   .readout-freq b { font-size: 32px; }
@@ -370,6 +380,19 @@ html.no-webgl .needle-tag { display: none; }
   .btn-small { height: 40px; }
   .stream .tile-more { width: 40px; height: 36px; }
   .link-btn { padding: 10px 4px; }
+  .brand, .foot-links a, .foot-top { min-height: 44px; display: inline-flex; align-items: center; }
+  .fineprint a { padding-block: 10px; }
+}
+
+/* celular deitado: a sobreposição só aparece enquanto alguém fala, e só a fala */
+@media (max-height: 500px) {
+  .dock { width: min(320px, 46vw); bottom: 10px; padding: 7px 12px 9px; }
+  .dock:not(.is-talking):not(.is-left) { opacity: 0; transform: translateY(14px); pointer-events: none; }
+  .dock-people, .dock-hint { display: none; }
+  .dock-head { margin-bottom: 4px; padding-bottom: 4px; }
+  .dock-say { margin-top: 2px; min-height: 0; }
+  .topbar { top: 6px; height: 50px; }
+  .band { padding-block: 72px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

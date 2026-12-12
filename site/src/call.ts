@@ -50,7 +50,7 @@ export function mountCall(stage: HTMLElement, onLevel: (lv: number) => void) {
       </div>
       <div class="stream-bottom">
         <span class="chip chip-soft">som: só o do jogo</span>
-        <span class="stream-hint">clica no jogo pra tomar o controle</span>
+        <span class="stream-hint"><span class="mouse">clica</span><span class="touch">arrasta o dedo</span> no jogo pra tomar o controle</span>
       </div>
       <p class="say say-stream" aria-live="off"></p>
     </div>

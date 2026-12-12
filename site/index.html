@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Sintonia</title>
-    <meta name="description" content="App de voz e chat pra sua turma: servidores, salas de voz, rádio da sala e transmissão de jogo sem eco. Grátis pra Windows." />
+    <meta name="description" content="App de voz e chat pra sua turma: servidores, salas de voz, rádio da sala e transmissão de jogo sem eco. Grátis, no Windows e no celular." />
     <meta name="theme-color" content="#0a0c0b" />
     <meta property="og:title" content="Sintonia" />
     <meta property="og:description" content="Servidor pra sua turma, com call de voz, chat, rádio da sala e transmissão de jogo sem eco." />
@@ -21,6 +21,7 @@
         <path d="M83 116v24M107 120.5v15M131 116v24M180 120.5v15" stroke="#7f897f" stroke-width="9.6" stroke-linecap="round" />
         <rect x="143" y="56" width="18" height="144" rx="9" fill="#8be04e" />
       </symbol>
+      <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.6" /><path d="M10.5 18.5h3" /></symbol>
       <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" /></symbol>
       <symbol id="i-mic-off" viewBox="0 0 24 24"><path d="M15 9.5V6a3 3 0 0 0-5.6-1.5M9 9v2a3 3 0 0 0 4.6 2.5M5.5 11a6.5 6.5 0 0 0 10.4 5.2M18.4 12.5c.07-.5.1-1 .1-1.5M12 17.5V21M4 4l16 16" /></symbol>
       <symbol id="i-phones" viewBox="0 0 24 24"><path d="M4 15v-3a8 8 0 0 1 16 0v3" /><rect x="3.5" y="14" width="4" height="6.5" rx="1.6" /><rect x="16.5" y="14" width="4" height="6.5" rx="1.6" /></symbol>
@@ -62,7 +63,8 @@
           <svg class="ic"><use href="#i-sound-off" /></svg>
           <span class="sr-only">Som da página</span>
         </button>
-        <a class="btn btn-small" href="#baixar">Baixar</a>
+        <a class="btn btn-small mouse" href="#baixar">Baixar</a>
+        <a class="btn btn-small touch" href="{{server}}/app/">Abrir</a>
       </div>
     </header>
 
@@ -88,15 +90,20 @@
           </div>
 
           <div class="hero-pitch">
-            <p class="lede">Cria o servidor, chama a turma e entra na sala. A voz vai direto de um PC pro outro.</p>
+            <p class="lede">Cria o servidor, chama a turma e entra na sala. A voz vai direto de um pro outro.</p>
             <div class="hero-actions">
-              <a class="btn btn-primary js-installer" href="{{server}}/updates/Sintonia-Setup-{{version}}.exe" download>
+              <a class="btn btn-primary touch" href="{{server}}/app/">
+                <svg class="ic"><use href="#i-phone" /></svg>
+                <span>Abrir a Sintonia</span>
+              </a>
+              <a class="btn btn-primary js-installer mouse" href="{{server}}/updates/Sintonia-Setup-{{version}}.exe" download>
                 <svg class="ic"><use href="#i-win" /></svg>
                 <span>Baixar pra Windows</span>
               </a>
               <a class="btn btn-ghost" href="#call">Ver a call rolando</a>
             </div>
-            <p class="fineprint">Grátis. <span class="js-version">Versão {{version}}</span>, de 8 de dezembro.</p>
+            <p class="fineprint touch">Grátis e sem loja: adiciona à tela de início e vira um app. No PC, tem pra <a href="#baixar">Windows</a>.</p>
+            <p class="fineprint mouse">Grátis. <span class="js-version">Versão {{version}}</span>, de 8 de dezembro.</p>
           </div>
         </div>
       </section>
@@ -105,7 +112,7 @@
       <section class="band call" id="call" aria-labelledby="call-title">
         <div class="sec-head">
           <h2 id="call-title">A call já começou. Puxa uma cadeira.</h2>
-          <p>Até 8 pessoas por sala, com a voz indo direto entre os PCs, sem servidor de mídia no meio. Clica com o botão direito em alguém (ou nos três pontinhos) pra mexer no volume ou chamar pra um jogo.</p>
+          <p>Até 8 pessoas por sala, com a voz indo direto entre os PCs, sem servidor de mídia no meio. <span class="mouse">Clica com o botão direito em alguém (ou nos três pontinhos)</span><span class="touch">Toca nos três pontinhos de alguém</span> pra mexer no volume ou chamar pra um jogo.</p>
         </div>
         <div class="stage" id="stage">
           <!-- montado pelo call.ts -->
@@ -158,7 +165,7 @@
       <section class="band get" id="baixar" aria-labelledby="get-title">
         <div class="sec-head">
           <h2 id="get-title">Escolhe a estação e entra.</h2>
-          <p>Funciona no Windows 10 e 11. Quando sai versão nova, o app avisa e se atualiza sozinho.</p>
+          <p>Funciona no Windows 10 e 11, no iPhone, no Android e em qualquer navegador. A conta é a mesma em todos.</p>
         </div>
         <div class="presets">
           <a class="preset is-main js-installer" href="{{server}}/updates/Sintonia-Setup-{{version}}.exe" download>
@@ -175,12 +182,12 @@
             <span class="preset-file">mesma Sintonia, outra porta</span>
             <span class="preset-text">Se o Windows barrar o instalador (o Smart App Control faz isso), vai por aqui.</span>
           </a>
-          <a class="preset" href="{{server}}/app/" target="_blank" rel="noopener">
+          <a class="preset" id="presetWeb" href="{{server}}/app/" target="_blank" rel="noopener">
             <span class="preset-key">3</span>
-            <svg class="ic preset-ic"><use href="#i-globe" /></svg>
-            <strong>No navegador</strong>
+            <svg class="ic preset-ic"><use href="#i-phone" /></svg>
+            <strong>No celular ou no navegador</strong>
             <span class="preset-file">sem instalar nada</span>
-            <span class="preset-text">Bom pra conversar. Transmitir jogo com só o som do jogo é coisa do app.</span>
+            <span class="preset-text">No celular, adiciona à tela de início e ela vira um app, com notificação. Transmitir a tela é coisa de PC.</span>
           </a>
         </div>
       </section>
