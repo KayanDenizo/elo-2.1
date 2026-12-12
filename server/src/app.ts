@@ -30,6 +30,16 @@ export function createEloServer(
   const hub = new Hub(store, opts);
   const uploads = new Uploads(store, opts.uploadsDir ?? config.uploadsDir, opts.uploadsMaxBytes ?? config.uploadsMaxBytes);
   const app = new Hono();
+
+  // Página HTML: o navegador sempre confere se mudou antes de usar a guardada.
+  // Sem isso, quem abria a versão web depois de uma atualização podia continuar
+  // na antiga. Vale também para o index.html servido no lugar de um arquivo que
+  // não existe mais. Os arquivos com hash no nome continuam com cache longo.
+  app.use('*', async (c, next) => {
+    await next();
+    if (c.res.headers.get('content-type')?.startsWith('text/html')) c.header('cache-control', 'no-cache');
+  });
+
   app.route('/api', createApi(store, hub, uploads));
 
   // Regras de uso e política de privacidade: páginas abertas, sem login.

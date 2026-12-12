@@ -491,6 +491,7 @@ describe('páginas públicas', () => {
       const res = await fetch(origin + path);
       assert.equal(res.status, 200);
       assert.match(res.headers.get('content-type') || '', /text\/html/);
+      assert.equal(res.headers.get('cache-control'), 'no-cache');
       const html = await res.text();
       assert.match(html, /mailto:contato@exemplo\.test/);
       assert.match(html, /18 anos ou mais/);
