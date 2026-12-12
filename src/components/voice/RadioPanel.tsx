@@ -37,6 +37,7 @@ import { connectSpotify, resync, searchTracks, trackByUri, trackUriFromText, use
 import { musicPosition, openModal, roomName, toast, useStore } from '../../lib/store.ts';
 import { useVoice } from '../../lib/voice/engine.ts';
 import { Avatar, Button, IconButton, Slider, Switch } from '../ui/index.tsx';
+import { PaneGrip } from '../ui/PaneGrip.tsx';
 
 /** Ações que fazem tocar: numa sala sem DJ, quem aperta vira o DJ antes (se puder). */
 const PLAYS = new Set<MusicAction['action']>(['play', 'jump', 'next', 'prev']);
@@ -63,7 +64,8 @@ export function RadioPanel({ channelId, leaving, onClose }: { channelId: ID; lea
   // não é confirmada, os controles ficam travados (em vez de dar erro).
   const joined = useVoice((s) => s.channelId === channelId && s.status === 'connected');
   return (
-    <aside className={`radio${leaving ? ' is-leaving' : ''}${joined ? '' : ' is-locked'}`} aria-label="Rádio da sala">
+    <aside className={`radio${leaving ? ' is-leaving' : ''}${joined ? '' : ' is-locked'}`} data-pane="side" aria-label="Rádio da sala">
+      <PaneGrip pane="side" label="Largura da rádio da sala" />
       <header className="radio-head">
         <MusicNotes size={18} weight="fill" className="radio-head-icon" />
         <h2 className="radio-title">Rádio da sala</h2>

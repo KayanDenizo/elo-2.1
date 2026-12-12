@@ -68,7 +68,7 @@ export function ServerSidebar({ serverId }: { serverId: ID }) {
   const menuOpen = useStore((s) => s.menu?.kind === 'server' && s.menu.id === serverId && Boolean(s.menu.anchored));
   const admin = useStore((s) => canI(s, serverId, 'manageChannels'));
   const canInvite = useStore((s) => canI(s, serverId, 'invite'));
-  if (!server) return <aside className="sidebar" />;
+  if (!server) return <aside className="sidebar" data-pane="sidebar" />;
   // Fixados sobem para o topo (na ordem em que foram fixados) e saem da seção de origem.
   const pinned = pins.map((id) => channels.find((c) => c.id === id)).filter((c): c is Channel => Boolean(c));
   const isPinned = (c: Channel) => pins.includes(c.id);
@@ -77,7 +77,7 @@ export function ServerSidebar({ serverId }: { serverId: ID }) {
   const voiceChannels = channels.filter((c) => c.type === 'voice' && !isPinned(c));
 
   return (
-    <aside className="sidebar">
+    <aside className="sidebar" data-pane="sidebar">
       <button
         className={`sidebar-head${menuOpen ? ' is-open' : ''}`}
         data-menu-toggle
@@ -535,7 +535,7 @@ export function HomeSidebar() {
     }),
   );
   return (
-    <aside className="sidebar">
+    <aside className="sidebar" data-pane="sidebar">
       <div className="sidebar-head is-static">
         <House size={18} weight="bold" />
         <span className="sidebar-title">Início</span>

@@ -16,7 +16,10 @@
 }
 
 .radio {
-  width: 348px;
+  /* do lado fica sempre o espaço dos botões da chamada */
+  --side-w: min(var(--side), max(300px, 100% - 520px));
+  position: relative;
+  width: var(--side-w);
   flex: none;
   min-height: 0;
   display: flex;
@@ -33,14 +36,14 @@
   from {
     opacity: 0;
     transform: translateX(24px);
-    margin-right: -348px;
+    margin-right: calc(var(--side-w) * -1);
   }
 }
 @keyframes radio-out {
   to {
     opacity: 0;
     transform: translateX(24px);
-    margin-right: -348px;
+    margin-right: calc(var(--side-w) * -1);
   }
 }
 .radio-head {
@@ -824,8 +827,15 @@ body.is-dragging-track * {
   height: 18px;
 }
 
+/* janela média com a lista de canais bem larga: ela cede para a sala caber */
+@media (min-width: 1181px) {
+  .shell:has(.radio) {
+    --sidebar-w: min(var(--sidebar), max(248px, 100vw - 932px));
+  }
+}
 @media (max-width: 1180px) {
   .radio {
+    --side-w: min(var(--side), 100% - 120px);
     position: absolute;
     right: 0;
     top: 0;
@@ -978,6 +988,21 @@ button.update-pill:active {
 }
 .vchat .composer {
   padding: 0 10px 12px;
+}
+/* sem nada escrito, o lugar do "enviar" fica para o texto */
+.vchat .composer-send {
+  transition:
+    opacity var(--d-fast) var(--ease),
+    transform 360ms var(--ease-spring),
+    background var(--d-fast) var(--ease),
+    box-shadow 280ms var(--ease-spring),
+    translate 280ms var(--ease-spring),
+    width var(--d-fast) var(--ease),
+    margin var(--d-fast) var(--ease);
+}
+.vchat .composer-send:disabled {
+  width: 0;
+  margin-left: -8px;
 }
 .vchat .typing {
   padding: 0 12px;

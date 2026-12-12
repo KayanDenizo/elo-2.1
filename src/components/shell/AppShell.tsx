@@ -3,6 +3,7 @@ import { openServer, rememberedServer, useStore } from '../../lib/store.ts';
 import { ChatView } from '../chat/ChatView.tsx';
 import { DmView } from '../dm/DmView.tsx';
 import { HomeView } from '../home/HomeView.tsx';
+import { PaneGrip, usePaneStyle } from '../ui/PaneGrip.tsx';
 import { VoiceStage } from '../voice/VoiceStage.tsx';
 import { TasksView } from '../tasks/TasksView.tsx';
 import { MemberList } from './MemberList.tsx';
@@ -24,10 +25,11 @@ export function AppShell() {
     if (last && useStore.getState().servers[last]) openServer(last);
   }, []);
 
+  const panes = usePaneStyle();
   const showMembers = view.kind === 'server' && memberList && channel?.type !== 'voice';
 
   return (
-    <div className={`shell${showMembers ? ' with-members' : ''}`}>
+    <div className={`shell${showMembers ? ' with-members' : ''}`} style={panes}>
       <ServerRail />
       {view.kind === 'server' ? <ServerSidebar serverId={view.serverId} /> : <HomeSidebar />}
       <main className="main">
@@ -52,6 +54,8 @@ export function AppShell() {
         </div>
       </main>
       {showMembers && <MemberList serverId={view.serverId} />}
+      <PaneGrip pane="sidebar" label="Largura da lista de canais" />
+      {showMembers && <PaneGrip pane="members" label="Largura da lista de membros" />}
     </div>
   );
 }

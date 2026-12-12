@@ -30,7 +30,7 @@ export function MemberList({ serverId }: { serverId: ID }) {
   }
 
   return (
-    <aside className="members" aria-label="Membros">
+    <aside className="members" data-pane="members" aria-label="Membros">
       {groups
         .filter((g) => g.members.length)
         .map((g) => (

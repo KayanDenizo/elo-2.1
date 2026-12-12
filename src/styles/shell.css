@@ -76,8 +76,12 @@
 .shell {
   height: 100%;
   padding-top: var(--titlebar);
+  position: relative;
   display: grid;
-  grid-template-columns: var(--rail) var(--sidebar) minmax(0, 1fr);
+  /* a largura guardada vale até onde a janela deixa o meio respirar */
+  --sidebar-w: min(var(--sidebar), 34vw);
+  --members-w: min(var(--members), 26vw);
+  grid-template-columns: var(--rail) var(--sidebar-w) minmax(0, 1fr);
   background: var(--ink-0);
   animation: shell-in 480ms var(--ease-out);
 }
@@ -105,7 +109,75 @@
   }
 }
 .shell.with-members {
-  grid-template-columns: var(--rail) var(--sidebar) minmax(0, 1fr) var(--members);
+  grid-template-columns: var(--rail) var(--sidebar-w) minmax(0, 1fr) var(--members-w);
+}
+
+/* alça entre as colunas: invisível até o mouse chegar. A linha acende a divisa
+   e os três risquinhos são o serrilhado do botão de sintonia. */
+.pane-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 7;
+  width: 11px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+.pane-grip.is-sidebar {
+  grid-area: 1 / 2 / 2 / 3;
+}
+.pane-grip.is-members {
+  grid-area: 1 / 4 / 2 / 5;
+}
+.pane-grip.on-right {
+  right: -6px;
+}
+.pane-grip.on-left {
+  left: -5px;
+}
+.pane-grip::before {
+  content: '';
+  position: absolute;
+  inset: 0 5px;
+  background: var(--brand);
+  opacity: 0;
+  transform: scaleY(0.2);
+  transition:
+    opacity var(--d-fast) var(--ease),
+    transform var(--d-mid) var(--ease-out);
+}
+.pane-grip > i {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 11px;
+  height: 34px;
+  margin-top: -17px;
+  border-radius: 4px;
+  background:
+    repeating-linear-gradient(to bottom, var(--brand-ink) 0 1.5px, transparent 1.5px 5px) center / 5px 11.5px no-repeat,
+    var(--brand);
+  opacity: 0;
+  transform: scaleY(0.4);
+  transition:
+    opacity var(--d-fast) var(--ease),
+    transform var(--d-mid) var(--ease-out);
+}
+.pane-grip:is(:hover, :focus-visible, :active)::before,
+.pane-grip:is(:hover, :focus-visible, :active) > i {
+  opacity: 1;
+  transform: none;
+}
+/* só passando por cima, espera um instante: não pisca quando o mouse cruza */
+.pane-grip:hover:not(:active)::before,
+.pane-grip:hover:not(:active) > i {
+  transition-delay: 90ms;
+}
+html.is-resizing,
+html.is-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
 }
 .main {
   min-width: 0;
@@ -1011,9 +1083,10 @@ button.me-pop-note:hover {
 
 @media (max-width: 1180px) {
   .shell.with-members {
-    grid-template-columns: var(--rail) var(--sidebar) minmax(0, 1fr);
+    grid-template-columns: var(--rail) var(--sidebar-w) minmax(0, 1fr);
   }
-  .members {
+  .members,
+  .pane-grip.is-members {
     display: none;
   }
 }

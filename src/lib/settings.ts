@@ -30,6 +30,18 @@ export const QUALITY: Record<StreamQuality, { label: string; height: number | nu
   source60: { label: 'Original · 60', height: null, fps: 60, bitrate: 10_000_000 },
 };
 
+/**
+ * As colunas que a pessoa pode alargar (components/ui/PaneGrip.tsx). `base` é a
+ * largura original; `edge`, o lado da coluna em que fica a alça.
+ */
+export const PANES = {
+  sidebar: { base: 248, min: 208, max: 420, edge: 'right', cssVar: '--sidebar' },
+  members: { base: 248, min: 200, max: 400, edge: 'left', cssVar: '--members' },
+  /** chat e rádio da sala de voz: um abre no lugar do outro */
+  side: { base: 348, min: 300, max: 760, edge: 'left', cssVar: '--side' },
+} as const;
+export type Pane = keyof typeof PANES;
+
 export interface Settings {
   inputDeviceId: string;
   outputDeviceId: string;
@@ -66,6 +78,8 @@ export interface Settings {
   /** tema de antes de ligar o "alto contraste" pelo atalho da Acessibilidade */
   themeBeforeContrast: string | null;
 
+  /** largura das colunas, em px. Sem valor = a original. */
+  panes: Partial<Record<Pane, number>>;
   density: 'cozy' | 'compact';
   chatFontSize: number;
   reduceMotion: boolean;
@@ -126,6 +140,7 @@ const DEFAULTS: Settings = {
   announceVoice: true,
   themeBeforeContrast: null,
 
+  panes: {},
   density: 'cozy',
   chatFontSize: 15,
   reduceMotion: false,

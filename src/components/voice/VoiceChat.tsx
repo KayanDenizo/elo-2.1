@@ -9,6 +9,7 @@ import { get, markRead, takeUnreadMarker, useStore } from '../../lib/store.ts';
 import { DropOverlay, useImageDrop } from '../chat/Attachments.tsx';
 import { Composer, MessageList } from '../chat/ChatView.tsx';
 import { IconButton } from '../ui/index.tsx';
+import { PaneGrip } from '../ui/PaneGrip.tsx';
 
 export function VoiceChatPanel({ channelId, leaving, onClose }: { channelId: ID; leaving: boolean; onClose: () => void }) {
   const channel = useStore((s) => s.channels[channelId]);
@@ -31,7 +32,8 @@ export function VoiceChatPanel({ channelId, leaving, onClose }: { channelId: ID;
   const drop = useImageDrop(channelId);
   if (!channel) return null;
   return (
-    <aside className={`radio vchat${leaving ? ' is-leaving' : ''}`} aria-label={`Chat da sala ${channel.name}`} {...drop.props}>
+    <aside className={`radio vchat${leaving ? ' is-leaving' : ''}`} data-pane="side" aria-label={`Chat da sala ${channel.name}`} {...drop.props}>
+      <PaneGrip pane="side" label="Largura do chat da sala" />
       <DropOverlay on={drop.over} where="no chat da sala" />
       <header className="radio-head">
         <ChatCircleDots size={18} weight="fill" className="radio-head-icon" />

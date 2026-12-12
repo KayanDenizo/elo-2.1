@@ -545,8 +545,15 @@
   font-size: var(--msg-size, 15px);
   line-height: 1.4;
 }
+/* uma linha só: em caixa estreita o nome do canal some aos poucos no fim, em
+   vez de quebrar e empurrar a caixa */
 .composer-input::placeholder {
   color: var(--paper-4);
+  white-space: nowrap;
+}
+.composer-input:placeholder-shown {
+  overflow: hidden;
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
 }
 .composer-count {
   align-self: center;

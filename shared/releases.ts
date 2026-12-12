@@ -32,6 +32,33 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.13.2',
+    at: Date.parse('2026-12-12T18:00:00-03:00'),
+    items: [
+      {
+        kind: 'new',
+        title: 'Colunas do tamanho que você quiser',
+        text: 'Passe o mouse na divisa e arraste: lista de canais, membros, chat da sala e rádio. Dois cliques na divisa voltam ao tamanho normal.',
+      },
+      {
+        kind: 'fix',
+        title: 'Campo de mensagem no chat da sala',
+        text: 'Com o nome da sala um pouco maior, o texto quebrava em duas linhas e saía do lugar. Agora fica sempre em uma.',
+      },
+    ],
+    post: `**Sintonia 3.13.2 · Colunas do tamanho que você quiser**
+
+**Redimensionar**
+• Passe o mouse na divisa entre duas colunas: ela acende. É só **arrastar**.
+• Funciona na **lista de canais**, na **lista de membros**, no **chat da sala de voz** e na **rádio da sala**.
+• **Dois cliques** na divisa voltam ao tamanho normal.
+• Os botões da chamada ficam sempre à vista, mesmo com o chat bem largo.
+• O tamanho fica guardado neste aparelho.
+
+**Conserto**
+• No chat da sala de voz, o campo de mensagem quebrava em duas linhas e saía do lugar. Agora fica sempre em uma, e a caixa se ajusta quando a coluna muda de largura.`,
+  },
+  {
     version: '3.13.1',
     at: Date.parse('2026-12-12T02:20:00-03:00'),
     items: [

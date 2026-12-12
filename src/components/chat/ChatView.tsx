@@ -603,8 +603,20 @@ export function Composer({
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    el.style.height = '0px';
-    el.style.height = Math.min(el.scrollHeight, 240) + 'px';
+    const fit = () => {
+      el.style.height = '0px';
+      el.style.height = Math.min(el.scrollHeight, 240) + 'px';
+    };
+    fit();
+    // coluna mais larga ou mais estreita = o texto quebra em outro lugar
+    let width = el.clientWidth;
+    const ro = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      fit();
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
   }, [text]);
 
   // ----- GIFs e emojis -----
