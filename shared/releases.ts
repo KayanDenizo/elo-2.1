@@ -32,6 +32,33 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.13.1',
+    at: Date.parse('2026-12-12T02:20:00-03:00'),
+    items: [
+      {
+        kind: 'new',
+        title: 'GIFs no chat',
+        text: 'O botão GIF, do lado da carinha, abre a busca: GIFs em alta, assuntos prontos e os seus favoritos. Clicou, mandou.',
+      },
+      {
+        kind: 'fix',
+        title: 'Site parado na versão antiga',
+        text: 'Às vezes o navegador continuava abrindo a versão de antes depois de uma atualização. Agora ele sempre confere se tem uma nova.',
+      },
+    ],
+    post: `**Sintonia 3.13.1 · GIFs no chat**
+
+**Mandar GIF**
+• Aperte **GIF** no campo de mensagem, do lado da carinha. Funciona nos canais, no chat da sala de voz e no privado.
+• Dá para buscar em português, ver os que estão em alta ou escolher um assunto pronto, como *olá*, *amor* e *parabéns*.
+• Clicou no GIF, ele já vai para a conversa, animado.
+• Gostou de um? Passe o mouse nele e aperte a estrela. Ele fica em Favoritos, inclusive os que outras pessoas mandaram. Os favoritos ficam guardados neste aparelho.
+
+**Conserto**
+• No site, às vezes o navegador continuava abrindo a versão antiga depois de uma atualização. Agora ele sempre confere.
+• Se o botão GIF ainda não apareceu para você no site, recarregue a página uma vez (F5).`,
+  },
+  {
     version: '3.13.0',
     at: Date.parse('2026-12-12T01:50:00-03:00'),
     items: [

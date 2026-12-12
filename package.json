@@ -1,6 +1,6 @@
 {
   "name": "sintonia",
-  "version": "3.13.0",
+  "version": "3.13.1",
   "installGuid": "e5be0cf5-14e0-5dc8-a123-7ffff259a0b9",
   "description": "Servidores, canais de texto e voz, rádio do Spotify e transmissão de jogo sem eco. Desktop (Electron) + servidor próprio.",
   "author": "Kayan",
