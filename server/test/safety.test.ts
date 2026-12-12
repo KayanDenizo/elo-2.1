@@ -555,6 +555,7 @@ describe('banco antigo', () => {
 
 /** Volta o banco para antes dos cargos (v7) — e, antes disso, dos apelidos e GIFs (v10), dos anúncios (v9) e da foto animada e do banner (v8). */
 function undoRoles(s: Store) {
+  for (const c of ['seen_by', 'call_by', 'dm_by', 'paused_until']) s.db.exec(`ALTER TABLE users DROP COLUMN ${c}`);
   s.db.exec('ALTER TABLE members DROP COLUMN nick');
   s.db.exec('ALTER TABLE messages DROP COLUMN extra');
   s.db.exec('ALTER TABLE dm_messages DROP COLUMN extra');

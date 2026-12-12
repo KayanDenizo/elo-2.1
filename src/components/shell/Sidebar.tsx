@@ -13,6 +13,7 @@ import {
   Microphone,
   MicrophoneSlash,
   MonitorArrowUp,
+  Pause,
   PencilSimple,
   PhoneCall,
   PhoneDisconnect,
@@ -29,9 +30,10 @@ import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import { LIMITS, type Channel, type ChannelType, type ID, type PresenceStatus, type VoiceState } from '../../../shared/protocol.ts';
 import { reorderChannels, reorderPins, updateMe } from '../../lib/actions.ts';
-import { PRESENCE_LABEL } from '../../lib/format.ts';
+import { fmtTime, PRESENCE_LABEL } from '../../lib/format.ts';
 import { useSpeaking } from '../../lib/hooks.ts';
 import { useExiting, usePresence } from '../../lib/motion.ts';
+import { fmtUntil, pausedUntil, resume } from '../../lib/privacy.ts';
 import { useSettings } from '../../lib/settings.ts';
 import { send, setPresence } from '../../lib/socket.ts';
 import {
@@ -57,6 +59,7 @@ import { answerCall } from '../../lib/calls.ts';
 import { useVoice, voice } from '../../lib/voice/engine.ts';
 import { Portal } from '../fx/Portal.tsx';
 import { RowFx } from '../fx/VoiceFx.tsx';
+import { PauseKeys } from '../settings/PrivacyPage.tsx';
 import { Avatar, Button, IconButton, ServerIcon, useDismiss } from '../ui/index.tsx';
 import { Equalizer } from '../voice/RadioPanel.tsx';
 
@@ -709,6 +712,7 @@ function UserPanel() {
   const status = useStore((s) => (s.me ? s.presence[s.me.id] : 'online')) || 'online';
   const { muted, deafened, inVoice } = useVoice(useShallow((s) => ({ muted: s.muted, deafened: s.deafened, inVoice: Boolean(s.channelId) })));
   const speaking = useSpeaking(inVoice ? 'self' : null);
+  const paused = useStore(pausedUntil);
   const [open, setOpen] = useState(false);
   const pop = usePresence(open ? true : null, 140);
   const popRef = useRef<HTMLDivElement>(null);
@@ -725,18 +729,18 @@ function UserPanel() {
         aria-haspopup="dialog"
         aria-expanded={open}
       >
-        <Avatar user={me} size={34} status={status} speaking={speaking && !muted} levelKey={inVoice ? 'self' : null} ring="var(--ink-0)" />
+        <Avatar user={me} size={34} status={paused ? 'offline' : status} speaking={speaking && !muted} levelKey={inVoice ? 'self' : null} ring="var(--ink-0)" />
         <span className="user-chip-text">
           <strong>{me.displayName}</strong>
           <span className="user-chip-sub">
             <span className="user-chip-swap">
-              <span>{me.statusText || PRESENCE_LABEL[status]}</span>
+              <span>{paused ? `Em pausa até ${fmtTime(paused)}` : me.statusText || PRESENCE_LABEL[status]}</span>
               <span className="mono">@{me.username}</span>
             </span>
           </span>
         </span>
       </button>
-      {pop.item && <MePopover ref={popRef} leaving={pop.leaving} status={status} onClose={() => setOpen(false)} />}
+      {pop.item && <MePopover ref={popRef} leaving={pop.leaving} status={paused ? 'offline' : status} onClose={() => setOpen(false)} />}
       <IconButton label={muted ? 'Ligar microfone' : 'Silenciar'} active={muted} className={muted ? 'is-off' : ''} onClick={() => voice.setMuted(!muted)}>
         {muted ? <MicrophoneSlash size={19} weight="fill" /> : <Microphone size={19} weight="bold" />}
       </IconButton>
@@ -764,6 +768,7 @@ function MePopover({
 }) {
   const me = useStore((s) => s.me)!;
   const chosen = useSettings((s) => s.presence);
+  const paused = useStore(pausedUntil);
   const [editing, setEditing] = useState(false);
   const [note, setNote] = useState(me.statusText ?? '');
   const [saving, setSaving] = useState(false);
@@ -857,6 +862,16 @@ function MePopover({
             {chosen === st && <Check size={14} weight="bold" className="menu-check" />}
           </button>
         ))}
+        <div className="me-pop-pause">
+          <p>
+            <Pause size={14} weight="fill" />
+            <span className="grow">{paused ? `Em pausa até ${fmtUntil(paused)}` : 'Pausar tudo por'}</span>
+            <button type="button" className="link-btn" onClick={() => (paused ? resume() : (onClose(), setState({ settingsOpen: 'privacy' })))}>
+              {paused ? 'voltar agora' : 'o que é?'}
+            </button>
+          </p>
+          {!paused && <PauseKeys small onPick={onClose} />}
+        </div>
         <div className="menu-sep" />
         <button
           role="menuitem"

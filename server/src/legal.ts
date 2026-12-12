@@ -122,6 +122,7 @@ export function privacyPage() {
   <li><b>Perfil:</b> o que você preencher, como foto, recado, texto sobre você, cores e efeito de entrada.</li>
   <li><b>Mensagens e imagens</b> que você manda em canais e conversas privadas, com data e hora.</li>
   <li><b>Servidores</b> de que você participa, seu papel neles, canais fixados, bloqueios e banimentos.</li>
+  <li><b>Suas escolhas de privacidade:</b> quem pode te ver e te chamar, e até quando vai a pausa.</li>
   <li><b>Sessões:</b> quando você entrou, quando usou por último e o tipo de aparelho ou navegador.</li>
   <li><b>Denúncias</b> que você faz, com uma cópia do conteúdo denunciado.</li>
 </ul>

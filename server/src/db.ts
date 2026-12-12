@@ -19,8 +19,10 @@ import type {
   Member,
   Mentions,
   Message,
+  Privacy,
   ProfileMedia,
   PublicUser,
+  Reach,
   Report,
   ReportCategory,
   ReportKind,
@@ -32,7 +34,7 @@ import type {
   VoiceEffect,
 } from '../../shared/protocol.ts';
 import type { ChatRoll } from '../../shared/commands.ts';
-import { DEFAULT_PORTAL_COLOR, LIMITS, VOICE_EFFECTS } from '../../shared/protocol.ts';
+import { DEFAULT_PORTAL_COLOR, LIMITS, OPEN_PRIVACY, VOICE_EFFECTS } from '../../shared/protocol.ts';
 import {
   DEFAULT_BASE_PERMS,
   hasMentions,
@@ -276,6 +278,14 @@ const MIGRATIONS: string[] = [
   ALTER TABLE members ADD COLUMN nick TEXT NOT NULL DEFAULT '';
   ALTER TABLE messages ADD COLUMN extra TEXT;
   ALTER TABLE dm_messages ADD COLUMN extra TEXT;
+  `,
+  // Quem pode me ver e me chamar ('all', 'known' ou 'none') e até quando vai a
+  // pausa total.
+  `
+  ALTER TABLE users ADD COLUMN seen_by TEXT NOT NULL DEFAULT 'all';
+  ALTER TABLE users ADD COLUMN call_by TEXT NOT NULL DEFAULT 'all';
+  ALTER TABLE users ADD COLUMN dm_by TEXT NOT NULL DEFAULT 'all';
+  ALTER TABLE users ADD COLUMN paused_until INTEGER;
   `,
 ];
 
@@ -1528,6 +1538,48 @@ export class Store {
     this.run('DELETE FROM user_blocks WHERE user_id = ? AND blocked_id = ?', userId, otherId);
   }
 
+  // -------------------------------------------- quem me vê e me chama -----
+  privacyOf(userId: string): Privacy {
+    const r = this.get('SELECT seen_by, call_by, dm_by, paused_until FROM users WHERE id = ?', userId);
+    if (!r) return OPEN_PRIVACY;
+    const until = Number(r.paused_until ?? 0);
+    return { seen: r.seen_by, call: r.call_by, dm: r.dm_by, pausedUntil: until > Date.now() ? until : null };
+  }
+
+  setPrivacy(userId: string, patch: Partial<Privacy>) {
+    const next = { ...this.privacyOf(userId), ...patch };
+    this.run('UPDATE users SET seen_by = ?, call_by = ?, dm_by = ?, paused_until = ? WHERE id = ?', next.seen, next.call, next.dm, next.pausedUntil, userId);
+  }
+
+  pausedUsers(): { id: string; until: number }[] {
+    return this.all<{ id: string; until: number }>('SELECT id, paused_until AS until FROM users WHERE paused_until IS NOT NULL');
+  }
+
+  /** `userId` já escreveu para `otherId` no privado? (receber mensagem não conta) */
+  knows(userId: string, otherId: string): boolean {
+    return Boolean(
+      this.get(
+        `SELECT 1 FROM dm_threads t WHERE ((t.user_a = ? AND t.user_b = ?) OR (t.user_a = ? AND t.user_b = ?))
+         AND EXISTS (SELECT 1 FROM dm_messages m WHERE m.thread_id = t.id AND m.author_id = ?)`,
+        userId,
+        otherId,
+        otherId,
+        userId,
+        userId,
+      ),
+    );
+  }
+
+  /** Todo mundo para quem `userId` já escreveu no privado. */
+  knownBy(userId: string): string[] {
+    return this.dmPartnerIds(userId).filter((id) => this.knows(userId, id));
+  }
+
+  /** `from` está dentro do alcance que `userId` escolheu? */
+  reaches(reach: Reach, userId: string, from: string): boolean {
+    return reach === 'all' || (reach === 'known' && this.knows(userId, from));
+  }
+
   isBlocking(userId: string, otherId: string): boolean {
     return Boolean(this.get('SELECT 1 FROM user_blocks WHERE user_id = ? AND blocked_id = ?', userId, otherId));
   }
@@ -1743,6 +1795,7 @@ export class Store {
       ),
       imagens: this.attachmentsOf(userId).map((a) => ({ ...toAttachment(a), enviadaEm: a.created_at })),
       bloqueados: this.blockedBy(userId).map((id) => this.userById(id)?.username).filter(Boolean),
+      privacidade: this.privacyOf(userId),
       denunciasFeitas: this.all('SELECT kind AS tipo, category AS motivo, details AS detalhes, created_at AS em, status AS situacao FROM reports WHERE reporter_id = ?', userId),
     };
   }

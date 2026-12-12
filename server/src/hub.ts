@@ -23,6 +23,7 @@ import {
   type DmThread,
   type ID,
   type PresenceStatus,
+  type Privacy,
   type ServerEvent,
   type VoiceState,
 } from '../../shared/protocol.ts';
@@ -66,6 +67,7 @@ export class Hub {
   private byUser = new Map<ID, Set<ID>>();
   private chosenStatus = new Map<ID, Exclude<PresenceStatus, 'offline'>>();
   private voice = new Map<ID, VoiceState>(); // sessionId → estado
+  private pauses = new Map<ID, ReturnType<typeof setTimeout>>(); // acaba a pausa na hora certa
   readonly wss: WebSocketServer;
   readonly radio: Radio;
   readonly rps: Rps;
@@ -81,6 +83,7 @@ export class Hub {
     this.wss = new WebSocketServer({ noServer: true, maxPayload: 512 * 1024 });
     this.wss.on('connection', (ws, req) => this.onConnection(ws, req));
     setInterval(() => this.heartbeat(), HEARTBEAT_MS).unref();
+    for (const p of store.pausedUsers()) this.schedulePause(p.id, p.until);
 
     this.radio = new Radio(
       (state, by, did) => this.toServer(state.serverId, { t: 'music.state', state, now: Date.now(), by, did }),
@@ -196,8 +199,77 @@ export class Hub {
     return this.chosenStatus.get(userId) ?? 'online';
   }
 
-  private broadcastPresence(userId: ID) {
-    this.toUsers(this.store.audienceOf(userId), { t: 'presence', userId, status: this.presenceOf(userId) });
+  /** O que `viewer` pode saber: quem pausou ou não quer ser visto aparece offline. */
+  presenceFor(userId: ID, viewer: ID): PresenceStatus {
+    const real = this.presenceOf(userId);
+    return real === 'offline' || this.isSeenBy(userId, viewer) ? real : 'offline';
+  }
+
+  private isSeenBy(userId: ID, viewer: ID) {
+    if (userId === viewer) return true;
+    const p = this.store.privacyOf(userId);
+    return !p.pausedUntil && this.store.reaches(p.seen, userId, viewer);
+  }
+
+  /** Quem me vê no ar agora (eu sempre me vejo). */
+  private viewersOf(userId: ID): ID[] {
+    const p = this.store.privacyOf(userId);
+    if (p.pausedUntil || p.seen === 'none') return [userId];
+    const audience = this.store.audienceOf(userId);
+    if (p.seen === 'all') return audience;
+    const known = new Set(this.store.knownBy(userId));
+    return audience.filter((id) => id === userId || known.has(id));
+  }
+
+  /** Quem não pode me ver não recebe nada: nem "offline", que já diria que eu mexi no app. */
+  broadcastPresence(userId: ID) {
+    this.toUsers(this.viewersOf(userId), { t: 'presence', userId, status: this.presenceOf(userId) });
+  }
+
+  // --------------------------------------------- quem me vê e me chama ---
+  setPrivacy(userId: ID, patch: Partial<Privacy>) {
+    const before = this.viewersOf(userId);
+    this.store.setPrivacy(userId, patch);
+    const privacy = this.store.privacyOf(userId);
+    this.schedulePause(userId, privacy.pausedUntil);
+    if (privacy.pausedUntil) this.calls.silence(userId);
+    this.viewersChanged(userId, before);
+    this.toUser(userId, { t: 'privacy.update', privacy });
+    return privacy;
+  }
+
+  /** Some para quem deixou de me ver e aparece para quem passou a ver. */
+  private viewersChanged(userId: ID, before: ID[]) {
+    const status = this.presenceOf(userId);
+    if (status === 'offline') return;
+    const now = this.viewersOf(userId);
+    this.toUsers(before.filter((id) => !now.includes(id)), { t: 'presence', userId, status: 'offline' });
+    this.toUsers(now.filter((id) => !before.includes(id)), { t: 'presence', userId, status });
+  }
+
+  private schedulePause(userId: ID, until: number | null) {
+    clearTimeout(this.pauses.get(userId));
+    this.pauses.delete(userId);
+    if (!until) return;
+    const timer = setTimeout(() => {
+      this.pauses.delete(userId);
+      if (!this.store.userById(userId)) return; // a conta foi apagada no meio
+      this.store.setPrivacy(userId, { pausedUntil: null });
+      this.viewersChanged(userId, [userId]);
+      this.toUser(userId, { t: 'privacy.update', privacy: this.store.privacyOf(userId) });
+    }, Math.max(0, until - Date.now()) + 20);
+    timer.unref();
+    this.pauses.set(userId, timer);
+  }
+
+  /** Escrevi para alguém no privado pela primeira vez: agora ela está no meu alcance. */
+  becameKnown(userId: ID, other: ID) {
+    if (this.store.privacyOf(userId).seen === 'known') this.toUser(other, { t: 'presence', userId, status: this.presenceFor(userId, other) });
+  }
+
+  /** Não dá para chamar: bloqueio de um dos lados, ou a pessoa pausou tudo. A resposta é a mesma. */
+  private cantInvite(from: ID, to: ID) {
+    return this.store.isBlocking(from, to) || this.store.isBlocking(to, from) || Boolean(this.store.privacyOf(to).pausedUntil);
   }
 
   // ----------------------------------------------------------- conexão ----
@@ -295,7 +367,7 @@ export class Hub {
     const users = this.store.usersSharingServersWith(s.userId);
     const serverIds = new Set(servers.map((x) => x.id));
     const presence: Record<ID, PresenceStatus> = {};
-    for (const u of users) presence[u.id] = this.presenceOf(u.id);
+    for (const u of users) presence[u.id] = this.presenceFor(u.id, s.userId);
     presence[s.userId] = this.presenceOf(s.userId);
     const dms = this.store.dmThreadsOf(s.userId);
     const myCalls = new Set(s.calls ? dms.map((t) => t.id) : []);
@@ -319,6 +391,7 @@ export class Hub {
       updatesChannel:
         config.updatesChannel && servers.some((srv) => srv.channels.some((ch) => ch.id === config.updatesChannel)) ? config.updatesChannel : null,
       blocked: this.store.blockedBy(s.userId),
+      privacy: this.store.privacyOf(s.userId),
       openReports: isAdmin(user) ? this.store.openReports() : 0,
       gifs: config.klipyKey ? { key: config.klipyKey } : null,
     });
@@ -383,7 +456,7 @@ export class Hub {
     if (!this.inVoiceChannel(to, mine.channelId)) return fail(`${name} não está nesta sala.`);
     if (!this.rpsSeat(to, mine.channelId)) return fail(`O app de ${name} ainda não tem o jogo.`);
     // Quem foi bloqueado recebe a mesma resposta de quem só não pode agora: o bloqueio não aparece.
-    if (this.store.isBlocking(s.userId, to) || this.store.isBlocking(to, s.userId)) return fail(`Não deu para desafiar ${name} agora.`);
+    if (this.cantInvite(s.userId, to)) return fail(`Não deu para desafiar ${name} agora.`);
     if (this.chess.busy(s.userId)) return fail('Termine a sua partida de xadrez antes de chamar outra pessoa.');
     if (this.chess.busy(to)) return fail(`${name} está jogando xadrez agora.`);
     if (this.snake.busy(s.userId)) return fail('Termine a cobrinha antes de chamar outra pessoa.');
@@ -404,7 +477,7 @@ export class Hub {
     const seat = this.inVoiceChannel(to, mine.channelId);
     if (!seat) return fail(`${name} não está nesta sala.`);
     if (!seat.chess) return fail(`O app de ${name} ainda não tem o xadrez.`);
-    if (this.store.isBlocking(s.userId, to) || this.store.isBlocking(to, s.userId)) return fail(`Não deu para chamar ${name} agora.`);
+    if (this.cantInvite(s.userId, to)) return fail(`Não deu para chamar ${name} agora.`);
     if (this.rps.busy(s.userId)) return fail('Termine o pedra, papel e tesoura antes de chamar outra pessoa.');
     if (this.rps.busy(to)) return fail(`${name} está jogando pedra, papel e tesoura agora.`);
     if (this.snake.busy(s.userId)) return fail('Termine a cobrinha antes de chamar outra pessoa.');
@@ -432,6 +505,7 @@ export class Hub {
         const dm = this.store.dmThreadFor(op.channelId, s.userId);
         if (dm) {
           if (this.store.isBlocking(dm.userId, s.userId) || this.store.isBlocking(s.userId, dm.userId)) return;
+          if (!this.isSeenBy(s.userId, dm.userId)) return; // "digitando" diria que estou no ar
           const last = s.lastTyping.get(dm.id) ?? 0;
           if (Date.now() - last < 2500) return;
           s.lastTyping.set(dm.id, Date.now());
@@ -442,7 +516,9 @@ export class Hub {
         const last = s.lastTyping.get(ch.id) ?? 0;
         if (Date.now() - last < 2500) return;
         s.lastTyping.set(ch.id, Date.now());
-        return this.toServer(ch.serverId, { t: 'typing', channelId: ch.id, userId: s.userId }, s.id);
+        // só para quem me vê no ar
+        const here = new Set(this.store.memberIds(ch.serverId));
+        return this.toUsers(this.viewersOf(s.userId).filter((id) => here.has(id)), { t: 'typing', channelId: ch.id, userId: s.userId }, s.id);
       }
 
       case 'voice.join': {
@@ -681,11 +757,14 @@ export class Hub {
         this.send(s.ws, { t: 'error', message: 'Muitas ligações seguidas. Espere um pouco.' });
         return refuse('unavailable');
       }
+      const p = this.store.privacyOf(dm.userId);
+      // Fora do alcance: igual a quem foi bloqueado, e sem deixar registro.
+      if (!this.store.reaches(p.call, dm.userId, s.userId)) return refuse('unavailable');
       const apps = [...(this.byUser.get(dm.userId) ?? [])].map((sid) => this.sessions.get(sid));
-      if (!apps.some((x) => x?.calls)) {
+      if (p.pausedUntil || !apps.some((x) => x?.calls)) {
         // Fica o registro: ela vê que ligaram quando voltar.
         this.logCall(dm.id, s.userId, { answered: false, seconds: 0 });
-        return refuse(apps.length ? 'outdated' : 'offline');
+        return refuse(apps.length && this.isSeenBy(dm.userId, s.userId) ? 'outdated' : 'offline');
       }
     }
     this.enterVoice(s, '', dm.id);
@@ -701,6 +780,7 @@ export class Hub {
     const min = Math.max(1, Math.round(call.seconds / 60));
     const message = this.store.createDmMessage(threadId, from, call.answered ? `📞 Ligação de ${min} min` : '📞 Ligação perdida', { call });
     this.toUsers([t.user_a, t.user_b], { t: 'message.create', message, author });
+    this.becameKnown(from, t.user_a === from ? t.user_b : t.user_a);
   }
 
   /** Bloqueou no meio da ligação: ela acaba ali. */
@@ -789,10 +869,10 @@ export class Hub {
   }
 
   /** Ao entrar num servidor novo, a pessoa precisa saber quem está online e em voz. */
-  snapshotFor(serverId: ID) {
+  snapshotFor(serverId: ID, viewer: ID) {
     const users = this.store.usersOfServer(serverId);
     const presence: Record<ID, PresenceStatus> = {};
-    for (const u of users) presence[u.id] = this.presenceOf(u.id);
+    for (const u of users) presence[u.id] = this.presenceFor(u.id, viewer);
     const voice = [...this.voice.values()].filter((v) => v.serverId === serverId);
     return { presence, voice };
   }

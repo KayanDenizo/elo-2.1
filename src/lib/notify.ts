@@ -5,6 +5,7 @@ import { settings } from './settings.ts';
 import { play } from './sounds.ts';
 import { get, isDmUnread, nameOf, onServerEvent, pingsMe } from './store.ts';
 import { goToMessage } from './actions.ts';
+import { isPaused } from './privacy.ts';
 import { bringToFront } from './window.ts';
 
 export function startNotifications() {
@@ -13,6 +14,7 @@ export function startNotifications() {
     const s = get();
     if (!s.me || e.message.authorId === s.me.id || s.blocked.includes(e.message.authorId)) return;
     if (e.message.call?.answered) return; // já falaram
+    if (isPaused(s)) return; // a mensagem espera na conversa, em silêncio
     const ch = s.channels[e.message.channelId];
     const dm = s.dms[e.message.channelId];
     // Num canal de voz, "estar vendo" é estar na sala COM o chat dela aberto.

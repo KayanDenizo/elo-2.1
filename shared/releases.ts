@@ -32,6 +32,39 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.17.0',
+    at: Date.parse('2026-12-16T12:00:00-03:00'),
+    items: [
+      {
+        kind: 'new',
+        title: 'Pausar tudo',
+        text: 'Suma por 1, 3 ou 8 horas, ou até as 8h. Você aparece offline, nada toca, e volta sozinho na hora.',
+      },
+      {
+        kind: 'new',
+        title: 'Quem te vê e quem te chama',
+        text: 'Em Configurações, Privacidade, escolha quem te vê no ar, quem pode te ligar e quem pode te mandar mensagem.',
+      },
+    ],
+    post: `**Sintonia 3.17.0 · Privacidade e pausa**
+
+**Pausar tudo**
+• Clique no seu nome, lá embaixo, e escolha **1 h**, **3 h**, **8 h** ou **até 8:00**.
+• Você aparece offline para todo mundo, nada toca e nada aparece na tela.
+• As mensagens chegam em silêncio e as ligações ficam registradas na conversa. Quem ligou só vê que você está offline.
+• Volta sozinho na hora marcada, ou quando você apertar **voltar agora**. Vale para todos os seus aparelhos.
+
+**Quem te vê e quem te chama**
+• Em **Configurações → Privacidade**, escolha até onde vai o seu sinal: *Todo mundo*, *Conhecidos* ou *Ninguém*.
+• Dá para escolher separado quem te vê no ar, quem pode te ligar e quem pode te mandar mensagem no privado.
+• *Conhecido* é quem já recebeu uma mensagem sua no privado. Quem você chamar primeiro sempre pode responder.
+• Quem fica de fora não é avisado.
+
+**Bom saber**
+• Entrando numa sala de voz ou escrevendo num canal, quem está no servidor te vê ali.
+• Se você não mexer em nada, continua tudo aberto como antes.`,
+  },
+  {
     version: '3.16.1',
     at: Date.parse('2026-12-15T20:00:00-03:00'),
     items: [

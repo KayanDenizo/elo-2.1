@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isAnimatedImage } from '../../shared/animated.ts';
-import { ACCENTS, BANNER_RATIO, LIMITS, PORTAL_COLORS, TERMS_VERSION, VOICE_EFFECTS, type ApiError, type Mentions, type Message, type ProfileMedia } from '../../shared/protocol.ts';
+import { ACCENTS, BANNER_RATIO, LIMITS, PAUSE_MS, PORTAL_COLORS, TERMS_VERSION, VOICE_EFFECTS, type ApiError, type Mentions, type Message, type ProfileMedia } from '../../shared/protocol.ts';
 import { isGifUrl } from '../../shared/gifs.ts';
 import { CLEAR_MAX } from '../../shared/commands.ts';
 import { runCommand } from './commands.ts';
@@ -170,6 +170,12 @@ const schemas = {
       .string()
       .transform((n) => n.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').replace(/\s+/g, ' ').trim())
       .refine((n) => n.length <= LIMITS.nickMax, `No máximo ${LIMITS.nickMax} caracteres.`),
+  }),
+  privacy: z.object({
+    seen: z.enum(['all', 'known', 'none']).optional(),
+    call: z.enum(['all', 'known', 'none']).optional(),
+    dm: z.enum(['all', 'known']).optional(),
+    pause: z.number().int().min(PAUSE_MS.min).max(PAUSE_MS.max).nullable().optional(),
   }),
   openDm: z.object({ userId: z.string().min(1).max(64) }),
   invite: z.object({
@@ -373,6 +379,14 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     const pub = store.publicUser(me.id)!;
     hub.toUsers(store.audienceOf(me.id), { t: 'user.update', user: pub });
     return c.json(toMe(updated));
+  });
+
+  /** Quem pode me ver e me chamar, e a pausa (em ms a partir de agora; null = acabou a pausa). */
+  app.patch('/me/privacy', async (c) => {
+    const me = c.get('user');
+    if (!allow(`privacy:${me.id}`, 20, 0.5)) fail(429, 'slow_down', 'Calma! Muitas mudanças de uma vez.');
+    const { pause, ...patch } = await body(c, schemas.privacy);
+    return c.json(hub.setPrivacy(me.id, { ...patch, ...(pause === undefined ? {} : { pausedUntil: pause && Date.now() + pause }) }));
   });
 
   app.post('/me/password', async (c) => {
@@ -916,7 +930,10 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
   /** Quem foi bloqueado recebe a mesma resposta de "não dá", sem saber por quê. */
   function refuseBlocked(me: string, other: string) {
     if (store.isBlocking(me, other)) fail(403, 'blocked_by_me', 'Você bloqueou esta pessoa. Desbloqueie para conversar.');
-    if (store.isBlocking(other, me)) fail(403, 'unavailable', 'Esta pessoa não está recebendo mensagens suas.');
+    // bloqueio e "só quem já conversa comigo" dão a mesma resposta
+    if (store.isBlocking(other, me) || !store.reaches(store.privacyOf(other).dm, other, me)) {
+      fail(403, 'unavailable', 'Esta pessoa não está recebendo mensagens suas.');
+    }
   }
 
   app.post('/dms', async (c) => {
@@ -934,8 +951,8 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     if (created) {
       hub.toUser(me.id, { t: 'dm.create', thread, user: other! });
       hub.toUser(userId, { t: 'dm.create', thread: store.dmThreadFor(thread.id, userId)!, user: store.publicUser(me.id)! });
-      hub.toUser(me.id, { t: 'presence', userId, status: hub.presenceOf(userId) });
-      hub.toUser(userId, { t: 'presence', userId: me.id, status: hub.presenceOf(me.id) });
+      hub.toUser(me.id, { t: 'presence', userId, status: hub.presenceFor(userId, me.id) });
+      hub.toUser(userId, { t: 'presence', userId: me.id, status: hub.presenceFor(me.id, userId) });
     }
     return c.json(thread, created ? 201 : 200);
   });
@@ -956,10 +973,12 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     const input = await body(c, schemas.message);
     requireOwnUploads(input.attachments, me.id);
     const original = replyTarget(input.replyTo, store.dmMessage(input.replyTo ?? ''), t.id);
+    const first = !store.knows(me.id, t.userId);
     const created = store.createDmMessage(t.id, me.id, input.content, extraOf(input.gif, original, false));
     store.claimAttachments(input.attachments, me.id, created.id);
     const message = store.dmMessage(created.id)!;
     hub.toUsers([me.id, t.userId], { t: 'message.create', message, author: store.publicUser(me.id)! });
+    if (first) hub.becameKnown(me.id, t.userId);
     return c.json(message, 201);
   });
 
@@ -1125,7 +1144,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
       const member = store.addMember(serverId, me.id);
       store.useInvite(inv.code);
       hub.toServer(serverId, { t: 'member.add', member, user: store.publicUser(me.id)! }, undefined);
-      hub.toServer(serverId, { t: 'presence', userId: me.id, status: hub.presenceOf(me.id) });
+      hub.broadcastPresence(me.id);
     }
     const server = store.serverFor(serverId, me.id)!;
     hub.toUser(me.id, {
@@ -1134,7 +1153,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
       members: store.membersOf(serverId),
       users: store.usersOfServer(serverId),
     });
-    const snap = hub.snapshotFor(serverId);
+    const snap = hub.snapshotFor(serverId, me.id);
     for (const [userId, status] of Object.entries(snap.presence)) hub.toUser(me.id, { t: 'presence', userId, status });
     for (const state of snap.voice) hub.toUser(me.id, { t: 'voice.state', state });
     return c.json(server);

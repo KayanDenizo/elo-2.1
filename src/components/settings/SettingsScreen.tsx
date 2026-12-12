@@ -4,6 +4,7 @@ import {
   Bell,
   Broadcast,
   Camera,
+  CellTower,
   GameController,
   ImageSquare,
   Keyboard,
@@ -46,6 +47,7 @@ import { SecurityPage } from '../safety/SecurityPage.tsx';
 import { openWhatsNew } from '../shell/WhatsNew.tsx';
 import { privacyUrl, termsUrl } from '../../lib/safety.ts';
 import { KeysPage } from './KeysPage.tsx';
+import { PrivacyPage } from './PrivacyPage.tsx';
 import { Avatar, Button, Field, Kbd, Segmented, Slider, Switch, useFocusTrap, VuMeter } from '../ui/index.tsx';
 import { AccessibilityPage } from './AccessibilityPage.tsx';
 import { AUDIO_OPTIONS, EchoDiagram } from '../voice/GoLiveModal.tsx';
@@ -54,6 +56,7 @@ import { ThemeBlock } from './ThemeBlock.tsx';
 
 const SECTIONS: { id: SettingsSection; label: string; icon: React.ReactNode; group: string }[] = [
   { id: 'account', label: 'Meu perfil', icon: <UserCircle size={18} weight="bold" />, group: 'Você' },
+  { id: 'privacy', label: 'Privacidade', icon: <CellTower size={18} weight="bold" />, group: 'Você' },
   { id: 'security', label: 'Conta e segurança', icon: <ShieldCheck size={18} weight="bold" />, group: 'Você' },
   { id: 'moderation', label: 'Denúncias', icon: <ShieldWarning size={18} weight="bold" />, group: 'Você' },
   { id: 'voice', label: 'Voz e vídeo', icon: <Microphone size={18} weight="bold" />, group: 'App' },
@@ -134,6 +137,7 @@ export function SettingsScreen() {
       <div className="settings-content">
         <div className="settings-page" key={section}>
           {section === 'account' && <AccountPage />}
+          {section === 'privacy' && <PrivacyPage />}
           {section === 'security' && <SecurityPage />}
           {section === 'moderation' && isAdmin && <ModerationPage />}
           {section === 'voice' && <VoicePage />}

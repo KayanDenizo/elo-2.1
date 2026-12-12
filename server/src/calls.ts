@@ -94,6 +94,11 @@ export class Calls {
     else if (call.rang) this.io.log(threadId, call.from, { answered: false, seconds: 0 });
   }
 
+  /** Entrou em pausa: quem está chamando esta pessoa fica sem resposta. */
+  silence(userId: ID) {
+    for (const c of [...this.calls.values()]) if (c.to === userId && c.rang && !c.answeredAt) this.end(c.threadId, 'missed');
+  }
+
   /** Quem abriu o app agora também vê que estão ligando. */
   ringingFor(userId: ID): ServerEvent[] {
     return [...this.calls.values()]

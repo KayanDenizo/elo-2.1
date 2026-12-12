@@ -191,6 +191,29 @@ export interface Me extends PublicUser {
   termsVersion: number;
 }
 
+/**
+ * Até onde vai o meu sinal. all = todo mundo dos meus servidores; known = só
+ * quem já recebeu mensagem minha no privado; none = ninguém.
+ */
+export type Reach = 'all' | 'known' | 'none';
+
+/** Quem pode me ver e me chamar. Só eu recebo; para os outros, o servidor já aplica. */
+export interface Privacy {
+  /** quem me vê no ar */
+  seen: Reach;
+  /** quem pode me ligar */
+  call: Reach;
+  /** quem pode me mandar mensagem no privado (quem eu chamei sempre pode responder) */
+  dm: Exclude<Reach, 'none'>;
+  /** pausa total: apareço offline e nada me chama até esta hora (null = sem pausa) */
+  pausedUntil: number | null;
+}
+
+/** Sem nada escolhido: tudo aberto, como sempre foi. */
+export const OPEN_PRIVACY: Privacy = { seen: 'all', call: 'all', dm: 'all', pausedUntil: null };
+/** A pausa mais curta e a mais longa que o servidor aceita. */
+export const PAUSE_MS = { min: 60_000, max: 7 * 86_400_000 } as const;
+
 export interface Channel {
   id: ID;
   serverId: ID;
@@ -648,6 +671,8 @@ export type ServerEvent =
       updatesChannel?: ID | null;
       /** quem eu bloqueei */
       blocked: ID[];
+      /** quem pode me ver e me chamar (servidor antigo não manda) */
+      privacy?: Privacy;
       /** denúncias esperando (só para quem é admin do servidor) */
       openReports: number;
       /** busca de GIFs: a chave do serviço (o app fala direto com ele); null = desligada */
@@ -689,6 +714,7 @@ export type ServerEvent =
   | { t: 'call.end'; threadId: ID; reason: CallEnd }
   | { t: 'pins.update'; pins: ID[] }
   | { t: 'blocks.update'; blocked: ID[] }
+  | { t: 'privacy.update'; privacy: Privacy }
   /** Conta apagada: some com a pessoa, as mensagens e as conversas dela. */
   | { t: 'user.delete'; userId: ID }
   | { t: 'reports.update'; open: number }

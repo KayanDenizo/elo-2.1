@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { LIMITS } from '../../shared/protocol.ts';
+import { LIMITS, OPEN_PRIVACY } from '../../shared/protocol.ts';
 import type {
   Crop,
   Channel,
@@ -13,6 +13,7 @@ import type {
   Message,
   MusicState,
   PresenceStatus,
+  Privacy,
   PublicUser,
   ReplyRef,
   ReportKind,
@@ -87,7 +88,7 @@ export type Modal =
       onDone: (crop: Crop) => unknown;
     };
 
-export type SettingsSection = 'account' | 'security' | 'moderation' | 'voice' | 'stream' | 'overlay' | 'notifications' | 'appearance' | 'accessibility' | 'keys' | 'connection';
+export type SettingsSection = 'account' | 'security' | 'privacy' | 'moderation' | 'voice' | 'stream' | 'overlay' | 'notifications' | 'appearance' | 'accessibility' | 'keys' | 'connection';
 
 export interface Toast {
   id: number;
@@ -149,6 +150,8 @@ export interface State {
   updatesChannel: ID | null;
   /** quem eu bloqueei */
   blocked: ID[];
+  /** quem pode me ver e me chamar, e a pausa */
+  privacy: Privacy;
   /** denúncias esperando resposta (só para quem cuida do serviço) */
   openReports: number;
   lightbox: LightboxState | null;
@@ -247,6 +250,7 @@ export const useStore = create<State>(() => ({
   pins: [],
   updatesChannel: null,
   blocked: [],
+  privacy: OPEN_PRIVACY,
   openReports: 0,
   lightbox: null,
   music: {},
@@ -540,6 +544,7 @@ export function signOutLocal() {
     pins: [],
     updatesChannel: null,
     blocked: [],
+    privacy: OPEN_PRIVACY,
     openReports: 0,
     lightbox: null,
     view: { kind: 'home' },
@@ -724,6 +729,7 @@ export function applyEvent(e: ServerEvent) {
         pins: e.pins ?? [],
         updatesChannel: e.updatesChannel ?? null,
         blocked: e.blocked ?? [],
+        privacy: e.privacy ?? OPEN_PRIVACY,
         openReports: e.openReports ?? 0,
         view:
           (prevView.kind === 'server' && !servers[prevView.serverId]) || (prevView.kind === 'dm' && !dms[prevView.threadId])
@@ -917,6 +923,12 @@ export function applyEvent(e: ServerEvent) {
     case 'blocks.update':
       set({ blocked: e.blocked });
       break;
+    case 'privacy.update': {
+      const back = get().privacy.pausedUntil && !e.privacy.pausedUntil;
+      set({ privacy: e.privacy });
+      if (back) toast('A pausa acabou. Você está no ar de novo.', 'ok');
+      break;
+    }
     case 'reports.update': {
       const more = e.open > get().openReports;
       set({ openReports: e.open });
