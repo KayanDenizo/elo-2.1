@@ -124,6 +124,7 @@ export function privacyPage() {
   <li><b>Servidores</b> de que você participa, seu papel neles, canais fixados, bloqueios e banimentos.</li>
   <li><b>Suas escolhas de privacidade:</b> quem pode te ver e te chamar, e até quando vai a pausa.</li>
   <li><b>Partidas de xadrez</b> que você terminou: os lances, o resultado e com quem foi. Só quem jogou consegue rever. Contra o robô, ficam as últimas 100.</li>
+  <li><b>Quadros de ideias</b> das salas de voz: os desenhos e textos, e quem fez cada um, até alguém apagar.</li>
   <li><b>Sessões:</b> quando você entrou, quando usou por último e o tipo de aparelho ou navegador.</li>
   <li><b>Denúncias</b> que você faz, com uma cópia do conteúdo denunciado.</li>
 </ul>

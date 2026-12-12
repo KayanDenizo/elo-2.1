@@ -1,0 +1,309 @@
+/* ===========================================================================
+   Quadro de ideias: a folha milimetrada no palco e o estojo do lado.
+   =========================================================================== */
+.stage-focus > .board {
+  flex: 1;
+  min-height: 0;
+  container-type: size;
+}
+.board-in {
+  height: 100%;
+  display: grid;
+  grid-template-columns: auto 232px;
+  justify-content: center;
+  align-content: center;
+  gap: 18px;
+}
+.board-sheet {
+  --line: rgba(64, 120, 140, 0.13);
+  position: relative;
+  width: min(100cqw - 254px, (100cqh - 4px) * 1.6);
+  aspect-ratio: 1.6;
+  container-type: inline-size;
+  overflow: hidden;
+  border-radius: 3px;
+  /* papel milimetrado: 32 × 20 quadradinhos, com uma linha mais forte a cada 4 */
+  background-color: #f3efe3;
+  background-image:
+    linear-gradient(var(--line) 1.5px, transparent 1.5px), linear-gradient(90deg, var(--line) 1.5px, transparent 1.5px),
+    linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-size:
+    12.5% 20%,
+    12.5% 20%,
+    3.125% 5%,
+    3.125% 5%;
+  box-shadow: 0 16px 34px -18px rgba(0, 0, 0, 0.8);
+}
+.board-sheet canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+/* o marca-texto mistura com o papel e com o traço de baixo */
+.board-sheet canvas + canvas {
+  touch-action: none;
+  mix-blend-mode: multiply;
+}
+.board-sheet.is-pen canvas,
+.board-sheet.is-marker canvas {
+  cursor: crosshair;
+}
+.board-sheet.is-text canvas {
+  cursor: text;
+}
+.board-sheet.is-eraser canvas {
+  cursor: cell;
+}
+.board-hand {
+  position: absolute;
+  transform: translate(10px, 10px);
+  padding: 2px 7px;
+  border-radius: 2px 9px 9px 9px;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.board-write {
+  position: absolute;
+  z-index: 1;
+  min-width: 9em;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: calc(var(--text) * 100cqw);
+  font-weight: 650;
+  line-height: 1;
+  caret-color: currentColor;
+  outline: 2px dashed currentColor;
+  outline-offset: 4px;
+}
+.board-write::placeholder {
+  color: #8b8878;
+}
+.board-empty {
+  position: absolute;
+  inset: auto 24px 18px;
+  color: #77745f;
+  font-size: clamp(13px, 2cqw, 17px);
+  font-weight: 550;
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------- estojo --- */
+.board-side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  min-height: 0;
+}
+.board-kit {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.board-tools,
+.board-sizes {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 4px;
+}
+.board-tools button,
+.board-sizes button {
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-md);
+  color: var(--paper-2);
+  transition: background var(--d-fast) var(--ease), color var(--d-fast) var(--ease);
+}
+.board-tools button:hover,
+.board-sizes button:hover {
+  background: var(--ink-3);
+  color: var(--paper-1);
+}
+.board-tools button[aria-checked='true'] {
+  background: var(--brand);
+  color: var(--brand-ink);
+}
+.board-sizes button {
+  height: 32px;
+}
+.board-sizes i {
+  width: 28px;
+  border-radius: 9px;
+  background: currentColor;
+}
+.board-sizes b {
+  line-height: 1;
+}
+.board-sizes button[aria-checked='true'] {
+  background: var(--ink-4);
+  color: var(--paper-1);
+}
+/* as tintas ficam num pedaço do mesmo papel, cada uma com o rabisco de teste */
+.board-inks {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  padding: 3px;
+  border-radius: 3px;
+  background: #f3efe3;
+}
+.board-inks button {
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 2px;
+}
+.board-inks path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+.board-inks button:hover {
+  background: rgba(35, 34, 31, 0.08);
+}
+.board-inks button[aria-checked='true'] {
+  background: rgba(35, 34, 31, 0.15);
+}
+.board-inks button[aria-checked='true'] path {
+  stroke-width: 4;
+}
+.board-note {
+  color: var(--paper-3);
+  font-size: var(--t-sm);
+  line-height: 1.45;
+}
+.board-guests {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+.board-guests ul {
+  list-style: none;
+  overflow-y: auto;
+}
+.board-guests li > button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 8px 0 4px;
+  border-radius: var(--r-md);
+  text-align: left;
+  font-weight: 600;
+}
+.board-guests li > button:hover {
+  background: var(--ink-3);
+}
+.board-guests li .grow {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.board-guests small {
+  color: var(--paper-3);
+  font-size: var(--t-sm);
+  font-weight: 500;
+}
+.board-guests [aria-pressed='true'] small {
+  color: var(--brand);
+}
+.board-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: auto;
+}
+
+/* palco estreito: o estojo desce para baixo da folha */
+@container (max-width: 720px) {
+  .board-in {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
+  .board-sheet {
+    width: min(100cqw, (100cqh - 98px) * 1.6);
+  }
+  .board-side {
+    width: 100%;
+    flex-flow: row wrap;
+    align-items: center;
+    gap: 6px 12px;
+  }
+  .board-kit {
+    flex-direction: row;
+    align-items: center;
+    flex: 1 1 100%;
+  }
+  .board-tools {
+    flex: none;
+    grid-auto-columns: 40px;
+  }
+  .board-inks {
+    flex: 1;
+    max-width: 230px;
+  }
+  .board-sizes {
+    flex: none;
+    grid-auto-columns: 36px;
+  }
+  .board-guests {
+    flex-direction: row;
+    flex: 1;
+    align-items: center;
+    min-width: 0;
+  }
+  .board-guests ul {
+    display: flex;
+    overflow-x: auto;
+  }
+  .board-guests small {
+    display: none;
+  }
+  .board-guests [aria-pressed='false'] {
+    opacity: 0.5;
+  }
+  .board-actions {
+    margin: 0 0 0 auto;
+  }
+}
+
+/* estreito de verdade: cada parte do estojo na sua linha */
+@container (max-width: 470px) {
+  .board-sheet {
+    width: min(100cqw, (100cqh - 178px) * 1.6);
+  }
+  .board-kit {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .board-tools,
+  .board-sizes {
+    flex: 1;
+    grid-auto-columns: 1fr;
+  }
+  .board-sizes button {
+    height: 40px;
+  }
+  .board-inks {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+  .board-guests {
+    flex: 1 1 100%;
+  }
+  .board-actions {
+    flex: 1 1 100%;
+  }
+}

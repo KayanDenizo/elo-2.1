@@ -971,6 +971,10 @@
   gap: 8px;
   pointer-events: none;
 }
+/* na sala de voz o aviso sobe: embaixo ele taparia os botões da chamada */
+body:has(.stage-main > .dock) .toasts {
+  bottom: 104px;
+}
 .toast {
   display: flex;
   align-items: center;

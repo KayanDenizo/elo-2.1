@@ -5,6 +5,7 @@
 
 import type { ChatRoll } from './commands.ts';
 import type { BotLevel } from './chessBot.ts';
+import type { BoardRule, BoardState, Stroke } from './board.ts';
 import type { SnakeDir, SnakeGame, SnakeTick } from './snake.ts';
 
 export type ID = string;
@@ -447,6 +448,8 @@ export interface VoiceState {
   chess?: true;
   /** o app desta pessoa tem a cobrinha */
   snake?: true;
+  /** o app desta pessoa tem o quadro de ideias */
+  board?: true;
 }
 
 // ----------------------------------------------- ligação no privado -----
@@ -678,7 +681,16 @@ export type ClientOp =
   /** começa, ou joga outra rodada */
   | { op: 'snake.start' }
   | { op: 'snake.turn'; dir: SnakeDir }
-  | { op: 'snake.quit' };
+  | { op: 'snake.quit' }
+  /** abre o quadro de ideias da sala */
+  | { op: 'board.open' }
+  | { op: 'board.close' }
+  | { op: 'board.rule'; rule: BoardRule; allowed: ID[] }
+  | { op: 'board.add'; stroke: Omit<Stroke, 'by'> }
+  /** o traço que ainda está sendo feito: só passa adiante, não fica guardado */
+  | { op: 'board.live'; stroke: Omit<Stroke, 'by'> }
+  | { op: 'board.erase'; ids: ID[] }
+  | { op: 'board.clear' };
 
 /** Mensagens de sinalização WebRTC — o servidor só repassa. */
 export type RtcSignal =
@@ -771,4 +783,11 @@ export type ServerEvent =
   | { t: 'chess.end'; id: ID; channelId: ID; players: [ID, ID]; reason: ChessEnd; by: ID | null }
   | { t: 'snake.state'; game: SnakeGame }
   | { t: 'snake.tick'; id: ID; step: SnakeTick }
-  | { t: 'snake.end'; id: ID; channelId: ID };
+  | { t: 'snake.end'; id: ID; channelId: ID }
+  | { t: 'board.state'; board: BoardState }
+  | { t: 'board.rule'; channelId: ID; host: ID; rule: BoardRule; allowed: ID[] }
+  | { t: 'board.add'; channelId: ID; stroke: Stroke }
+  | { t: 'board.live'; channelId: ID; stroke: Stroke }
+  | { t: 'board.erase'; channelId: ID; ids: ID[] }
+  | { t: 'board.clear'; channelId: ID }
+  | { t: 'board.end'; channelId: ID };

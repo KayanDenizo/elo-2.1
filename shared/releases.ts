@@ -45,8 +45,18 @@ export const RELEASES: Release[] = [
         title: 'Texto, voz e lista de tarefas',
         text: 'Vale para todos os tipos de canal. Um cadeado mostra quais são fechados.',
       },
+      {
+        kind: 'new',
+        title: 'Quadro de ideias na call',
+        text: 'Desenhem juntos numa folha, na sala de voz. Quem abre escolhe quem desenha, e o desenho fica guardado.',
+      },
+      {
+        kind: 'fix',
+        title: 'Avisos fora do caminho',
+        text: 'Na chamada, os avisos não tapam mais os botões de baixo.',
+      },
     ],
-    post: `**Sintonia 3.18.0 · Canais fechados**
+    post: `**Sintonia 3.18.0 · Canais fechados e quadro de ideias**
 
 **Só quem você quiser enxerga**
 • Ao criar ou editar um canal, escolha **Só alguns cargos** e marque quais. Vale para texto, sala de voz e lista de tarefas.
@@ -59,7 +69,13 @@ export const RELEASES: Release[] = [
 
 **Bom saber**
 • Se o cargo de um canal fechado for apagado, o canal continua fechado.
-• Todo servidor fica com pelo menos um canal de texto aberto para todos.`,
+• Todo servidor fica com pelo menos um canal de texto aberto para todos.
+
+**Quadro de ideias**
+• Na sala de voz, clique no **lápis**, embaixo. Abre uma folha para a sala desenhar junto: caneta, marca-texto, texto e borracha.
+• Quem abriu manda: deixa todo mundo desenhar ou escolhe quem pode.
+• Cada um apaga os próprios traços. Quem abriu apaga qualquer um.
+• O desenho fica guardado na sala até alguém limpar. Dá para salvar como imagem.`,
   },
   {
     version: '3.17.2',

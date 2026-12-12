@@ -27,6 +27,7 @@ import './styles/snake.css';
 import './styles/chess-room.css';
 import './styles/academy.css';
 import './styles/mate-edit.css';
+import './styles/board.css';
 import './styles/privacy.css';
 import { startShortcuts } from './lib/shortcuts.ts';
 import { watchShift } from './lib/shiftHeld.ts';
@@ -45,6 +46,7 @@ import { startRps } from './lib/rps.ts';
 import { watchChessRole } from './lib/academy.ts';
 import { startChess } from './lib/chess.ts';
 import { startSnake } from './lib/snake.ts';
+import { startBoard } from './lib/board.ts';
 import { startSpotifySync } from './lib/spotify.ts';
 import { startTheme } from './lib/theme.ts';
 import { startA11y } from './lib/a11y.ts';
@@ -74,6 +76,7 @@ startRps();
 startChess();
 watchChessRole();
 startSnake();
+startBoard();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

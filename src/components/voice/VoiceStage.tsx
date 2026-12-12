@@ -9,6 +9,7 @@ import {
   MicrophoneSlash,
   MonitorArrowUp,
   MusicNotes,
+  PencilLine,
   PhoneDisconnect,
   SpeakerHigh,
   SpeakerSlash,
@@ -32,6 +33,8 @@ import { Avatar, Button, Slider, SpeechBubble, VuMeter } from '../ui/index.tsx';
 import { Equalizer, RadioPanel } from './RadioPanel.tsx';
 import { ChessTable, ChessWatch, useChessTable } from './Chess.tsx';
 import { SnakeArena, useSnakeStage } from './Snake.tsx';
+import { BoardTable, useBoardStage } from './Board.tsx';
+import { boardSupported, openBoard, useBoard } from '../../lib/board.ts';
 import { GamesPanel, toggleGames, useGames, usePlaying } from './Games.tsx';
 import { RpsSpectator, RpsStage } from './Rps.tsx';
 import { VoiceChatPanel } from './VoiceChat.tsx';
@@ -55,6 +58,8 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
   const duel = useRpsActive();
   const table = useChessTable(channelId);
   const arena = useSnakeStage(channelId) && !table;
+  // o quadro dá lugar a um jogo ou à transmissão que eu escolhi ver grande
+  const boardOpen = useBoardStage(channelId);
   const chatOpen = useStore((s) => s.voiceChatOpen);
   // Quem sai da sala é sugado pelo portal antes de o cartão sumir.
   const tiles = useExiting(occupants, (o) => o.sessionId, TILE_LEAVE_MS);
@@ -102,9 +107,10 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
 
   const streamers = occupants.filter((o) => o.streaming);
   const focused = focus ? occupants.find((o) => o.sessionId === focus && o.streaming) : null;
+  const board = boardOpen && !table && !arena && !focused;
 
   return (
-    <div className={`stage${focused || table || arena ? ' is-focus' : ''}${duel ? ' has-rps' : ''}${table ? ' has-chess' : ''}`}>
+    <div className={`stage${focused || table || arena || board ? ' is-focus' : ''}${duel ? ' has-rps' : ''}${table ? ' has-chess' : ''}`}>
       <div className="stage-main">
       <header className="stage-head">
         <SpeakerHigh size={20} weight="fill" className="stage-head-icon" />
@@ -114,10 +120,10 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
         <HeadNews />
       </header>
 
-      {table || arena ? (
-        // jogo rolando: o tabuleiro no palco e as pessoas numa faixa embaixo
+      {table || arena || board ? (
+        // jogo ou quadro: ele no palco e as pessoas numa faixa embaixo
         <div className="stage-focus is-chess">
-          {table ? <ChessTable key={table.id} game={table} /> : <SnakeArena />}
+          {table ? <ChessTable key={table.id} game={table} /> : arena ? <SnakeArena /> : <BoardTable channelId={channelId} />}
           <div className="stage-strip">
             {streamers.map((s) => (
               <StreamTile key={`s-${s.sessionId}`} state={s} isMe={s.sessionId === mySession} />
@@ -366,6 +372,10 @@ export function Dock({ call = false }: { call?: boolean }) {
   const games = useStore((s) => rpsSupported(s) || chessSupported(s));
   const playing = usePlaying();
   const gamesOpen = useGames((s) => s.open);
+  const hasBoard = useStore(boardSupported);
+  const board = useBoard((s) => s.board?.channelId === myChannel);
+  const focus = useVoice((s) => s.focus);
+  const boardShown = useBoard((s) => !s.hidden) && board && !focus;
   const muteKey = useComboLabel('mute');
   const deafKey = useComboLabel('deafen');
   return (
@@ -402,6 +412,21 @@ export function Dock({ call = false }: { call?: boolean }) {
             <GameController size={22} weight={gamesOpen || playing ? 'fill' : 'bold'} />
           </DockBtn>
         </span>
+      )}
+      {hasBoard && !call && (
+        <DockBtn
+          label={boardShown ? 'Esconder o quadro' : board ? 'Ver o quadro de ideias' : 'Abrir o quadro de ideias'}
+          on={boardShown}
+          dot={board && !boardShown}
+          onClick={() => {
+            if (boardShown) return useBoard.setState({ hidden: true });
+            voice.setFocus(null);
+            if (board) useBoard.setState({ hidden: false });
+            else openBoard();
+          }}
+        >
+          <PencilLine size={22} weight={boardShown ? 'fill' : 'bold'} />
+        </DockBtn>
       )}
       <i className="dock-sep" />
       <button className="dock-leave" onClick={() => voice.leave()} aria-label={call ? 'Desligar' : 'Sair da voz'} data-tip={call ? 'Desligar' : 'Sair da voz'}>

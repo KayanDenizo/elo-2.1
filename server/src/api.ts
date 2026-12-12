@@ -918,11 +918,11 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     if (!allow(`msg:${me.id}`, 8, 2)) fail(429, 'slow_down', 'Calma! Você está mandando mensagens rápido demais.');
     const input = await body(c, schemas.command);
     // só entra no sorteio quem eu posso ver no ar: quem se escondeu não aparece por aqui
-    const online = store.membersOf(ch.serverId).filter((m) => m.userId === me.id || hub.presenceFor(m.userId, me.id) !== 'offline');
+    const online = store.membersOf(ch.serverId).filter((m) => m.userId === me.id || (hub.presenceFor(m.userId, me.id) !== 'offline' && store.canSee(ch, m.userId)));
     const { content, roll } = runCommand(input.name, input.args, () => online.map((m) => m.nick || store.publicUser(m.userId)?.displayName || ''));
     const mentions = input.name === 'eu' ? store.resolveMentions(ch.serverId, me.id, content) : undefined;
     const message = store.createMessage(ch.id, me.id, content, mentions, { roll });
-    hub.toServer(ch.serverId, { t: 'message.create', message, author: store.publicUser(me.id)! });
+    hub.toChannel(ch.id, { t: 'message.create', message, author: store.publicUser(me.id)! });
     return c.json(message, 201);
   });
 

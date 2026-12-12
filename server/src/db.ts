@@ -37,6 +37,7 @@ import type {
   VoiceEffect,
 } from '../../shared/protocol.ts';
 import type { ChatRoll } from '../../shared/commands.ts';
+import type { Stroke } from '../../shared/board.ts';
 import { DEFAULT_PORTAL_COLOR, LIMITS, OPEN_PRIVACY, VOICE_EFFECTS } from '../../shared/protocol.ts';
 import {
   DEFAULT_BASE_PERMS,
@@ -330,6 +331,16 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (channel_id, role_id)
   );
   CREATE INDEX channel_roles_role ON channel_roles(role_id);
+
+  -- quadro de ideias das salas de voz: um traço (ou texto) por linha
+  CREATE TABLE board_strokes (
+    id         TEXT PRIMARY KEY,
+    channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    author_id  TEXT REFERENCES users(id) ON DELETE SET NULL,
+    data       TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX board_strokes_channel ON board_strokes(channel_id, created_at);
   `,
 ];
 
@@ -1906,6 +1917,29 @@ export class Store {
     });
   }
 
+  // ------------------------------------------------- quadro de ideias ---
+  boardStrokes(channelId: string): Stroke[] {
+    return this.all('SELECT id, author_id, data FROM board_strokes WHERE channel_id = ? ORDER BY created_at, rowid', channelId).map((r) => ({
+      ...JSON.parse(r.data),
+      id: r.id,
+      by: r.author_id ?? null,
+    }));
+  }
+  hasStroke(id: string) {
+    return this.all('SELECT 1 FROM board_strokes WHERE id = ?', id).length > 0;
+  }
+  addStroke(channelId: string, { id, by, ...data }: Stroke) {
+    this.run('INSERT INTO board_strokes (id, channel_id, author_id, data, created_at) VALUES (?,?,?,?,?)', id, channelId, by, JSON.stringify(data), Date.now());
+  }
+  removeStrokes(ids: string[]) {
+    this.tx(() => {
+      for (const id of ids) this.run('DELETE FROM board_strokes WHERE id = ?', id);
+    });
+  }
+  clearBoard(channelId: string) {
+    this.run('DELETE FROM board_strokes WHERE channel_id = ?', channelId);
+  }
+
   // ---------------------------------------------- partidas de xadrez ---
   /** Guarda a partida. Contra o robô ficam só as últimas `LIMITS.botGames`. */
   addChessGame(g: ChessRecord) {
@@ -1976,6 +2010,13 @@ export class Store {
       imagens: this.attachmentsOf(userId).map((a) => ({ ...toAttachment(a), enviadaEm: a.created_at })),
       bloqueados: this.blockedBy(userId).map((id) => this.userById(id)?.username).filter(Boolean),
       privacidade: this.privacyOf(userId),
+      textosNosQuadros: this.all(
+        `SELECT b.data, c.name AS canal, s.name AS servidor, b.created_at AS em FROM board_strokes b
+         JOIN channels c ON c.id = b.channel_id JOIN servers s ON s.id = c.server_id WHERE b.author_id = ? ORDER BY b.created_at`,
+        userId,
+      )
+        .map((r) => ({ texto: JSON.parse(r.data).text as string | undefined, canal: r.canal, servidor: r.servidor, em: r.em }))
+        .filter((r) => r.texto),
       partidasDeXadrez: this.chessGamesOf(userId, 10_000).map((g) => ({
         em: g.endedAt,
         cor: g.white === userId ? 'brancas' : 'pretas',

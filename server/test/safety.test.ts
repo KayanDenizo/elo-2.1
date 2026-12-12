@@ -558,6 +558,7 @@ function undoRoles(s: Store) {
   for (const c of ['chess_elo', 'chess_rated']) s.db.exec(`ALTER TABLE users DROP COLUMN ${c}`);
   for (const c of ['mate_music', 'mate_image', 'mate_wall']) s.db.exec(`ALTER TABLE servers DROP COLUMN ${c}`);
   s.db.exec('DROP TABLE chess_games');
+  s.db.exec('DROP TABLE board_strokes');
   s.db.exec('DROP TABLE channel_roles');
   s.db.exec('ALTER TABLE channels DROP COLUMN private');
   for (const c of ['seen_by', 'call_by', 'dm_by', 'paused_until']) s.db.exec(`ALTER TABLE users DROP COLUMN ${c}`);
