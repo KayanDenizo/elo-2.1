@@ -42,22 +42,38 @@ export const RELEASES: Release[] = [
       },
       {
         kind: 'better',
+        title: 'Transmissão de tela nítida',
+        text: 'A 60 quadros a imagem ficava borrada mesmo com internet boa. Agora chega em 1080p em uns 2 segundos, e não trava se a internet apertar.',
+      },
+      {
+        kind: 'better',
         title: 'Notificação vai direto à mensagem',
         text: 'Clicou na notificação, a Sintonia abre a conversa já na mensagem que chegou, acesa para você achar.',
       },
+      {
+        kind: 'fix',
+        title: 'Parar e transmitir de novo',
+        text: 'Quem assistia ficava em "Esperando imagem" na segunda transmissão. Agora ela aparece na hora.',
+      },
     ],
-    post: `**Sintonia 3.14.0 · Responder mensagem**
+    post: `**Sintonia 3.14.0 · Responder mensagem e transmissão nítida**
 
 **Responder**
 • Passe o mouse na mensagem e aperte a seta, ou clique com o botão direito → **Responder**. Vale nos canais, no chat da sala e no privado.
-• A resposta mostra o começo da mensagem original. Se a original mudar ou for apagada, a resposta acompanha.
+• A resposta mostra o começo da original e acompanha se ela mudar ou for apagada. Clique na citação para ir até ela, mesmo que seja bem antiga.
 • Quem escreveu a original é avisado. Não quer avisar? Desligue o sininho em cima do campo antes de mandar.
 • Dá para responder com texto, imagem ou GIF. Esc desiste.
 
-**Ir até a mensagem**
-• Clique na citação para ir até a original, mesmo que ela seja bem antiga. Ela acende quando você chega.
-• **Voltar ao fim** traz você de volta para a conversa de agora.
-• Clicar numa notificação abre direto na mensagem que chegou. No aplicativo, funciona até com a janela minimizada.`,
+**Transmissão de tela**
+• A 60 quadros, a imagem era cortada para 270 ou 360 linhas e ficava assim, mesmo com internet sobrando. Agora ela chega em **1080p** em uns 2 segundos.
+• Cada pessoa recebe o tamanho que cabe na conexão dela. Se a internet apertar, a imagem diminui um pouco e continua fluida; quando melhora, ela volta.
+• Parar e começar de novo deixava quem assiste em *Esperando imagem*. Agora a segunda transmissão aparece na hora, com som.
+• Vale no site e no aplicativo. Quem transmite precisa estar na versão nova.
+
+**Notificação**
+• Clicar numa notificação abre direto na mensagem que chegou. No aplicativo, funciona até com a janela minimizada.
+
+**Dica:** para jogo, transmita em *1080p · 60*. Para texto ou código, *1080p · 30* gasta menos internet.`,
   },
   {
     version: '3.13.4',

@@ -26,6 +26,7 @@ import { startAppAudio, startSpotifyAudio, type AppAudioHandle } from './appAudi
 import { createDenoiser, DENOISE_SAMPLE_RATE, preloadDenoiser, type Denoiser } from './denoise.ts';
 import { LeakJudge, openLeakEars, type LeakEars } from './leak.ts';
 import { meter, unmeter } from './levels.ts';
+import { ScreenLadder } from './screenQuality.ts';
 import { audioMidsForStreams, enableStereo } from './sdp.ts';
 
 export interface RemoteMedia {
@@ -172,6 +173,8 @@ class Peer {
   camTx: RTCRtpTransceiver | null = null;
   screenVideoTx: RTCRtpTransceiver | null = null;
   screenAudioTx: RTCRtpTransceiver | null = null;
+  /** tamanho da minha tela para esta pessoa (muda com a internet dela e a minha) */
+  ladder: ScreenLadder | null = null;
   radioTx: RTCRtpTransceiver | null = null;
   voiceEl = new Audio();
   screenEl = new Audio();
@@ -237,6 +240,12 @@ class Peer {
   }
 }
 
+/** Volta a mandar por um canal que já foi usado (e que estava parado). */
+function resend(tx: RTCRtpTransceiver, track: MediaStreamTrack) {
+  tx.sender.replaceTrack(track).catch(() => {});
+  tx.direction = 'sendonly';
+}
+
 // --------------------------------------------------------------- motor ----
 class VoiceEngine {
   private peers = new Map<ID, Peer>();
@@ -252,6 +261,15 @@ class VoiceEngine {
   private voiceStream: MediaStream | null = null;
   private camTrack: MediaStreamTrack | null = null;
   private screenStream: MediaStream | null = null;
+  /**
+   * Etiquetas: com que id a tela e a rádio chegam do outro lado. São sempre as
+   * mesmas, mesmo parando e recomeçando. Trocar o id (setStreams) não pega: o
+   * Chromium volta para o antigo na oferta seguinte, e quem assiste fica
+   * esperando uma transmissão que nunca chega.
+   */
+  private readonly screenTag = new MediaStream();
+  private readonly radioTag = new MediaStream();
+  private screenTimer: ReturnType<typeof setInterval> | null = null;
   private appAudio: AppAudioHandle | null = null;
   private radioStream: MediaStream | null = null;
   private radioAudio: AppAudioHandle | null = null;
@@ -648,7 +666,8 @@ class VoiceEngine {
     });
     if (audioTrack) meter('self:screen', new MediaStream([audioTrack]));
 
-    for (const p of this.peers.values()) this.attachScreen(p);
+    for (const p of this.peers.values()) this.attachScreen(p, opts.quality);
+    this.screenTimer = setInterval(() => void this.tuneScreen(), 1000);
     ui({
       streaming: true,
       localScreen: stream,
@@ -661,6 +680,8 @@ class VoiceEngine {
 
   stopStream(publish = true) {
     if (!this.screenStream) return;
+    if (this.screenTimer) clearInterval(this.screenTimer);
+    this.screenTimer = null;
     for (const p of this.peers.values()) {
       for (const tx of [p.screenVideoTx, p.screenAudioTx]) {
         if (!tx) continue;
@@ -685,38 +706,52 @@ class VoiceEngine {
     }
   }
 
-  private attachScreen(p: Peer) {
+  private attachScreen(p: Peer, quality = state().stream?.quality ?? settings().streamQuality) {
     const stream = this.screenStream;
     if (!stream) return;
     this.sendMediaMap(p);
-    const q = QUALITY[state().stream?.quality ?? settings().streamQuality];
+    const q = QUALITY[quality];
     const video = stream.getVideoTracks()[0];
     const audio = stream.getAudioTracks()[0];
-    const reuse = (tx: RTCRtpTransceiver, track: MediaStreamTrack) => {
-      tx.sender.replaceTrack(track);
-      tx.sender.setStreams(stream);
-      tx.direction = 'sendonly';
-    };
     if (video) {
-      if (p.screenVideoTx) {
-        reuse(p.screenVideoTx, video);
-        const params = p.screenVideoTx.sender.getParameters();
-        if (params.encodings?.[0]) {
-          params.encodings[0].maxBitrate = q.bitrate;
-          params.encodings[0].maxFramerate = q.fps;
-          p.screenVideoTx.sender.setParameters(params).catch(() => {});
-        }
-      } else {
-        p.screenVideoTx = p.pc.addTransceiver(video, {
-          direction: 'sendonly',
-          streams: [stream],
-          sendEncodings: [{ maxBitrate: q.bitrate, maxFramerate: q.fps }],
-        });
-      }
+      const { width = 1920, height = 1080 } = video.getSettings();
+      p.ladder = new ScreenLadder(width, height, q.fps);
+      const encoding = { maxBitrate: q.bitrate, maxFramerate: q.fps, scaleResolutionDownBy: p.ladder.scale };
+      if (p.screenVideoTx) resend(p.screenVideoTx, video);
+      else p.screenVideoTx = p.pc.addTransceiver(video, { direction: 'sendonly', streams: [this.screenTag], sendEncodings: [encoding] });
+      this.encodeScreen(p, encoding);
     }
     if (audio) {
-      if (p.screenAudioTx) reuse(p.screenAudioTx, audio);
-      else p.screenAudioTx = p.pc.addTransceiver(audio, { direction: 'sendonly', streams: [stream] });
+      if (p.screenAudioTx) resend(p.screenAudioTx, audio);
+      else p.screenAudioTx = p.pc.addTransceiver(audio, { direction: 'sendonly', streams: [this.screenTag] });
+    }
+  }
+
+  private encodeScreen(p: Peer, patch: RTCRtpEncodingParameters) {
+    const sender = p.screenVideoTx?.sender;
+    const params = sender?.getParameters() as (RTCRtpSendParameters & { degradationPreference?: string }) | undefined;
+    if (!sender || !params?.encodings?.[0]) return;
+    // sem isto o navegador corta a resolução por conta própria e não devolve
+    params.degradationPreference = 'maintain-resolution';
+    Object.assign(params.encodings[0], patch);
+    sender.setParameters(params).catch(() => {});
+  }
+
+  /** De segundo em segundo: a resolução que cabe na internet de cada pessoa que assiste. */
+  private async tuneScreen() {
+    const track = this.screenStream?.getVideoTracks()[0];
+    if (!track) return;
+    for (const p of this.peers.values()) {
+      if (!p.ladder || !p.screenVideoTx || p.pc.connectionState !== 'connected') continue;
+      try {
+        const report = await p.screenVideoTx.sender.getStats();
+        let out: any = null;
+        report.forEach((r: any) => r.type === 'outbound-rtp' && (out = r));
+        if (!out?.framesEncoded || this.screenStream?.getVideoTracks()[0] !== track) continue;
+        const { width = 0, height = 0 } = track.getSettings();
+        const scale = p.ladder.tick({ width, height, target: out.targetBitrate, cpu: out.qualityLimitationReason === 'cpu' });
+        if (scale) this.encodeScreen(p, { scaleResolutionDownBy: scale });
+      } catch {}
     }
   }
 
@@ -767,17 +802,11 @@ class VoiceEngine {
   }
 
   private attachRadio(p: Peer) {
-    const stream = this.radioStream;
-    const track = stream?.getAudioTracks()[0];
-    if (!stream || !track) return;
+    const track = this.radioStream?.getAudioTracks()[0];
+    if (!track) return;
     this.sendMediaMap(p);
-    if (p.radioTx) {
-      p.radioTx.sender.replaceTrack(track);
-      p.radioTx.sender.setStreams(stream);
-      p.radioTx.direction = 'sendonly';
-    } else {
-      p.radioTx = p.pc.addTransceiver(track, { direction: 'sendonly', streams: [stream] });
-    }
+    if (p.radioTx) resend(p.radioTx, track);
+    else p.radioTx = p.pc.addTransceiver(track, { direction: 'sendonly', streams: [this.radioTag] });
   }
 
   // ------------------------------------------------------------- pares ----
@@ -935,14 +964,14 @@ class VoiceEngine {
     this.signal(p, {
       kind: 'media',
       voice: this.voiceStream?.id ?? null,
-      screen: this.screenStream?.id ?? null,
-      radio: this.radioStream?.id ?? null,
+      screen: this.screenStream ? this.screenTag.id : null,
+      radio: this.radioStream ? this.radioTag.id : null,
     });
   }
 
   private munge(p: Peer, sdp: string) {
     // som da tela e rádio: estéreo e bitrate de música (o mic continua mono)
-    const ids = [this.screenStream?.id, p.remoteMap.screen, this.radioStream?.id, p.remoteMap.radio];
+    const ids = [this.screenTag.id, p.remoteMap.screen, this.radioTag.id, p.remoteMap.radio];
     const mids = audioMidsForStreams(sdp, ids);
     for (const m of audioMidsForStreams(p.pc.remoteDescription?.sdp, ids)) mids.add(m);
     return enableStereo(sdp, mids);
