@@ -21,7 +21,7 @@ import type { CommandInfo } from '../../../shared/commands.ts';
 import { MessageGif, Picker, PickerButtons, type PickerTab } from './Picker.tsx';
 import { activeMention, mentionOptions, MentionPicker, ReachStrip, useReach, type MentionOption } from './Mentions.tsx';
 import { decodeRoleMentions, encodeRoleMentions } from '../../../shared/perms.ts';
-import { canI, colorRole } from '../../lib/perms.ts';
+import { canI, colorRole, lockTip } from '../../lib/perms.ts';
 import type { CSSProperties } from 'react';
 
 // Rascunho por canal: trocar de canal (ou de servidor) não perde o que estava escrito.
@@ -64,6 +64,7 @@ export function ChatView({ channelId }: { channelId: ID }) {
           <Hash size={20} weight="bold" className="chat-head-icon" />
         )}
         <h1 className="chat-title">{channel.name}</h1>
+        {channel.roles && <ChannelLock channelId={channel.id} />}
         {channel.topic && (
           <>
             <i className="chat-head-sep" />
@@ -892,5 +893,15 @@ export function Composer({
       </p>
       )}
     </div>
+  );
+}
+
+/** Cadeado ao lado do nome: quem enxerga este canal. */
+function ChannelLock({ channelId }: { channelId: ID }) {
+  const tip = useStore((s) => lockTip(s, channelId));
+  return (
+    <span className="chat-lock" data-tip={tip} data-tip-side="bottom" role="img" aria-label={tip}>
+      <LockSimple size={15} weight="fill" />
+    </span>
   );
 }

@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { ID, Member, PresenceStatus, ServerRole } from '../../../shared/protocol.ts';
 import { byHierarchy } from '../../../shared/perms.ts';
-import { colorRole } from '../../lib/perms.ts';
+import { colorRole, membersWhoSee } from '../../lib/perms.ts';
 import { nameOf, openMenu, openModal, useStore } from '../../lib/store.ts';
 import { Avatar } from '../ui/index.tsx';
 
@@ -12,7 +12,16 @@ import { Avatar } from '../ui/index.tsx';
  * separado" (do topo da hierarquia para baixo); quem está fora fica no fim.
  */
 export function MemberList({ serverId }: { serverId: ID }) {
-  const members = useStore(useShallow((s) => Object.values(s.members[serverId] ?? {})));
+  // num canal fechado, só quem enxerga ele
+  const members = useStore(
+    useShallow((s) => {
+      const here = s.view.kind === 'server' ? s.view.channelId : null;
+      const all = Object.values(s.members[serverId] ?? {});
+      if (!here || !s.channels[here]?.roles) return all;
+      const seen = new Set(membersWhoSee(s, here));
+      return all.filter((m) => seen.has(m.userId));
+    }),
+  );
   const roles = useStore((s) => s.servers[serverId]?.roles);
   const users = useStore((s) => s.users);
   const presence = useStore((s) => s.presence);

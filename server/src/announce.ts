@@ -54,7 +54,7 @@ export function announceReleases(store: Store, { channelId, backfill, hub, relea
       store.markReleaseAnnounced(ch.id, r.version, m.id);
       return m;
     });
-    hub?.toServer(ch.serverId, { t: 'message.create', message, author: store.publicUser(server.owner_id)! });
+    hub?.toChannel(ch.id, { t: 'message.create', message, author: store.publicUser(server.owner_id)! });
     posted.push(r.version);
   }
   if (posted.length) console.log(`  novidades: ${posted.join(', ')} postada(s) em #${ch.name}`);

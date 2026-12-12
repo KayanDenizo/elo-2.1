@@ -222,8 +222,8 @@ export async function joinInvite(code: string) {
 }
 
 // ----------------------------------------------------------- channels ----
-export async function createChannel(serverId: ID, name: string, type: ChannelType, topic = '') {
-  const ch = await api<Channel>('POST', `/servers/${serverId}/channels`, { name, type, topic });
+export async function createChannel(serverId: ID, name: string, type: ChannelType, topic = '', roles: ID[] | null = null) {
+  const ch = await api<Channel>('POST', `/servers/${serverId}/channels`, { name, type, topic, roles });
   await waitFor(() => Boolean(get().channels[ch.id]));
   if (ch.type !== 'voice') openChannel(ch.id);
   return ch;
@@ -309,7 +309,7 @@ export async function reorderChannels(serverId: ID, type: 'text' | 'voice', ids:
   }
 }
 
-export function updateChannel(id: ID, patch: { name?: string; topic?: string }) {
+export function updateChannel(id: ID, patch: { name?: string; topic?: string; roles?: ID[] | null }) {
   return api<Channel>('PATCH', `/channels/${id}`, patch);
 }
 

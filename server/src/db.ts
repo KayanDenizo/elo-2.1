@@ -46,6 +46,7 @@ import {
   legacyRole,
   parseMentions,
   PERM,
+  canSeeChannel,
   permsOf,
   topOf,
   type PermContext,
@@ -319,6 +320,17 @@ const MIGRATIONS: string[] = [
   -- a segunda cena do edit: a lousa ({id, url, face}); a mate_image é a da mesa
   ALTER TABLE servers ADD COLUMN mate_wall TEXT;
   `,
+  // v12: canal fechado, que só certos cargos enxergam. Fechado sem nenhum
+  // cargo (o cargo foi apagado) continua fechado: sobra para dono e admins.
+  `
+  ALTER TABLE channels ADD COLUMN private INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE channel_roles (
+    channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    role_id    TEXT NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+    PRIMARY KEY (channel_id, role_id)
+  );
+  CREATE INDEX channel_roles_role ON channel_roles(role_id);
+  `,
 ];
 
 /** O que uma mensagem leva além do texto. */
@@ -423,7 +435,12 @@ const toChannel = (r: Row): Channel => ({
   topic: r.topic,
   position: r.position,
   lastMessageId: r.last_message_id ?? null,
+  ...(r.private ? { roles: r.role_ids ? String(r.role_ids).split(',') : [] } : {}),
 });
+
+/** Um canal com tudo que o app precisa (o último id de mensagem e os cargos que enxergam). */
+const CHANNEL = `SELECT c.*, (SELECT MAX(id) FROM messages WHERE channel_id = c.id) AS last_message_id,
+  (SELECT group_concat(role_id) FROM channel_roles WHERE channel_id = c.id) AS role_ids FROM channels c`;
 
 /** Por onde ler a conversa (nada = o fim dela). */
 export interface PageAt {
@@ -875,7 +892,7 @@ export class Store {
       icon: s.icon ?? null,
       createdAt: s.created_at,
       role: legacyRole(ctx, userId, this.roleIdsOf(serverId, userId)),
-      channels: this.channelsOf(serverId),
+      channels: this.channelsFor(serverId, userId),
       roles: ctx.roles,
       basePerms: ctx.basePerms,
       mate: toMate(s),
@@ -1137,19 +1154,50 @@ export class Store {
 
   // --------------------------------------------------------- channels ----
   channelsOf(serverId: string): Channel[] {
-    return this.all(
-      `SELECT c.*, (SELECT MAX(id) FROM messages WHERE channel_id = c.id) AS last_message_id
-       FROM channels c WHERE c.server_id = ? ORDER BY (c.type = 'voice'), c.position, c.created_at`,
-      serverId,
-    ).map(toChannel);
+    return this.all(`${CHANNEL} WHERE c.server_id = ? ORDER BY (c.type = 'voice'), c.position, c.created_at`, serverId).map(toChannel);
   }
   channel(id: string): Channel | null {
-    const r = this.get(
-      `SELECT c.*, (SELECT MAX(id) FROM messages WHERE channel_id = c.id) AS last_message_id
-       FROM channels c WHERE c.id = ?`,
-      id,
-    );
+    const r = this.get(`${CHANNEL} WHERE c.id = ?`, id);
     return r ? toChannel(r) : null;
+  }
+
+  // Quem enxerga o quê. Todo envio e toda leitura de canal passa por aqui.
+  /** A pessoa é do servidor e enxerga o canal? */
+  canSee(channel: Channel, userId: string): boolean {
+    if (!this.get('SELECT 1 AS x FROM members WHERE server_id = ? AND user_id = ?', channel.serverId, userId)) return false;
+    return !channel.roles || canSeeChannel(this.permContext(channel.serverId)!, channel, userId, this.roleIdsOf(channel.serverId, userId));
+  }
+  /** Os canais do servidor que a pessoa enxerga. */
+  channelsFor(serverId: string, userId: string): Channel[] {
+    const ctx = this.permContext(serverId);
+    if (!ctx) return [];
+    const roles = this.roleIdsOf(serverId, userId);
+    return this.channelsOf(serverId).filter((ch) => canSeeChannel(ctx, ch, userId, roles));
+  }
+  /** Quem recebe o que acontece no canal. */
+  channelAudience(channel: Channel): string[] {
+    const ids = this.memberIds(channel.serverId);
+    if (!channel.roles) return ids;
+    const ctx = this.permContext(channel.serverId);
+    if (!ctx) return [];
+    const byUser = this.memberRoleMap(channel.serverId);
+    return ids.filter((id) => canSeeChannel(ctx, channel, id, byUser.get(id) ?? []));
+  }
+  /** Para cada canal fechado do servidor, quem enxerga (para comparar antes e depois de uma mudança). */
+  privateAudiences(serverId: string): Map<string, Set<string>> {
+    return new Map(
+      this.channelsOf(serverId)
+        .filter((ch) => ch.roles)
+        .map((ch) => [ch.id, new Set(this.channelAudience(ch))]),
+    );
+  }
+  /** Fecha o canal para estes cargos (null = abre para todos). */
+  setChannelRoles(id: string, roles: string[] | null) {
+    this.tx(() => {
+      this.run('UPDATE channels SET private = ? WHERE id = ?', roles ? 1 : 0, id);
+      this.run('DELETE FROM channel_roles WHERE channel_id = ?', id);
+      for (const role of roles ?? []) this.run('INSERT OR IGNORE INTO channel_roles (channel_id, role_id) VALUES (?,?)', id, role);
+    });
   }
   channelCount(serverId: string): number {
     return Number(this.get('SELECT COUNT(*) AS n FROM channels WHERE server_id = ?', serverId)!.n);

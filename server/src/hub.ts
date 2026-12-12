@@ -87,8 +87,8 @@ export class Hub {
     for (const p of store.pausedUsers()) this.schedulePause(p.id, p.until);
 
     this.radio = new Radio(
-      (state, by, did) => this.toServer(state.serverId, { t: 'music.state', state, now: Date.now(), by, did }),
-      (serverId, channelId) => this.toServer(serverId, { t: 'music.clear', channelId }),
+      (state, by, did) => this.toChannel(state.channelId, { t: 'music.state', state, now: Date.now(), by, did }),
+      (_serverId, channelId) => this.toChannel(channelId, { t: 'music.clear', channelId }),
     );
 
     this.rps = new Rps(
@@ -207,6 +207,42 @@ export class Hub {
     this.toUsers(this.store.memberIds(serverId), event, exceptSession);
   }
 
+  /** Só quem enxerga o canal (num canal aberto, o servidor inteiro). */
+  toChannel(channelId: ID, event: ServerEvent, exceptSession?: ID) {
+    const ch = this.store.channel(channelId);
+    if (ch) this.toUsers(this.store.channelAudience(ch), event, exceptSession);
+  }
+
+  /**
+   * Faz uma mudança que pode abrir ou fechar canais para alguém (cargo dado,
+   * canal fechado…) e conta para cada pessoa só o que mudou para ela: quem
+   * perdeu vê o canal sumir (e sai da sala, se estava nela); quem ganhou vê o
+   * canal aparecer, com quem já está na voz.
+   */
+  changeAccess<T>(serverId: ID, change: () => T): T {
+    const before = this.store.privateAudiences(serverId);
+    const result = change();
+    const after = this.store.privateAudiences(serverId);
+    const members = this.store.memberIds(serverId);
+    for (const id of new Set([...before.keys(), ...after.keys()])) {
+      const ch = this.store.channel(id);
+      if (!ch) continue;
+      // canal que era (ou ficou) aberto não está na lista: todo mundo via (ou vê)
+      const had = before.get(id);
+      const has = after.get(id);
+      const lost = members.filter((u) => (had ? had.has(u) : true) && has && !has.has(u));
+      const won = members.filter((u) => had && !had.has(u) && (has ? has.has(u) : true));
+      for (const userId of lost) this.kickVoice((v) => v.channelId === id && v.userId === userId);
+      this.toUsers(lost, { t: 'channel.delete', serverId, channelId: id });
+      this.toUsers(won, { t: 'channel.create', channel: ch });
+      if (ch.type !== 'voice' || !won.length) continue;
+      for (const state of this.voice.values()) if (state.channelId === id) this.toUsers(won, { t: 'voice.state', state });
+      const music = this.radio.get(id);
+      if (music) this.toUsers(won, { t: 'music.state', state: music, now: Date.now() });
+    }
+    return result;
+  }
+
   /** As duas pessoas de uma conversa privada, só nos apps que conhecem ligação. */
   private toCall(threadId: ID, event: ServerEvent) {
     const t = this.store.dmThreadRow(threadId);
@@ -219,7 +255,7 @@ export class Hub {
 
   /** Quem precisa saber da voz desta pessoa: o servidor, ou só a outra ponta da ligação. */
   private toVoice(v: Pick<VoiceState, 'serverId' | 'channelId'>, event: ServerEvent) {
-    if (v.serverId) this.toServer(v.serverId, event);
+    if (v.serverId) this.toChannel(v.channelId, event);
     else this.toCall(v.channelId, event);
   }
 
@@ -402,6 +438,8 @@ export class Hub {
     const servers = this.store.serversOf(s.userId);
     const users = this.store.usersSharingServersWith(s.userId);
     const serverIds = new Set(servers.map((x) => x.id));
+    // canal fechado que a pessoa não enxerga: nem quem está na voz dele, nem a rádio
+    const visible = new Set(servers.flatMap((x) => x.channels.map((ch) => ch.id)));
     const presence: Record<ID, PresenceStatus> = {};
     for (const u of users) presence[u.id] = this.presenceFor(u.id, s.userId);
     presence[s.userId] = this.presenceOf(s.userId);
@@ -415,17 +453,16 @@ export class Hub {
       members: this.store.membersForUser(s.userId),
       users,
       presence,
-      voice: [...this.voice.values()].filter((v) => serverIds.has(v.serverId) || myCalls.has(v.channelId)),
+      voice: [...this.voice.values()].filter((v) => visible.has(v.channelId) || myCalls.has(v.channelId)),
       ice: iceConfig(),
-      music: this.radio.statesFor(serverIds),
+      music: this.radio.statesFor(serverIds).filter((m) => visible.has(m.channelId)),
       now: Date.now(),
       spotify: config.spotifyClientId ? { clientId: config.spotifyClientId, search: catalogAvailable() } : null,
       latestApp: this.latestApp,
       dms,
       // só fixados de canais que a pessoa ainda enxerga
-      pins: this.store.pinsOf(s.userId).filter((id) => servers.some((srv) => srv.channels.some((ch) => ch.id === id))),
-      updatesChannel:
-        config.updatesChannel && servers.some((srv) => srv.channels.some((ch) => ch.id === config.updatesChannel)) ? config.updatesChannel : null,
+      pins: this.store.pinsOf(s.userId).filter((id) => visible.has(id)),
+      updatesChannel: config.updatesChannel && visible.has(config.updatesChannel) ? config.updatesChannel : null,
       blocked: this.store.blockedBy(s.userId),
       privacy: this.store.privacyOf(s.userId),
       openReports: isAdmin(user) ? this.store.openReports() : 0,
@@ -548,12 +585,12 @@ export class Hub {
           return this.toUser(dm.userId, { t: 'typing', channelId: dm.id, userId: s.userId });
         }
         const ch = this.store.channel(op.channelId);
-        if (!ch || !this.store.member(ch.serverId, s.userId)) return;
+        if (!ch || !this.store.canSee(ch, s.userId)) return;
         const last = s.lastTyping.get(ch.id) ?? 0;
         if (Date.now() - last < 2500) return;
         s.lastTyping.set(ch.id, Date.now());
-        // só para quem me vê no ar
-        const here = new Set(this.store.memberIds(ch.serverId));
+        // só para quem enxerga o canal e me vê no ar
+        const here = new Set(this.store.channelAudience(ch));
         return this.toUsers(this.viewersOf(s.userId).filter((id) => here.has(id)), { t: 'typing', channelId: ch.id, userId: s.userId }, s.id);
       }
 
@@ -722,8 +759,8 @@ export class Hub {
 
   private joinVoice(s: Session, channelId: ID) {
     const ch = this.store.channel(channelId);
-    if (!ch || ch.type !== 'voice') return this.send(s.ws, { t: 'error', message: 'Esse canal de voz não existe.' });
-    if (!this.store.member(ch.serverId, s.userId)) return;
+    // sala fechada: a mesma resposta de uma que não existe
+    if (!ch || ch.type !== 'voice' || !this.store.canSee(ch, s.userId)) return this.send(s.ws, { t: 'error', message: 'Esse canal de voz não existe.' });
     if (!hasPerm(this.store.permsOf(ch.serverId, s.userId), 'connect')) {
       return this.send(s.ws, { t: 'error', message: 'Seu cargo não deixa entrar nas salas de voz deste servidor.' });
     }
@@ -834,13 +871,17 @@ export class Hub {
     const target = this.voice.get(sessionId);
     if (!target) return this.send(s.ws, { t: 'error', message: 'Essa pessoa já saiu da voz.' });
     const ch = this.store.channel(channelId);
-    if (!ch || ch.type !== 'voice' || ch.serverId !== target.serverId) {
+    if (!ch || ch.type !== 'voice' || ch.serverId !== target.serverId || !this.store.canSee(ch, s.userId)) {
       return this.send(s.ws, { t: 'error', message: 'Só dá para mover para outra sala de voz do mesmo servidor.' });
     }
     if (target.channelId === ch.id) return;
     const self = target.userId === s.userId;
     if (!self && !hasPerm(this.store.permsOf(target.serverId, s.userId), 'moveMembers')) {
       return this.send(s.ws, { t: 'error', message: 'Seu cargo não deixa mover outras pessoas.' });
+    }
+    if (!this.store.canSee(ch, target.userId)) {
+      const name = this.store.userById(target.userId)?.display_name ?? 'Essa pessoa';
+      return this.send(s.ws, { t: 'error', message: `${name} não tem cargo para entrar em ${ch.name}.` });
     }
     if (!allow(`voice-move:${s.userId}`, 10, 1)) return;
     const occupants = [...this.voice.values()].filter((v) => v.channelId === ch.id && v.userId !== target.userId);
@@ -869,22 +910,19 @@ export class Hub {
   // ------------------------------------------- ganchos chamados pela API ---
   /** Alguém saiu ou foi removido de um servidor. */
   kickFromServerVoice(serverId: ID, userId: ID) {
-    for (const [sid, v] of this.voice) {
-      if (v.serverId === serverId && v.userId === userId) {
-        this.leaveVoice(sid);
-        const s = this.sessions.get(sid);
-        if (s) this.send(s.ws, { t: 'voice.kicked', reason: 'removed' });
-      }
-    }
+    this.kickVoice((v) => v.serverId === serverId && v.userId === userId);
   }
 
   kickChannelVoice(channelId: ID) {
-    for (const [sid, v] of this.voice) {
-      if (v.channelId === channelId) {
-        this.leaveVoice(sid);
-        const s = this.sessions.get(sid);
-        if (s) this.send(s.ws, { t: 'voice.kicked', reason: 'removed' });
-      }
+    this.kickVoice((v) => v.channelId === channelId);
+  }
+
+  private kickVoice(who: (v: VoiceState) => boolean) {
+    for (const [sid, v] of [...this.voice]) {
+      if (!who(v)) continue;
+      this.leaveVoice(sid);
+      const s = this.sessions.get(sid);
+      if (s) this.send(s.ws, { t: 'voice.kicked', reason: 'removed' });
     }
   }
 
@@ -909,7 +947,8 @@ export class Hub {
     const users = this.store.usersOfServer(serverId);
     const presence: Record<ID, PresenceStatus> = {};
     for (const u of users) presence[u.id] = this.presenceFor(u.id, viewer);
-    const voice = [...this.voice.values()].filter((v) => v.serverId === serverId);
+    const visible = new Set(this.store.channelsFor(serverId, viewer).map((ch) => ch.id));
+    const voice = [...this.voice.values()].filter((v) => v.serverId === serverId && visible.has(v.channelId));
     return { presence, voice };
   }
 

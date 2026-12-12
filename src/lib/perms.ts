@@ -4,6 +4,7 @@ import type { ID, Message, ServerRole } from '../../shared/protocol.ts';
 import {
   ALL_PERMS,
   byHierarchy,
+  canSeeChannel,
   DEFAULT_BASE_PERMS,
   hasPerm,
   mentionsUser,
@@ -41,6 +42,22 @@ export function permsFor(s: S, serverId: ID | null | undefined, userId: ID | und
 
 export const myPerms = (s: S, serverId: ID | null | undefined) => permsFor(s, serverId, s.me?.id);
 export const canI = (s: S, serverId: ID | null | undefined, key: PermKey) => hasPerm(myPerms(s, serverId), key);
+
+/** Quem enxerga este canal (num canal aberto, todo mundo do servidor). */
+export function membersWhoSee(s: S, channelId: ID): ID[] {
+  const ch = s.channels[channelId];
+  const ctx = serverCtx(s, ch?.serverId);
+  if (!ch || !ctx) return NO_IDS;
+  return Object.keys(s.members[ch.serverId] ?? {}).filter((id) => canSeeChannel(ctx, ch, id, roleIdsOf(s, ch.serverId, id)));
+}
+
+/** "Só Conselho e Moderação enxergam", para a dica do cadeado. */
+export function lockTip(s: S, channelId: ID): string {
+  const ch = s.channels[channelId];
+  const names = rolesOf(s, ch?.serverId).filter((r) => ch?.roles?.includes(r.id)).map((r) => r.name);
+  if (!names.length) return 'Fechado: só o dono e os administradores enxergam';
+  return `Fechado: só ${names.join(', ').replace(/, ([^,]*)$/, ' e $1')} ${names.length > 1 ? 'enxergam' : 'enxerga'}`;
+}
 
 /** Hook: eu posso isto neste servidor? */
 export function usePerm(serverId: ID | null | undefined, key: PermKey) {

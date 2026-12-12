@@ -103,6 +103,12 @@ export function permsOf(ctx: PermContext, userId: ID, roleIds: readonly ID[]): n
   return p & PERM.admin ? ALL_PERMS : p & ALL_PERMS;
 }
 
+/** A pessoa enxerga este canal? (aberto, ou fechado com um cargo dela, ou dono/administrador) */
+export function canSeeChannel(ctx: PermContext, channel: { roles?: readonly ID[] }, userId: ID, roleIds: readonly ID[]): boolean {
+  if (!channel.roles) return true;
+  return channel.roles.some((r) => roleIds.includes(r)) || hasPerm(permsOf(ctx, userId, roleIds), 'admin');
+}
+
 /** Altura na hierarquia: o maior cargo da pessoa (0 = só "todos"; dono = infinito). */
 export function topOf(ctx: PermContext, userId: ID, roleIds: readonly ID[]): number {
   if (userId === ctx.ownerId) return Infinity;

@@ -45,7 +45,7 @@ export function removeMessage(store: Store, hub: Hub, msg: Message) {
   const ch = store.channel(msg.channelId);
   if (ch) {
     store.deleteMessage(msg.id);
-    hub.toServer(ch.serverId, { t: 'message.delete', channelId: ch.id, id: msg.id });
+    hub.toChannel(ch.id, { t: 'message.delete', channelId: ch.id, id: msg.id });
     return;
   }
   const t = store.dmThreadRow(msg.channelId);
@@ -139,7 +139,7 @@ export function mountSafety(app: Hono<Env>, { store, hub, uploads, requireMember
     if (kind === 'message') {
       const msg = store.message(objectId) ?? store.dmMessage(objectId);
       const ch = msg && store.channel(msg.channelId);
-      const visible = msg && (ch ? store.member(ch.serverId, me.id) : store.dmThreadFor(msg.channelId, me.id));
+      const visible = msg && (ch ? store.canSee(ch, me.id) : store.dmThreadFor(msg.channelId, me.id));
       if (!msg || !visible) fail(404, 'not_found', 'Mensagem não encontrada.');
       const where = ch ? `${store.serverRow(ch.serverId)!.name} / ${ch.type === 'text' ? '#' : ''}${ch.name}` : 'conversa privada';
       return { targetId: msg!.authorId, snapshot: { content: msg!.content, attachments: msg!.attachments, where, createdAt: msg!.createdAt } };
@@ -249,7 +249,7 @@ export function mountSafety(app: Hono<Env>, { store, hub, uploads, requireMember
     for (const s of store.ownedServers(me.id)) {
       const heir = store.heirOf(s.id, me.id);
       if (heir) {
-        store.transferServer(s.id, heir);
+        hub.changeAccess(s.id, () => store.transferServer(s.id, heir));
         const { id: sid, name, owner_id, accent, icon, created_at } = store.serverRow(s.id)!;
         hub.toServer(s.id, { t: 'server.update', server: { id: sid, name, ownerId: owner_id, accent, icon: icon ?? null, createdAt: created_at } });
         hub.toServer(s.id, { t: 'member.update', member: store.member(s.id, heir)! });

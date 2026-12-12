@@ -230,6 +230,12 @@ export interface Channel {
   topic: string;
   position: number;
   lastMessageId: ID | null;
+  /**
+   * Canal fechado: só quem tem um destes cargos enxerga (e o dono e os
+   * administradores, sempre). Sem o campo, é aberto para todos do servidor.
+   * Quem não enxerga não recebe nada dele: nem o nome.
+   */
+  roles?: ID[];
 }
 
 /** Uma tarefa de um canal de lista de tarefas. */

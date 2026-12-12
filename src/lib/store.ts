@@ -797,17 +797,23 @@ export function applyEvent(e: ServerEvent) {
     }
     case 'channel.create':
     case 'channel.update':
-      set((s) => ({ channels: { ...s.channels, [e.channel.id]: { ...s.channels[e.channel.id], ...e.channel } } }));
+      set((s) => ({ channels: { ...s.channels, [e.channel.id]: { ...s.channels[e.channel.id], ...e.channel, roles: e.channel.roles } } }));
       break;
     case 'channel.delete':
       set((s) => {
         const channels = { ...s.channels };
         delete channels[e.channelId];
+        // canal apagado, ou fechado para mim: não fica nada dele guardado aqui
+        const history = { ...s.history };
+        delete history[e.channelId];
+        const tasks = { ...s.tasks };
+        delete tasks[e.channelId];
+        const voice = Object.fromEntries(Object.entries(s.voice).filter(([, v]) => v.channelId !== e.channelId));
         const view =
           s.view.kind === 'server' && s.view.channelId === e.channelId
             ? ({ kind: 'server', serverId: e.serverId, channelId: null } as View)
             : s.view;
-        return { channels, view };
+        return { channels, history, tasks, voice, view };
       });
       if (get().view.kind === 'server' && (get().view as any).channelId === null) openServer(e.serverId);
       break;

@@ -7,6 +7,7 @@ import {
   GearSix,
   Hash,
   ListChecks,
+  LockSimple,
   Headphones,
   Megaphone,
   House,
@@ -311,6 +312,7 @@ function TextChannelRow({ channel, canSort, section }: { channel: Channel; canSo
           <Hash size={17} weight="bold" className="ch-icon" />
         )}
         <span className="ch-name">{channel.name}</span>
+        {channel.roles && <LockSimple size={12} weight="fill" className="ch-lock" aria-label="canal fechado" />}
         {pings > 0 ? (
           <span className="ping-badge mono" aria-label={`te chamaram ${pings} ${pings === 1 ? 'vez' : 'vezes'}`}>
             @{pings > 9 ? '9+' : pings}
@@ -436,6 +438,7 @@ function VoiceChannelRow({ channel, canSort, section }: { channel: Channel; canS
       >
         <SpeakerHigh size={17} weight={mine ? 'fill' : 'bold'} className="ch-icon" />
         <span className="ch-name">{channel.name}</span>
+        {channel.roles && <LockSimple size={12} weight="fill" className="ch-lock" aria-label="canal fechado" />}
         {pings > 0 ? (
           <span className="ping-badge mono" aria-label={`te chamaram ${pings} ${pings === 1 ? 'vez' : 'vezes'} no chat da sala`}>
             @{pings > 9 ? '9+' : pings}

@@ -29,6 +29,7 @@ import { WhatsNewModal } from '../shell/WhatsNew.tsx';
 import { ChessRoom } from '../voice/ChessRoom.tsx';
 import { GoLiveModal } from '../voice/GoLiveModal.tsx';
 import { Avatar, Button, Field, Modal, Segmented, ServerIcon } from '../ui/index.tsx';
+import { ChannelAccess } from './ChannelAccess.tsx';
 import { MemberRoleChips, RolesEditor } from './RolesEditor.tsx';
 import { ServerMateEditor } from './ServerMateEditor.tsx';
 import { canI, isAbove, topFor } from '../../lib/perms.ts';
@@ -399,6 +400,7 @@ function ChannelModal({ onClose, serverId, type, channelId }: { onClose: () => v
   const [kind, setKind] = useState<ChannelType>(existing?.type ?? type ?? 'text');
   const [name, setName] = useState(existing?.name ?? '');
   const [topic, setTopic] = useState(existing?.topic ?? '');
+  const [roles, setRoles] = useState<ID[] | null>(existing?.roles ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -409,8 +411,10 @@ function ChannelModal({ onClose, serverId, type, channelId }: { onClose: () => v
     setBusy(true);
     setError(null);
     try {
-      if (existing) await updateChannel(existing.id, { name, topic });
-      else await createChannel(serverId!, name, kind, topic);
+      if (existing) {
+        const moved = JSON.stringify(roles) !== JSON.stringify(existing.roles ?? null);
+        await updateChannel(existing.id, { name, topic, ...(moved ? { roles } : {}) });
+      } else await createChannel(serverId!, name, kind, topic, roles);
       onClose();
     } catch (err: any) {
       setError(err.message);
@@ -470,6 +474,7 @@ function ChannelModal({ onClose, serverId, type, channelId }: { onClose: () => v
             <input id="ch-topic" className="input" value={topic} maxLength={LIMITS.topicMax} onChange={(e) => setTopic(e.target.value)} placeholder="Do que se fala aqui" />
           </Field>
         )}
+        <ChannelAccess serverId={existing?.serverId ?? serverId!} value={roles} onChange={setRoles} />
       </form>
     </Modal>
   );

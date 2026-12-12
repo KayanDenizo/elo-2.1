@@ -18,7 +18,7 @@ import { BOT_LEVELS } from '../../shared/chessBot.ts';
 import { BOT_ELO, nextElo } from '../../shared/elo.ts';
 import { replay } from '../../shared/chess.ts';
 import { newId } from './ids.ts';
-import { ALL_PERMS, cleanRoleName, hasPerm, RESERVED_USERNAMES, SPECIAL_MENTIONS, type PermKey } from '../../shared/perms.ts';
+import { ALL_PERMS, canSeeChannel, cleanRoleName, hasPerm, RESERVED_USERNAMES, SPECIAL_MENTIONS, type PermKey } from '../../shared/perms.ts';
 import { allow, burnPasswordTime, hashPassword, hashRecovery, hashToken, newRecoveryCode, newToken, sameHash, verifyPassword } from './auth.ts';
 import { config } from './config.ts';
 import { isMateSlot, toAttachment, toMe, type MateSlot, type ServerTemplate, type Store, type UserRow } from './db.ts';
@@ -71,6 +71,9 @@ const channelName = z
   .trim()
   .min(1, 'Dê um nome ao canal.')
   .max(LIMITS.channelNameMax, `No máximo ${LIMITS.channelNameMax} caracteres.`);
+
+/** cargos que enxergam o canal (null = todo mundo) */
+const channelRoles = z.array(z.string().min(1).max(64)).max(LIMITS.rolesPerServer).nullable();
 
 const roleName = z
   .string()
@@ -129,10 +132,12 @@ const schemas = {
     name: channelName,
     type: z.enum(['text', 'voice', 'tasks']),
     topic: z.string().trim().max(LIMITS.topicMax).default(''),
+    roles: channelRoles.default(null),
   }),
   updateChannel: z.object({
     name: channelName.optional(),
     topic: z.string().trim().max(LIMITS.topicMax).optional(),
+    roles: channelRoles.optional(),
   }),
   message: z
     .object({
@@ -502,9 +507,24 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
 
   function requireChannel(channelId: string, userId: string, perm?: PermKey) {
     const ch = store.channel(channelId);
-    if (!ch) fail(404, 'not_found', 'Canal não encontrado.');
+    // canal fechado responde igual a canal que não existe: nem o nome vaza
+    if (!ch || !store.canSee(ch, userId)) fail(404, 'not_found', 'Canal não encontrado.');
     const member = requireMember(ch!.serverId, userId, perm);
     return { ch: ch!, member };
+  }
+
+  /** Canais de texto que todo mundo vê, tirando este (sempre sobra um, senão quem é novo não vê nada). */
+  const openText = (serverId: string, except: string) => store.channelsOf(serverId).filter((x) => x.type === 'text' && !x.roles && x.id !== except);
+
+  /** Os cargos de um canal fechado: existem neste servidor, e quem fecha continua enxergando. */
+  function channelRoleIds(serverId: string, userId: string, ids: string[] | null): string[] | null {
+    if (!ids) return null;
+    const ctx = store.permContext(serverId)!;
+    const roles = [...new Set(ids)].filter((id) => ctx.roles.some((r) => r.id === id));
+    if (!canSeeChannel(ctx, { roles }, userId, store.roleIdsOf(serverId, userId))) {
+      fail(400, 'locked_out', 'Escolha também um cargo seu, senão você mesmo perde o canal.');
+    }
+    return roles;
   }
 
   const can = (serverId: string, userId: string, perm: PermKey) => hasPerm(store.permsOf(serverId, userId), perm);
@@ -661,7 +681,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     if (target.role === 'owner') fail(400, 'owner', 'O dono continua dono.');
     const { role } = await body(c, schemas.role);
     const rolesBefore = store.roleCount(id);
-    const member = store.setLegacyRole(id, target.userId, role);
+    const member = hub.changeAccess(id, () => store.setLegacyRole(id, target.userId, role));
     if (store.roleCount(id) !== rolesBefore) broadcastRoles(id);
     hub.toServer(id, { t: 'member.update', member });
     return c.json(member);
@@ -689,7 +709,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     if (patch.name !== undefined) requireUniqueRoleName(role.serverId, patch.name, role.id);
     if (patch.perms !== undefined) requireOwnPerms(role.serverId, me.id, patch.perms ^ role.perms);
     const before = legacySnapshot(role.serverId);
-    const updated = store.updateRole(role.id, patch);
+    const updated = hub.changeAccess(role.serverId, () => store.updateRole(role.id, patch));
     broadcastRoles(role.serverId, before);
     return c.json(updated);
   });
@@ -699,7 +719,9 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     const role = requireRole(c.req.param('id'), me.id);
     const holders = store.roleMemberIds(role.id);
     const before = legacySnapshot(role.serverId);
-    store.deleteRole(role.id);
+    const listed = store.channelsOf(role.serverId).filter((ch) => ch.roles?.includes(role.id));
+    hub.changeAccess(role.serverId, () => store.deleteRole(role.id));
+    for (const { id } of listed) hub.toChannel(id, { t: 'channel.update', channel: store.channel(id)! });
     broadcastRoles(role.serverId, before);
     // quem tinha o cargo: o membro chega sem ele
     for (const userId of holders) {
@@ -737,7 +759,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     const input = await body(c, schemas.basePerms);
     requireOwnPerms(id, me.id, input.perms ^ store.basePerms(id));
     const before = legacySnapshot(id);
-    store.setBasePerms(id, input.perms);
+    hub.changeAccess(id, () => store.setBasePerms(id, input.perms));
     broadcastRoles(id, before);
     return c.json({ basePerms: input.perms });
   });
@@ -752,8 +774,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
       if (role.serverId !== id) fail(404, 'not_found', 'Esse cargo não é deste servidor.');
       requireMember(id, userId);
       if (userId !== me.id) requireAbove(id, me.id, userId);
-      if (add) store.addMemberRole(id, userId, role.id);
-      else store.removeMemberRole(id, userId, role.id);
+      hub.changeAccess(id, () => (add ? store.addMemberRole(id, userId, role.id) : store.removeMemberRole(id, userId, role.id)));
       const member = store.member(id, userId)!;
       hub.toServer(id, { t: 'member.update', member });
       return c.json(member);
@@ -800,8 +821,13 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     const input = await body(c, schemas.createChannel);
     if (store.channelCount(id) >= LIMITS.channelsPerServer) fail(403, 'limit', 'Esse servidor já tem canais demais.');
     const name = input.type !== 'voice' ? slugChannel(input.name) : input.name;
-    const channel = store.createChannel(id, name, input.type, input.topic);
-    hub.toServer(id, { t: 'channel.create', channel });
+    const roles = channelRoleIds(id, me.id, input.roles);
+    const channel = store.tx(() => {
+      const created = store.createChannel(id, name, input.type, input.topic);
+      if (roles) store.setChannelRoles(created.id, roles);
+      return store.channel(created.id)!;
+    });
+    hub.toChannel(channel.id, { t: 'channel.create', channel });
     return c.json(channel, 201);
   });
 
@@ -812,11 +838,14 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     requireMember(id, me.id, 'manageChannels');
     const input = await body(c, schemas.channelOrder);
     // a lista de tarefas mora na seção de texto: entra na mesma ordem
-    const current = store.channelsOf(id).filter((ch) => (input.type === 'voice' ? ch.type === 'voice' : ch.type !== 'voice')).map((ch) => ch.id);
+    const all = store.channelsOf(id).filter((ch) => (input.type === 'voice' ? ch.type === 'voice' : ch.type !== 'voice'));
+    const current = all.filter((ch) => store.canSee(ch, me.id)).map((ch) => ch.id);
     const same = input.ids.length === current.length && new Set(input.ids).size === current.length && input.ids.every((x) => current.includes(x));
     if (!same) fail(409, 'stale', 'Os canais mudaram enquanto você arrastava. Tente de novo.');
-    const changed = store.reorderChannels(input.ids);
-    for (const channel of changed) hub.toServer(id, { t: 'channel.update', channel });
+    // os fechados que a pessoa não enxerga ficam onde estavam, entre os outros
+    const next = [...input.ids];
+    const changed = store.reorderChannels(all.map((ch) => (current.includes(ch.id) ? next.shift()! : ch.id)));
+    for (const channel of changed) hub.toChannel(channel.id, { t: 'channel.update', channel });
     return c.json({ ok: true, changed: changed.length });
   });
 
@@ -825,19 +854,30 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     const { ch } = requireChannel(c.req.param('id'), me.id, 'manageChannels');
     const patch = await body(c, schemas.updateChannel);
     if (patch.name && ch.type !== 'voice') patch.name = slugChannel(patch.name);
-    const channel = store.updateChannel(ch.id, patch);
-    hub.toServer(ch.serverId, { t: 'channel.update', channel });
+    if (patch.roles === undefined) store.updateChannel(ch.id, patch);
+    else {
+      const roles = channelRoleIds(ch.serverId, me.id, patch.roles);
+      if (roles && ch.type === 'text' && !ch.roles && !openText(ch.serverId, ch.id).length) {
+        fail(400, 'last', 'Deixe pelo menos um canal de texto aberto para todos.');
+      }
+      hub.changeAccess(ch.serverId, () => {
+        store.updateChannel(ch.id, patch);
+        store.setChannelRoles(ch.id, roles);
+      });
+    }
+    const channel = store.channel(ch.id)!;
+    hub.toChannel(ch.id, { t: 'channel.update', channel });
     return c.json(channel);
   });
 
   app.delete('/channels/:id', (c) => {
     const me = c.get('user');
     const { ch } = requireChannel(c.req.param('id'), me.id, 'manageChannels');
-    const remaining = store.channelsOf(ch.serverId).filter((x) => x.type === 'text' && x.id !== ch.id);
-    if (ch.type === 'text' && remaining.length === 0) fail(400, 'last', 'O servidor precisa de pelo menos um canal de texto.');
+    if (ch.type === 'text' && !openText(ch.serverId, ch.id).length) fail(400, 'last', 'O servidor precisa de pelo menos um canal de texto aberto para todos.');
     hub.kickChannelVoice(ch.id);
+    const audience = store.channelAudience(ch);
     store.deleteChannel(ch.id);
-    hub.toServer(ch.serverId, { t: 'channel.delete', serverId: ch.serverId, channelId: ch.id });
+    hub.toUsers(audience, { t: 'channel.delete', serverId: ch.serverId, channelId: ch.id });
     return c.json({ ok: true });
   });
 
@@ -865,7 +905,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     const created = store.createMessage(ch.id, me.id, input.content, mentions, extraOf(input.gif, original, ping));
     store.claimAttachments(input.attachments, me.id, created.id);
     const message = store.message(created.id)!;
-    hub.toServer(ch.serverId, { t: 'message.create', message, author: store.publicUser(me.id)! });
+    hub.toChannel(ch.id, { t: 'message.create', message, author: store.publicUser(me.id)! });
     return c.json(message, 201);
   });
 
@@ -927,7 +967,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     const input = await body(c, schemas.newTask);
     if (store.taskCount(ch.id) >= LIMITS.tasksPerChannel) fail(403, 'limit', `Essa lista já tem ${LIMITS.tasksPerChannel} tarefas, o máximo.`);
     const task = store.createTask(ch.id, input.text, me.id);
-    hub.toServer(ch.serverId, { t: 'task.upsert', serverId: ch.serverId, task });
+    hub.toChannel(ch.id, { t: 'task.upsert', serverId: ch.serverId, task });
     return c.json(task, 201);
   });
 
@@ -940,7 +980,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
       fail(403, 'forbidden', 'Só quem criou a tarefa (ou um admin) muda o texto dela.');
     }
     const updated = store.updateTask(task.id, patch, me.id);
-    hub.toServer(ch.serverId, { t: 'task.upsert', serverId: ch.serverId, task: updated });
+    hub.toChannel(ch.id, { t: 'task.upsert', serverId: ch.serverId, task: updated });
     return c.json(updated);
   });
 
@@ -956,7 +996,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     if (before === task.id) return c.json({ tasks: [task] });
     if (before && store.task(before)?.channelId !== ch.id) fail(409, 'stale', 'A lista mudou enquanto você arrastava. Tente de novo.');
     const changed = store.moveTask(task.id, before);
-    for (const t of changed) hub.toServer(ch.serverId, { t: 'task.upsert', serverId: ch.serverId, task: t });
+    for (const t of changed) hub.toChannel(ch.id, { t: 'task.upsert', serverId: ch.serverId, task: t });
     return c.json({ tasks: changed });
   });
 
@@ -965,7 +1005,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     const { task, ch } = requireTask(c.req.param('id'), me.id);
     if (task.createdBy !== me.id && !can(ch.serverId, me.id, 'manageTasks')) fail(403, 'forbidden', 'Só quem criou a tarefa (ou um admin) apaga ela.');
     store.deleteTask(task.id);
-    hub.toServer(ch.serverId, { t: 'task.delete', serverId: ch.serverId, channelId: ch.id, taskId: task.id });
+    hub.toChannel(ch.id, { t: 'task.delete', serverId: ch.serverId, channelId: ch.id, taskId: task.id });
     return c.json({ ok: true });
   });
 
@@ -987,9 +1027,10 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     const channel = store.tx(() => {
       const created = store.createChannel(ch.serverId, ch.name, 'tasks', `Tarefas de #${ch.name}`.slice(0, LIMITS.topicMax));
       for (const it of items) store.createTask(created.id, it.text, it.by, { done: it.done, at: it.at });
-      return created;
+      if (ch.roles) store.setChannelRoles(created.id, ch.roles); // a cópia fica fechada igual ao original
+      return store.channel(created.id)!;
     });
-    hub.toServer(ch.serverId, { t: 'channel.create', channel });
+    hub.toChannel(channel.id, { t: 'channel.create', channel });
     return c.json({ channel, count: items.length }, 201);
   });
 
@@ -1178,7 +1219,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
       const { content } = await body(c, schemas.edit);
       checkEdit(msg, content);
       const message = store.editMessage(msg.id, content, withPing(store.resolveMentions(ch.serverId, me.id, content), msg.reply?.ping ? msg.reply.authorId : null));
-      hub.toServer(ch.serverId, { t: 'message.update', message });
+      hub.toChannel(ch.id, { t: 'message.update', message });
       return c.json(message);
     }
     const dm = store.dmMessage(id);

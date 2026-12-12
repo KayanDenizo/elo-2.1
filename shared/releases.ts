@@ -32,6 +32,36 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.18.0',
+    at: Date.parse('2026-12-17T12:00:00-03:00'),
+    items: [
+      {
+        kind: 'new',
+        title: 'Canais só para certos cargos',
+        text: 'Ao criar ou editar um canal, escolha quem enxerga. Para o resto, ele não aparece nem no nome.',
+      },
+      {
+        kind: 'better',
+        title: 'Texto, voz e lista de tarefas',
+        text: 'Vale para todos os tipos de canal. Um cadeado mostra quais são fechados.',
+      },
+    ],
+    post: `**Sintonia 3.18.0 · Canais fechados**
+
+**Só quem você quiser enxerga**
+• Ao criar ou editar um canal, escolha **Só alguns cargos** e marque quais. Vale para texto, sala de voz e lista de tarefas.
+• Para quem não tem o cargo, o canal não existe: não aparece o nome, nem as mensagens, nem quem está na sala.
+• O dono e os administradores sempre enxergam.
+
+**Muda na hora**
+• Deu o cargo para alguém, o canal aparece para a pessoa. Tirou, ele some, e se ela estava na sala de voz, sai dela.
+• Canais fechados têm um cadeado na lista. Dentro deles, a lista de membros mostra só quem enxerga.
+
+**Bom saber**
+• Se o cargo de um canal fechado for apagado, o canal continua fechado.
+• Todo servidor fica com pelo menos um canal de texto aberto para todos.`,
+  },
+  {
     version: '3.17.2',
     at: Date.parse('2026-12-16T01:00:00-03:00'),
     items: [
