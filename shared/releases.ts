@@ -32,6 +32,29 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.13.3',
+    at: Date.parse('2026-12-12T19:52:00-03:00'),
+    items: [
+      {
+        kind: 'fix',
+        title: 'Som de outros programas no microfone',
+        text: 'Em chamada em outro app ao mesmo tempo, as vozes de lá vazavam do fone e a sala ouvia. Agora a Sintonia percebe que não é você e não abre o microfone.',
+      },
+    ],
+    post: `**Sintonia 3.13.3 · O microfone abre só para você**
+
+**Conserto**
+• Quem estava em chamada em outro programa ao mesmo tempo acabava mandando as vozes de lá para a Sintonia: quando alguém falava alto, o som vazava do fone, entrava no microfone e a sala ouvia.
+• Agora a Sintonia compara o que entra no microfone com o que o PC está tocando. Se o som veio do PC, o microfone **continua fechado**. Vale para outra chamada, jogo e música.
+• A sua voz não muda: ela segue pelo mesmo caminho de antes.
+
+**Bom saber**
+• Já vem ligado. **Quem vaza é quem precisa atualizar**, porque o conserto acontece no microfone de cada um.
+• Ela leva alguns segundos de vazamento para perceber. Depois disso, segura.
+• Enquanto você fala, o microfone está aberto, então um pouco do som de fundo ainda pode passar junto.
+• Para desligar: Configurações, Voz e vídeo, *Barrar o som de outros programas*. No site, depende do navegador.`,
+  },
+  {
     version: '3.13.2',
     at: Date.parse('2026-12-12T18:00:00-03:00'),
     items: [

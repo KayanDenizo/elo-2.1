@@ -50,6 +50,8 @@ export interface Settings {
   sensitivity: number; // 0..1 — abaixo disso, o microfone manda silêncio
   autoSensitivity: boolean;
   echoCancellation: boolean;
+  /** não abrir o microfone para o som de outros programas (lib/voice/leak.ts) */
+  leakGuard: boolean;
   noiseMode: NoiseMode;
   autoGainControl: boolean;
 
@@ -117,6 +119,7 @@ const DEFAULTS: Settings = {
   sensitivity: 0.12,
   autoSensitivity: true,
   echoCancellation: true,
+  leakGuard: true,
   noiseMode: 'ai',
   autoGainControl: true,
 

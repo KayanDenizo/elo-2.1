@@ -24,6 +24,7 @@ import { send } from '../socket.ts';
 import { get as getStore, onServerEvent, openChannel, roomName, toast, useStore } from '../store.ts';
 import { startAppAudio, startSpotifyAudio, type AppAudioHandle } from './appAudio.ts';
 import { createDenoiser, DENOISE_SAMPLE_RATE, preloadDenoiser, type Denoiser } from './denoise.ts';
+import { LeakJudge, openLeakEars, type LeakEars } from './leak.ts';
 import { meter, unmeter } from './levels.ts';
 import { audioMidsForStreams, enableStereo } from './sdp.ts';
 
@@ -64,6 +65,8 @@ interface VoiceUi {
   radioSending: boolean;
   /** Qual redução de ruído está de fato rodando no meu mic agora. */
   noise: 'ai' | 'browser' | 'off' | null;
+  /** som do PC entrando no microfone: de olho, segurando, ou o navegador não consegue saber */
+  leak: 'watching' | 'holding' | 'unsupported' | null;
 }
 
 export const useVoice = create<VoiceUi>(() => ({
@@ -86,6 +89,7 @@ export const useVoice = create<VoiceUi>(() => ({
   focus: null,
   radioSending: false,
   noise: null,
+  leak: null,
 }));
 
 const ui = useVoice.setState;
@@ -241,6 +245,9 @@ class VoiceEngine {
   private micGain: GainNode | null = null;
   private denoiser: Denoiser | null = null;
   private gateTimer: ReturnType<typeof setInterval> | null = null;
+  private leakEars: LeakEars | null = null;
+  /** microfones em que o som do PC já apareceu: ao reabrir, não precisa provar de novo */
+  private leakyMics = new Set<string>();
   private micTrack: MediaStreamTrack | null = null;
   private voiceStream: MediaStream | null = null;
   private camTrack: MediaStreamTrack | null = null;
@@ -263,6 +270,7 @@ class VoiceEngine {
     onServerEvent((e) => this.onEvent(e));
     if (settings().noiseMode === 'ai') preloadDenoiser();
     navigator.mediaDevices?.addEventListener?.('devicechange', () => {
+      this.leakyMics.clear(); // trocou o fone: o vazamento pode ter ido embora com ele
       if (state().channelId && settings().inputDeviceId === 'default') this.restartMic();
     });
     useStore.subscribe((s, prev) => {
@@ -277,6 +285,7 @@ class VoiceEngine {
       const micChanged =
         s.inputDeviceId !== prev.inputDeviceId ||
         s.echoCancellation !== prev.echoCancellation ||
+        s.leakGuard !== prev.leakGuard ||
         s.noiseMode !== prev.noiseMode ||
         s.autoGainControl !== prev.autoGainControl;
       if (micChanged && state().channelId) this.restartMic();
@@ -406,6 +415,24 @@ class VoiceEngine {
     const buf = new Float32Array(new ArrayBuffer(analyser.fftSize * 4));
     let noiseFloor = 0.2;
     let openUntil = 0;
+
+    // Quem decide se o que abriu o portão foi a pessoa ou o som do PC. Abre por
+    // fora, sem atrasar a entrada na sala; até lá vale o portão de sempre.
+    const micId = raw.getAudioTracks()[0]?.getSettings().deviceId ?? '';
+    const judge = new LeakJudge(this.leakyMics.has(micId), performance.now());
+    let ears: LeakEars | null = null;
+    let judgedAt = performance.now();
+    this.leakEars?.stop();
+    this.leakEars = null;
+    ui({ leak: null });
+    if (s.echoCancellation && s.leakGuard) {
+      void openLeakEars(ctx, raw).then((opened) => {
+        if (this.micCtx !== ctx) return opened?.stop(); // saiu ou trocou de microfone enquanto abria
+        ears = this.leakEars = opened;
+        ui({ leak: !opened ? 'unsupported' : judge.leaking ? 'holding' : 'watching' });
+      });
+    }
+
     if (this.gateTimer) clearInterval(this.gateTimer);
     this.gateTimer = setInterval(() => {
       analyser.getFloatTimeDomainData(buf);
@@ -417,7 +444,20 @@ class VoiceEngine {
       noiseFloor = level < noiseFloor ? noiseFloor * 0.9 + level * 0.1 : noiseFloor * 0.998 + level * 0.002;
       const threshold = cfg.autoSensitivity ? Math.min(0.6, Math.max(0.22, noiseFloor + 0.14)) : cfg.sensitivity;
       const now = performance.now();
-      if (level >= threshold) openUntil = now + 300;
+      const wants = level >= threshold;
+      let held = false;
+      if (ears) {
+        const known = judge.leaking;
+        held = judge.step(...ears.levels(), wants, now, Math.min(100, now - judgedAt));
+        if (judge.leaking !== known) {
+          if (judge.leaking) this.leakyMics.add(micId);
+          else this.leakyMics.delete(micId);
+          ui({ leak: judge.leaking ? 'holding' : 'watching' });
+        }
+      }
+      judgedAt = now;
+      // com vazamento, segura um pouco mais: o ouvinte às vezes perde uma sílaba
+      if (wants && !held) openUntil = now + (judge.leaking ? 450 : 300);
       const open = now < openUntil;
       gate.gain.setTargetAtTime(open ? 1 : 0, ctx.currentTime, open ? 0.005 : 0.04);
     }, 20);
@@ -445,6 +485,8 @@ class VoiceEngine {
   private stopMic() {
     if (this.gateTimer) clearInterval(this.gateTimer);
     this.gateTimer = null;
+    this.leakEars?.stop();
+    this.leakEars = null;
     unmeter('self');
     this.rawMic?.getTracks().forEach((t) => t.stop());
     this.micTrack?.stop();
@@ -456,7 +498,7 @@ class VoiceEngine {
     this.micCtx = null;
     this.micGain = null;
     this.voiceStream = null;
-    ui({ localVoice: null, noise: null });
+    ui({ localVoice: null, noise: null, leak: null });
   }
 
   setMuted(muted: boolean) {

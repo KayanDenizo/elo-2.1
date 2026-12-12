@@ -751,7 +751,16 @@ function VoicePage() {
       </Block>
 
       <Block title="Processamento">
-        <Switch label="Cancelamento de eco" description="Impede que o som do seu alto-falante volte pelo microfone. Desligue só se usar fone fechado." checked={s.echoCancellation} onChange={(v) => s.set({ echoCancellation: v })} />
+        <Switch label="Cancelamento de eco" description="Impede que as vozes da Sintonia voltem pelo seu microfone. Desligue só se usar fone fechado." checked={s.echoCancellation} onChange={(v) => s.set({ echoCancellation: v })} />
+        {s.echoCancellation && (
+          <Switch
+            label="Barrar o som de outros programas"
+            description="Uma chamada em outro app, o jogo ou a música, quando vaza do fone para o microfone. A Sintonia percebe que não é você e não abre o microfone."
+            checked={s.leakGuard}
+            onChange={(v) => s.set({ leakGuard: v })}
+          />
+        )}
+        <LeakStatus />
         <Switch label="Ganho automático" description="Nivela a voz quando você se afasta ou chega perto do mic." checked={s.autoGainControl} onChange={(v) => s.set({ autoGainControl: v })} />
       </Block>
 
@@ -775,6 +784,14 @@ function NoiseStatus() {
           : 'Na call agora: filtro padrão.'
         : 'Na call agora: sem redução de ruído.';
   return <p className={`noise-status is-${noise}${noise === 'browser' && wanted === 'ai' ? ' is-fallback' : ''}`}>{text}</p>;
+}
+
+/** Só fala quando há algo a dizer: está segurando, ou este navegador não consegue. */
+function LeakStatus() {
+  const leak = useVoice((v) => v.leak);
+  if (leak === 'holding') return <p className="noise-status is-ai">Na call agora: tem som do PC entrando no seu microfone. A Sintonia está segurando.</p>;
+  if (leak === 'unsupported') return <p className="noise-status is-fallback">Este navegador não consegue barrar outros programas. No aplicativo para Windows funciona.</p>;
+  return null;
 }
 
 const NOISE_OPTIONS: { value: NoiseMode; title: string; body: string; tag?: string }[] = [
