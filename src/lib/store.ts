@@ -134,6 +134,8 @@ export interface State {
   replying: Record<ID, Replying>;
   /** rolar até esta mensagem e acender ela */
   jump: { channelId: ID; id: ID } | null;
+  /** atalhos que outro programa já pegou: não valem com a Sintonia atrás */
+  busyKeys: string[];
   typing: Record<ID, Record<ID, number>>;
   voice: Record<ID, VoiceState>;
   lastRead: Record<ID, ID>;
@@ -236,6 +238,7 @@ export const useStore = create<State>(() => ({
   history: {},
   replying: {},
   jump: null,
+  busyKeys: [],
   typing: {},
   voice: {},
   lastRead: loadJSON<Record<ID, ID>>(LS_READ, {}),

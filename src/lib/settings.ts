@@ -98,6 +98,11 @@ export interface Settings {
   /** 0..1 — volume da rádio quando ela vem pela chamada (alguém é o DJ). */
   radioVolume: number;
 
+  /** Atalhos trocados pela pessoa (lib/shortcuts.ts). null = sem atalho; o que não está aqui é o de fábrica. */
+  keys: Record<string, string | null>;
+  /** silenciar e companhia valem com outra janela na frente (app, em chamada) */
+  keysBackground: boolean;
+
   /** Sobreposição no jogo (só no app desktop). */
   overlay: boolean;
   /** "fullscreen": só com um jogo em tela cheia na frente; "unfocused": sempre que a Sintonia não estiver em foco. */
@@ -156,6 +161,9 @@ const DEFAULTS: Settings = {
 
   spotifyListen: true,
   radioVolume: 0.7,
+
+  keys: {},
+  keysBackground: true,
 
   overlay: true,
   overlayWhen: 'fullscreen',

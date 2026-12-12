@@ -29,6 +29,9 @@ contextBridge.exposeInMainWorld('eloDesktop', {
   onRadioAudioEnded: (callback) => subscribe('elo:radio-audio-ended', callback),
   flashFrame: () => ipcRenderer.send('elo:flash'),
   showWindow: () => ipcRenderer.send('elo:show'),
+  /** atalhos que valem com outra janela na frente; devolve os que outro programa já usa */
+  globalKeys: (list) => ipcRenderer.invoke('elo:global-keys', list),
+  onGlobalKey: (callback) => subscribe('elo:global-key', callback),
   themeColors: (colors) => ipcRenderer.send('elo:theme-colors', colors),
   /** tamanho da interface (Acessibilidade): 0.8 a 1.5, como o zoom do navegador */
   setZoom: (factor) => {

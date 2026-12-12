@@ -45,6 +45,7 @@ import { ModerationPage } from '../safety/ModerationPage.tsx';
 import { SecurityPage } from '../safety/SecurityPage.tsx';
 import { openWhatsNew } from '../shell/WhatsNew.tsx';
 import { privacyUrl, termsUrl } from '../../lib/safety.ts';
+import { KeysPage } from './KeysPage.tsx';
 import { Avatar, Button, Field, Kbd, Segmented, Slider, Switch, useFocusTrap, VuMeter } from '../ui/index.tsx';
 import { AccessibilityPage } from './AccessibilityPage.tsx';
 import { AUDIO_OPTIONS, EchoDiagram } from '../voice/GoLiveModal.tsx';
@@ -1123,35 +1124,6 @@ function AppearancePage() {
         <Switch label="Reduzir movimento" description="Corta animações e transições." checked={s.reduceMotion} onChange={(v) => s.set({ reduceMotion: v })} />
         <Switch label="Cena 3D" description="O rádio animado da tela de entrada e do início. Desligar economiza GPU." checked={s.scene3d} onChange={(v) => s.set({ scene3d: v })} />
       </Block>
-    </Page>
-  );
-}
-
-// ------------------------------------------------------------ atalhos ----
-function KeysPage() {
-  const rows: [string, string[]][] = [
-    ['Silenciar / ligar microfone', ['Ctrl', 'Shift', 'M']],
-    ['Ensurdecer / voltar a ouvir', ['Ctrl', 'Shift', 'D']],
-    ['Canal de texto anterior / próximo', ['Alt', '↑ ↓']],
-    ['Editar sua última mensagem', ['↑']],
-    ['Abrir configurações', ['Ctrl', ',']],
-    ['Apagar mensagem sem perguntar', ['Shift', 'clique na lixeira']],
-    ['Fechar o que está aberto, ou sair da conversa', ['Esc']],
-  ];
-  return (
-    <Page title="Atalhos" lead="Funcionam com a Sintonia em foco.">
-      <ul className="keys">
-        {rows.map(([label, keys]) => (
-          <li key={label}>
-            <span>{label}</span>
-            <span className="keys-combo">
-              {keys.map((k) => (
-                <Kbd key={k}>{k}</Kbd>
-              ))}
-            </span>
-          </li>
-        ))}
-      </ul>
     </Page>
   );
 }

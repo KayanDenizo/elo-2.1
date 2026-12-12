@@ -66,6 +66,9 @@ interface EloDesktopBridge {
   flashFrame(): void;
   /** traz a janela para a frente (clicaram numa notificação) */
   showWindow?(): void;
+  /** registra atalhos que valem com outra janela na frente; devolve os ids que não deu para pegar */
+  globalKeys?(list: { id: string; accelerator: string }[]): Promise<string[]>;
+  onGlobalKey?(callback: (id: string) => void): () => void;
   /** cores da barra de título (fundo e símbolos dos botões nativos), em #rrggbb */
   themeColors?(colors: { bar: string; symbol: string }): void;
   /** zoom da janela (Acessibilidade > Tamanho da interface) */

@@ -32,6 +32,43 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.16.0',
+    at: Date.parse('2026-12-15T12:00:00-03:00'),
+    items: [
+      {
+        kind: 'new',
+        title: 'Mutar no meio do jogo',
+        text: 'No app, o atalho de silenciar vale com outra janela na frente ou com a Sintonia minimizada.',
+      },
+      {
+        kind: 'new',
+        title: 'Escolha seus atalhos',
+        text: 'Em Configurações, Atalhos, clique num atalho e aperte a combinação que você quer.',
+      },
+      {
+        kind: 'new',
+        title: 'Atalhos para sair e para a câmera',
+        text: 'Dá para escolher uma tecla para sair da chamada e outra para ligar a câmera.',
+      },
+    ],
+    post: `**Sintonia 3.16.0 · Atalhos do seu jeito**
+
+**Mutar no meio do jogo (no aplicativo)**
+• Em chamada, \`Ctrl+Shift+M\` silencia e \`Ctrl+Shift+D\` ensurdece mesmo com o jogo na frente ou com a Sintonia minimizada.
+• Você ouve o som de mutar, então não precisa voltar para conferir.
+• Fora da chamada, as teclas ficam livres para os outros programas. Se preferir, dá para desligar isso em **Configurações, Atalhos**.
+
+**Escolha as teclas**
+• Em **Configurações, Atalhos**, clique num atalho e aperte a combinação nova. Teclas como \`F8\` servem sozinhas; letras precisam de Ctrl ou Alt junto.
+• Se a tecla já era de outro atalho, a Sintonia avisa e troca.
+• Dá para deixar um atalho sem tecla, ou voltar todos ao padrão.
+
+**Novos**
+• Uma tecla para sair da chamada e outra para ligar ou desligar a câmera. Elas vêm vazias: você escolhe.
+
+No site, os atalhos valem com a aba da Sintonia na frente.`,
+  },
+  {
     version: '3.15.0',
     at: Date.parse('2026-12-13T13:28:00-03:00'),
     items: [

@@ -6,8 +6,8 @@ import { UpdateNotice } from './shell/UpdateNotice.tsx';
 import { NewsButton, WhatsNewGate } from './shell/WhatsNew.tsx';
 import { beforeEscape, escapeChat } from '../lib/leaveChat.ts';
 import { useSettings } from '../lib/settings.ts';
-import { get, openChannel, channelsOf, dismissToast, setState, useStore } from '../lib/store.ts';
-import { useVoice, voice } from '../lib/voice/engine.ts';
+import { dismissToast, useStore } from '../lib/store.ts';
+import { useVoice } from '../lib/voice/engine.ts';
 import { AuthScreen } from './auth/AuthScreen.tsx';
 import { FxLayer, Portal } from './fx/Portal.tsx';
 import { Lightbox } from './chat/Attachments.tsx';
@@ -30,7 +30,7 @@ export function App() {
     document.documentElement.classList.toggle('reduce-motion', reduceMotion);
   }, [reduceMotion]);
 
-  useGlobalShortcuts(Boolean(token && me));
+  useEscape(Boolean(token && me));
 
   return (
     <>
@@ -145,36 +145,15 @@ function Toasts() {
   );
 }
 
-function useGlobalShortcuts(enabled: boolean) {
+/** Esc sem nada aberto sai da conversa (os outros atalhos moram em lib/shortcuts.ts). */
+function useEscape(enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
-    const onKey = (e: KeyboardEvent) => {
-      const mod = e.ctrlKey || e.metaKey;
-      const v = useVoice.getState();
-      if (mod && e.shiftKey && e.key.toLowerCase() === 'm') {
-        e.preventDefault();
-        voice.setMuted(!v.muted);
-      } else if (mod && e.shiftKey && e.key.toLowerCase() === 'd') {
-        e.preventDefault();
-        voice.setDeafened(!v.deafened);
-      } else if (e.key === 'Escape' && !mod && !e.altKey && !e.shiftKey && !e.isComposing) {
-        if (escapeChat(e)) e.preventDefault();
-      } else if (mod && e.key === ',') {
-        e.preventDefault();
-        setState({ settingsOpen: 'account' });
-      } else if (e.altKey && !e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-        const s = get();
-        if (s.view.kind !== 'server') return;
-        const list = channelsOf(s, s.view.serverId).filter((c) => c.type !== 'voice');
-        const idx = list.findIndex((c) => c.id === (s.view.kind === 'server' ? s.view.channelId : null));
-        const next = list[(idx + (e.key === 'ArrowUp' ? -1 : 1) + list.length) % list.length];
-        if (next) {
-          e.preventDefault();
-          openChannel(next.id);
-        }
-      }
-    };
     const early = (e: KeyboardEvent) => e.key === 'Escape' && beforeEscape();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.isComposing) return;
+      if (escapeChat(e)) e.preventDefault();
+    };
     window.addEventListener('keydown', early, true);
     window.addEventListener('keydown', onKey);
     return () => {

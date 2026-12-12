@@ -23,6 +23,7 @@ import './styles/picker.css';
 import './styles/call.css';
 import './styles/reply.css';
 import './styles/commands.css';
+import { startShortcuts } from './lib/shortcuts.ts';
 import { watchShift } from './lib/shiftHeld.ts';
 
 import { StrictMode } from 'react';
@@ -56,6 +57,7 @@ bootSession();
 startNotifications();
 startCalls();
 watchShift();
+startShortcuts();
 startOverlayBridge();
 startUpdates();
 startSpotifySync();

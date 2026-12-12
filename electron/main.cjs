@@ -30,6 +30,7 @@ const { IS_STORE } = require('./edition.cjs');
 const { setupUpdater } = require('./updater.cjs');
 const { setupSpotifyAuth } = require('./spotify-auth.cjs');
 const { GameOverlay } = require('./overlay.cjs');
+const { setupGlobalKeys, clearGlobalKeys } = require('./global-keys.cjs');
 const { disableCaptureBorder, requestBorderless } = require('./capture-border.cjs');
 
 const DEV_URL = process.env.ELO_DEV_URL || '';
@@ -119,6 +120,7 @@ function createWindow() {
   // seguraria o app vivo depois de fechar a principal.
   win.on('close', () => overlay.destroy());
   win.on('closed', () => {
+    clearGlobalKeys();
     overlay.destroy();
     if (mainWindow === win) mainWindow = null;
   });
@@ -321,6 +323,7 @@ app.whenReady().then(() => {
   serveInterface();
   setupPermissions();
   setupIpc();
+  setupGlobalKeys(() => mainWindow);
   mainWindow = createWindow();
 
   app.on('activate', () => {

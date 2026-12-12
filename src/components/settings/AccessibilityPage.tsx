@@ -3,6 +3,7 @@
 // configuração, só mais fácil de achar aqui).
 
 import { useSettings } from '../../lib/settings.ts';
+import { useComboLabel } from '../../lib/shortcuts.ts';
 import { setState } from '../../lib/store.ts';
 import { DEFAULT_THEME } from '../../lib/theme.ts';
 import { Field, Kbd, Slider, Switch } from '../ui/index.tsx';
@@ -14,6 +15,7 @@ export function AccessibilityPage() {
   const s = useSettings();
   const desktopZoom = Boolean(window.eloDesktop?.setZoom);
   const contrastOn = s.themeId === CONTRAST;
+  const muteKey = useComboLabel('mute');
 
   const toggleContrast = (on: boolean) => {
     if (on) s.set({ themeBeforeContrast: s.themeId, themeId: CONTRAST });
@@ -86,8 +88,8 @@ export function AccessibilityPage() {
           onChange={(v) => s.set({ announceVoice: v })}
         />
         <p className="field-hint">
-          As mensagens novas do canal aberto são lidas sozinhas. <Kbd>Tab</Kbd> anda entre os botões, <Kbd>Esc</Kbd> fecha qualquer janela e dá para
-          mutar com <Kbd>Ctrl</Kbd> <Kbd>Shift</Kbd> <Kbd>M</Kbd> de qualquer lugar.{' '}
+          As mensagens novas do canal aberto são lidas sozinhas. <Kbd>Tab</Kbd> anda entre os botões, <Kbd>Esc</Kbd> fecha qualquer janela
+          {muteKey ? ` e dá para mutar com ${muteKey} de qualquer lugar` : ''}.{' '}
           <button type="button" className="link-btn" onClick={() => setState({ settingsOpen: 'keys' })}>
             Ver todos os atalhos
           </button>

@@ -21,6 +21,7 @@ import type { ID, VoiceState } from '../../../shared/protocol.ts';
 import { useSpeaking } from '../../lib/hooks.ts';
 import { useExiting, usePresence } from '../../lib/motion.ts';
 import { useSettings } from '../../lib/settings.ts';
+import { useComboLabel } from '../../lib/shortcuts.ts';
 import { get as getStore, isUnread, nameOf, openMenu, openModal, setRadioPanel, setVoiceChat, useStore, voiceIn } from '../../lib/store.ts';
 import { chessSupported } from '../../lib/chess.ts';
 import { rpsSupported, useRpsActive } from '../../lib/rps.ts';
@@ -363,12 +364,14 @@ export function Dock({ call = false }: { call?: boolean }) {
   const games = useStore((s) => rpsSupported(s) || chessSupported(s));
   const playing = usePlaying();
   const gamesOpen = useGames((s) => s.open);
+  const muteKey = useComboLabel('mute');
+  const deafKey = useComboLabel('deafen');
   return (
     <div className="dock" role="toolbar" aria-label="Controles da voz">
-      <DockBtn label={muted ? 'Ligar microfone' : 'Silenciar'} off={muted} onClick={() => voice.setMuted(!muted)} hint={micError ?? 'Ctrl+Shift+M'}>
+      <DockBtn label={muted ? 'Ligar microfone' : 'Silenciar'} off={muted} onClick={() => voice.setMuted(!muted)} hint={micError ?? muteKey}>
         {muted ? <MicrophoneSlash size={22} weight="fill" /> : <Microphone size={22} weight="bold" />}
       </DockBtn>
-      <DockBtn label={deafened ? 'Voltar a ouvir' : 'Ensurdecer'} off={deafened} onClick={() => voice.setDeafened(!deafened)} hint="Ctrl+Shift+D">
+      <DockBtn label={deafened ? 'Voltar a ouvir' : 'Ensurdecer'} off={deafened} onClick={() => voice.setDeafened(!deafened)} hint={deafKey}>
         {deafened ? <SpeakerSlash size={22} weight="fill" /> : <Headphones size={22} weight="bold" />}
       </DockBtn>
       <DockBtn label={camera ? 'Desligar câmera' : 'Ligar câmera'} on={camera} onClick={() => voice.toggleCamera()}>
