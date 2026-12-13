@@ -33,7 +33,7 @@ export interface Release {
 export const RELEASES: Release[] = [
   {
     version: '3.14.0',
-    at: Date.parse('2026-12-13T12:00:00-03:00'),
+    at: Date.parse('2026-12-12T22:20:00-03:00'),
     items: [
       {
         kind: 'new',
