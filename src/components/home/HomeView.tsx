@@ -61,6 +61,7 @@ export function HomeHello() {
   return (
     <header className="home-hello">
       <h1 className="display">{greeting(me?.displayName ?? '')}</h1>
+      <HeadNews />
       <p className="home-sub">{empty ? 'Crie o servidor do seu grupo, ou entre no de alguém com um convite.' : <WhoIsOn />}</p>
       {empty && (
         <div className="home-actions">

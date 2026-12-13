@@ -66,6 +66,7 @@ import { PauseKeys } from '../settings/PrivacyPage.tsx';
 import { Avatar, Button, IconButton, ServerIcon, useDismiss } from '../ui/index.tsx';
 import { Equalizer } from '../voice/RadioPanel.tsx';
 import { HomeHello } from '../home/HomeView.tsx';
+import { BotFace } from '../voice/BotFace.tsx';
 import { InstallStrip } from './InstallStrip.tsx';
 
 // =========================================================== servidor ====
@@ -514,6 +515,16 @@ export function HomeSidebar() {
             <HomeVoiceRow key={c.id} channel={c} />
           ))}
         </ChannelSection>
+        {/* no computador este convite fica na tela de Início, ao lado */}
+        {phone && (
+          <button className="home-bot" onClick={() => openModal({ kind: 'chess' })}>
+            <BotFace level="medium" size={34} />
+            <span>
+              <strong>Xadrez com o robô</strong>
+              <small>Para jogar enquanto ninguém chega.</small>
+            </span>
+          </button>
+        )}
       </div>
       <VoicePanel />
       <UserPanel />

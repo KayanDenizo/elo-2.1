@@ -476,7 +476,43 @@
   overflow-y: auto;
 }
 .home-hello {
+  position: relative;
   padding: 20px 18px 8px;
+}
+/* as novidades ficam só no Início: no alto da conversa falta largura */
+.phone .news-btn {
+  display: none;
+}
+.phone .home-hello .news-btn {
+  position: absolute;
+  right: 8px;
+  bottom: 0;
+  display: grid;
+}
+.home-hello .home-sub {
+  padding-right: 40px;
+}
+.home-hello:has(.home-actions) .news-btn {
+  top: 14px;
+  bottom: auto;
+}
+.home-bot {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 18px;
+  padding: 12px;
+  border-top: 1px dashed var(--hair-2);
+  text-align: left;
+}
+.home-bot strong,
+.home-bot small {
+  display: block;
+}
+.home-bot small {
+  color: var(--paper-3);
+  font-size: var(--t-sm);
 }
 .home-hello h1 {
   font-size: clamp(28px, 9vw, 38px);
@@ -1188,4 +1224,30 @@
   inset: 0 0 0 auto;
   width: min(380px, 100%);
   padding-right: var(--safe-r);
+}
+
+/* ------------------------------------------------- jogos e quadro no dedo -- */
+.phone .modal.chess-modal {
+  max-width: none;
+}
+.phone .chess-room {
+  min-height: 0;
+  height: min(540px, var(--app-h, 100dvh) - 210px);
+}
+/* letra de 16px ou mais, senão o iPhone dá zoom na página ao escrever */
+.touch .board-write {
+  font-size: max(16px, calc(var(--text) * 100cqw));
+}
+/* os botões de toque são maiores: a coluna do estojo acompanha */
+.touch .board-in {
+  grid-template-columns: auto 272px;
+}
+@container (min-width: 721px) {
+  .touch .board-sheet {
+    width: min(100cqw - 294px, (100cqh - 4px) * 1.6);
+  }
+}
+/* deitado: a barra de botões fica embaixo, e não por cima da folha ou da arena */
+.flat .stage-focus:has(> .board, > .snake) {
+  padding: 48px 10px calc(60px + var(--safe-b));
 }
