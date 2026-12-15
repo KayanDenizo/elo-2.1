@@ -57,8 +57,13 @@ export const RELEASES: Release[] = [
       },
       {
         kind: 'better',
-        title: 'Xeque-mate de respeito',
-        text: 'O rei tomba e a batida se espalha pelo tabuleiro.',
+        title: 'Peças que deslizam',
+        text: 'Os lances andam até a casa, dá para arrastar e soltar, e o botão direito desenha setas no tabuleiro.',
+      },
+      {
+        kind: 'better',
+        title: 'Xeque-mate de cinema',
+        text: 'No mate, a tela vira um edit em preto e branco, com zoom no rei que caiu e o nome de quem ganhou.',
       },
     ],
     post: `**Sintonia 3.17.0 · Privacidade, pausa e xadrez com o robô**
@@ -82,7 +87,8 @@ export const RELEASES: Release[] = [
 **Xadrez**
 • Jogue contra o **Chiado**, o robô da casa, no nível fácil, médio ou difícil. Fica no **Início** e em **Jogos**, na sala de voz. Dá para voltar o lance, fechar e continuar depois.
 • As partidas terminadas, na sala ou contra o robô, ficam em **Minhas partidas**. Reveja lance por lance.
-• No xeque-mate, o rei tomba e a batida se espalha pelo tabuleiro.`,
+• As peças deslizam até a casa. Dá para arrastar e soltar, e o botão direito desenha setas e círculos para pensar em voz alta.
+• No xeque-mate, a tela vira um **edit**: preto e branco, zoom no rei que tombou, três batidas e o nome de quem ganhou. Clique para pular.`,
   },
   {
     version: '3.16.1',

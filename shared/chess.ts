@@ -314,6 +314,30 @@ export function san(p: Position, m: Move): string {
   return s;
 }
 
+/** Letras da notação dos livros (inglês) para as nossas. */
+const EN: Record<string, string> = { K: 'R', Q: 'D', R: 'T', B: 'B', N: 'C' };
+
+/** Lê um lance escrito em notação inglesa ("Nf3", "exd5", "O-O", "e8=Q+"), o jeito que livros e sites escrevem. */
+export function fromSan(p: Position, text: string): Move | null {
+  const clean = text.replace(/[+#!?]/g, '').replace(/0/g, 'O').trim();
+  const ours = clean.replace(/^[KQRBN]/, (c) => EN[c]!).replace(/=([QRBN])$/, (_, c: string) => `=${EN[c]}`);
+  return legalMoves(p).find((m) => san(p, m).replace(/[+#]/g, '') === ours) ?? null;
+}
+
+/** Joga uma sequência em notação inglesa ("e4 e5 Nf3"). null se algum lance não vale. */
+export function playSan(line: string, fen = START_FEN): { pos: Position; moves: Move[]; uci: string[] } | null {
+  let pos = parseFen(fen);
+  if (!pos) return null;
+  const moves: Move[] = [];
+  for (const word of line.split(/\s+/).filter((w) => w && !/^\d+\.+$/.test(w))) {
+    const m = fromSan(pos, word.replace(/^\d+\.+/, ''));
+    if (!m) return null;
+    moves.push(m);
+    pos = makeMove(pos, m);
+  }
+  return { pos, moves, uci: moves.map(toUci) };
+}
+
 // -------------------------------------------------------------- fim ----
 export type Outcome = 'mate' | 'stalemate' | 'material' | 'fifty' | 'repetition';
 

@@ -3,7 +3,7 @@
 // são fixas (brancas claras, pretas escuras) para não trocarem com o tema;
 // o tabuleiro é que segue o tema.
 
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 
 const PATHS: Record<string, ReactNode> = {
   p: (
@@ -63,10 +63,10 @@ export function pieceName(piece: string) {
   return `${NAMES[kind]} ${white ? (fem ? 'branca' : 'branco') : fem ? 'preta' : 'preto'}`;
 }
 
-export function Piece({ piece, className = '' }: { piece: string; className?: string }) {
+export function Piece({ piece, className = '', style }: { piece: string; className?: string; style?: CSSProperties }) {
   const white = piece === piece.toUpperCase();
   return (
-    <svg className={`piece ${white ? 'is-white' : 'is-black'} ${className}`} viewBox="0 0 45 45" aria-hidden="true" focusable="false">
+    <svg className={`piece ${white ? 'is-white' : 'is-black'} ${className}`} style={style} viewBox="0 0 45 45" aria-hidden="true" focusable="false">
       {PATHS[piece.toLowerCase()]}
     </svg>
   );

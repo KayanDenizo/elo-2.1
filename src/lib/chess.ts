@@ -7,7 +7,7 @@ import type { ChessClock, ChessGame, ID, VoiceState } from '../../shared/protoco
 import { againBot, BOT_ID, BOT_NAME, closeBot, isBot, moveBot } from './chessBot.ts';
 import { settings } from './settings.ts';
 import { send } from './socket.ts';
-import { play } from './sounds.ts';
+import { editFx, play } from './sounds.ts';
 import { get, onServerEvent, openModal, roomName, toast, useStore, voiceIn } from './store.ts';
 import { bringToFront } from './window.ts';
 
@@ -154,7 +154,10 @@ export function startChess() {
       if (g.phase === 'over' && g.result) {
         const { winner } = g.result;
         // no mate, o rei cai primeiro
-        setTimeout(() => play(winner === null ? 'rpsDraw' : winner === seat ? 'rpsChampion' : 'rpsDefeat'), g.result.reason === 'mate' ? 900 : 0);
+        setTimeout(() => {
+          if (performance.now() < editFx.until) return;
+          play(winner === null ? 'rpsDraw' : winner === seat ? 'rpsChampion' : 'rpsDefeat');
+        }, g.result.reason === 'mate' ? 900 : 0);
       }
       return;
     }

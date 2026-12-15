@@ -76,7 +76,9 @@ function whoosh(c: AudioContext, at: number, dur: number, from: number, to: numb
 export type Sound = 'join' | 'leave' | 'selfJoin' | 'selfLeave' | 'mute' | 'unmute' | 'message' | 'mention' | 'live' | 'liveEnd' | 'portal' | RpsSound | ChessSound | SnakeSound;
 /** Pedra, papel e tesoura. */
 export type RpsSound = 'rpsInvite' | 'rpsPick' | 'rpsShake' | 'rpsWin' | 'rpsLose' | 'rpsDraw' | 'rpsChampion' | 'rpsDefeat';
-export type ChessSound = 'chessMove' | 'chessCapture' | 'chessCheck' | 'chessMate';
+export type ChessSound = 'chessMove' | 'chessCapture' | 'chessCheck' | 'chessMate' | 'chessEdit';
+/** Enquanto o edit do xeque-mate roda na tela, ele é a trilha: a vinheta de vitória espera. */
+export const editFx = { until: 0 };
 export type SnakeSound = 'snakeEat' | 'snakeCrash';
 
 /** Ruído branco (para whoosh, lâmina, poeira). */
@@ -272,6 +274,77 @@ export function ringTone(kind: 'in' | 'out'): () => void {
   };
 }
 
+/**
+ * A trilha do edit do xeque-mate (4,4 s, casada com o CSS em chess-room.css):
+ * três pancadas graves nos cortes de câmera, uma subida de ruído antes da
+ * terceira, um zumbido grave segurando o fim e a fita parando.
+ */
+function editTrack(c: AudioContext, t: number) {
+  const out = c.createGain();
+  out.gain.value = 0.9;
+  out.connect(c.destination);
+  const boom = (at: number, size: number) => {
+    const osc = c.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(150, at);
+    osc.frequency.exponentialRampToValueAtTime(40, at + 0.45);
+    osc.connect(env(c, at, 0.004, 0.75, 0.34 * size)).connect(out);
+    osc.start(at);
+    osc.stop(at + 0.8);
+    const n = noise(c, 0.16);
+    const lp = c.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 900;
+    n.connect(lp).connect(env(c, at, 0.002, 0.14, 0.22 * size)).connect(out);
+    n.start(at);
+    n.stop(at + 0.17);
+    blip(c, at, 1250, 0.018, 0.05 * size, 'square');
+  };
+  boom(t + 0.44, 0.8);
+  boom(t + 1.05, 0.95);
+  // subida antes da terceira
+  const rise = noise(c, 0.62);
+  const bp = c.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.Q.value = 3;
+  bp.frequency.setValueAtTime(380, t + 1.05);
+  bp.frequency.exponentialRampToValueAtTime(5200, t + 1.66);
+  const rg = c.createGain();
+  rg.gain.setValueAtTime(0, t + 1.05);
+  rg.gain.linearRampToValueAtTime(0.11, t + 1.63);
+  rg.gain.linearRampToValueAtTime(0, t + 1.67);
+  rise.connect(bp).connect(rg).connect(out);
+  rise.start(t + 1.05);
+  rise.stop(t + 1.68);
+  boom(t + 1.67, 1.2);
+  // o zumbido grave que segura a imagem parada
+  const lp = c.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = 260;
+  const hum = c.createGain();
+  hum.gain.setValueAtTime(0, t + 1.7);
+  hum.gain.linearRampToValueAtTime(0.05, t + 2.1);
+  hum.gain.setValueAtTime(0.05, t + 3.6);
+  hum.gain.linearRampToValueAtTime(0, t + 4.0);
+  lp.connect(hum).connect(out);
+  for (const f of [55, 55.7, 82.4]) {
+    const o = c.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.value = f;
+    o.connect(lp);
+    o.start(t + 1.7);
+    o.stop(t + 4.05);
+  }
+  // a fita parando
+  const stop = c.createOscillator();
+  stop.type = 'triangle';
+  stop.frequency.setValueAtTime(220, t + 3.85);
+  stop.frequency.exponentialRampToValueAtTime(36, t + 4.3);
+  stop.connect(env(c, t + 3.85, 0.01, 0.45, 0.07)).connect(out);
+  stop.start(t + 3.85);
+  stop.stop(t + 4.35);
+}
+
 export function play(sound: Sound, effect: VoiceEffect = 'portal') {
   const s = settings();
   if ((sound === 'join' || sound === 'leave' || sound === 'selfJoin' || sound === 'selfLeave') && !s.soundJoinLeave) return;
@@ -399,5 +472,8 @@ export function play(sound: Sound, effect: VoiceEffect = 'portal') {
       if (sound === 'chessCheck') blip(c, t + 0.06, 1319, 0.16, 0.05, 'sine');
       break;
     }
+    case 'chessEdit':
+      editTrack(c, t);
+      break;
   }
 }

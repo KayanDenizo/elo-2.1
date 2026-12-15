@@ -25,6 +25,7 @@ import './styles/reply.css';
 import './styles/commands.css';
 import './styles/snake.css';
 import './styles/chess-room.css';
+import './styles/academy.css';
 import './styles/privacy.css';
 import { startShortcuts } from './lib/shortcuts.ts';
 import { watchShift } from './lib/shiftHeld.ts';
@@ -40,6 +41,7 @@ import { startNotifications } from './lib/notify.ts';
 import { startOverlayBridge } from './lib/overlay.ts';
 import { startDj } from './lib/radioDj.ts';
 import { startRps } from './lib/rps.ts';
+import { watchChessRole } from './lib/academy.ts';
 import { startChess } from './lib/chess.ts';
 import { startSnake } from './lib/snake.ts';
 import { startSpotifySync } from './lib/spotify.ts';
@@ -69,6 +71,7 @@ startDj();
 startFx();
 startRps();
 startChess();
+watchChessRole();
 startSnake();
 
 createRoot(document.getElementById('root')!).render(

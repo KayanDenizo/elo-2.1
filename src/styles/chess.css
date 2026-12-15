@@ -35,9 +35,6 @@
   width: var(--board);
   height: var(--board);
   align-self: center;
-  display: grid;
-  grid-template-columns: repeat(8, 1fr);
-  grid-template-rows: repeat(8, 1fr);
   border-radius: 10px;
   overflow: hidden;
   box-shadow:
@@ -46,6 +43,13 @@
     0 24px 48px -18px rgba(0, 0, 0, 0.7);
   user-select: none;
   touch-action: none;
+}
+.chess-grid {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  grid-template-rows: repeat(8, 1fr);
 }
 .sq {
   position: relative;
@@ -106,8 +110,108 @@
   box-shadow: inset 0 0 0 4px color-mix(in srgb, var(--brand) 85%, transparent);
 }
 .chess-board.is-my-turn .sq.is-target:hover,
-.chess-board.is-my-turn .sq.is-capture:hover {
+.chess-board.is-my-turn .sq.is-capture:hover,
+.sq.is-hover {
   background: color-mix(in oklab, var(--brand) 50%, var(--sq-dark));
+}
+/* arrastando: a casa embaixo do dedo/mouse ganha uma moldura */
+.sq.is-hover {
+  box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--paper-1) 75%, transparent);
+}
+.chess-board.is-dragging,
+.chess-board.is-dragging .sq {
+  cursor: grabbing;
+}
+/* casas marcadas pela Academia: certo, errado, dica */
+.sq.is-mark-good {
+  box-shadow: inset 0 0 0 4px color-mix(in srgb, var(--online) 85%, transparent);
+}
+.sq.is-mark-bad {
+  box-shadow: inset 0 0 0 4px color-mix(in srgb, var(--signal) 85%, transparent);
+}
+.sq.is-mark-hint,
+.sq.is-mark-ring {
+  box-shadow: inset 0 0 0 4px color-mix(in srgb, var(--brand) 80%, transparent);
+}
+.sq-star {
+  width: 52%;
+  height: 52%;
+  fill: #f2c94c;
+  stroke: #6b4e00;
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.3));
+  pointer-events: none;
+  animation: star-in 420ms var(--ease-spring) both;
+}
+@keyframes star-in {
+  from {
+    transform: scale(0.3) rotate(-40deg);
+    opacity: 0;
+  }
+}
+/* setas: as do motor e as que a pessoa desenha com o botão direito */
+.chess-arrows {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 4;
+  pointer-events: none;
+  overflow: visible;
+}
+.chess-arrows line {
+  stroke-width: 0.16;
+  stroke-linecap: round;
+  opacity: 0.82;
+}
+.chess-arrows circle {
+  fill: none;
+  stroke-width: 0.07;
+  opacity: 0.85;
+}
+.chess-arrows marker path {
+  stroke: none;
+}
+.chess-arrows .is-brand {
+  stroke: var(--brand);
+  fill: var(--brand);
+}
+.chess-arrows .is-alt {
+  stroke: color-mix(in srgb, var(--brand) 55%, #8aa0ff);
+  fill: color-mix(in srgb, var(--brand) 55%, #8aa0ff);
+  opacity: 0.55;
+}
+.chess-arrows .is-good {
+  stroke: #3fbf7f;
+  fill: #3fbf7f;
+}
+.chess-arrows .is-bad {
+  stroke: #e5484d;
+  fill: #e5484d;
+}
+.chess-arrows .is-hint {
+  stroke: #f2c94c;
+  fill: #f2c94c;
+}
+.chess-arrows .is-user {
+  stroke: #f08c2e;
+  fill: #f08c2e;
+}
+/* errou o lance: o tabuleiro balança */
+.chess-board.is-wrong {
+  animation: board-no 380ms var(--ease-out);
+}
+@keyframes board-no {
+  20% {
+    transform: translateX(-7px);
+  }
+  45% {
+    transform: translateX(6px);
+  }
+  70% {
+    transform: translateX(-3px);
+  }
 }
 .sq-rank,
 .sq-file {
@@ -167,16 +271,38 @@
   stroke: #c9d2c8;
 }
 .piece.is-lifted {
-  opacity: 0.3;
+  opacity: 0.25;
+}
+/* o lance que acabou de acontecer: a peça desliza da casa de onde veio
+   (--dx/--dy em casas; a peça ocupa 86% da casa, daí o 116,28%) */
+.piece.is-sliding {
+  position: relative;
+  z-index: 3;
+  animation: piece-slide 210ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+@keyframes piece-slide {
+  from {
+    transform: translate(calc(var(--dx, 0) * 116.28%), calc(var(--dy, 0) * 116.28%));
+  }
+}
+/* a peça capturada some embaixo da que chegou */
+.piece.is-taken {
+  position: absolute;
+  inset: 7%;
+  animation: piece-taken 260ms 90ms ease-in both;
+}
+@keyframes piece-taken {
+  to {
+    opacity: 0;
+    transform: scale(0.6);
+  }
 }
 .chess-ghost {
   position: fixed;
   z-index: 300;
-  width: 72px;
-  height: 72px;
   display: grid;
   place-items: center;
-  transform: translate(-50%, -55%) scale(1.08);
+  transform: translate(-50%, -50%) scale(1.14);
   pointer-events: none;
 }
 .chess-ghost .piece {

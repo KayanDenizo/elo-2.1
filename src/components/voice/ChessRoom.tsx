@@ -1,30 +1,42 @@
 // Xadrez sem precisar de sala: jogar contra o robô e rever as partidas que
 // ficaram guardadas, lance por lance.
-import { ArrowLeft, CaretLeft, CaretRight, Pause, Play, SkipBack, SkipForward } from '@phosphor-icons/react';
+import { ArrowLeft, CaretLeft, CaretRight, MagnifyingGlass, Pause, Play, SkipBack, SkipForward } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
 import { fromUci, inCheck, makeMove, parseFen, START_FEN, toFen, type Color } from '../../../shared/chess.ts';
 import { BOT_LEVELS, type BotLevel } from '../../../shared/chessBot.ts';
 import type { ChessGame, ChessRecord } from '../../../shared/protocol.ts';
+import { analyseRecord, useChessRole } from '../../lib/academy.ts';
 import { RESULT_TEXT } from '../../lib/chess.ts';
 import { BOT_ID, BOT_LEVEL_LABEL, BOT_NAME, loadChessGames, resumeBot, startBot, useBot } from '../../lib/chessBot.ts';
 import { fmtDate, plural } from '../../lib/format.ts';
 import { play } from '../../lib/sounds.ts';
 import { get, nameOf, toast, useStore, type Modal as ModalState } from '../../lib/store.ts';
+import { Academy } from '../academy/Academy.tsx';
 import { Avatar, Button, IconButton, Modal, Segmented, Slider } from '../ui/index.tsx';
 import { BotFace } from './BotFace.tsx';
 import { Board, ChessTable, MoveList, PlayerBar } from './Chess.tsx';
 import { Piece } from './ChessPieces.tsx';
 
 export function ChessRoom({ modal, onClose }: { modal: Extract<ModalState, { kind: 'chess' }>; onClose: () => void }) {
-  const [tab, setTab] = useState<'bot' | 'games'>(modal.replay ? 'games' : (modal.tab ?? 'bot'));
+  // a Academia é o segredo de quem tem o cargo "xadrez"
+  const academy = useChessRole();
+  const [tab, setTab] = useState<'bot' | 'games' | 'academy'>(modal.replay ? 'games' : modal.tab === 'academy' && !academy ? 'bot' : (modal.tab ?? 'bot'));
   const [replay, setReplay] = useState<ChessRecord | null>(modal.replay ?? null);
   const game = useBot((s) => s.game);
   useEffect(resumeBot, []);
+  useEffect(() => {
+    if (!academy && tab === 'academy') setTab('bot');
+  }, [academy, tab]);
+  const study = (r: ChessRecord, title: string) => {
+    analyseRecord(r, get().me?.id, title);
+    setReplay(null);
+    setTab('academy');
+  };
 
   return (
-    <Modal title="Xadrez" onClose={onClose} width={940} className="chess-modal">
+    <Modal title="Xadrez" onClose={onClose} width={tab === 'academy' && !replay ? 1120 : 940} className={`chess-modal${tab === 'academy' && !replay ? ' is-academy' : ''}`}>
       {replay ? (
-        <Replay key={replay.id} game={replay} onBack={() => setReplay(null)} />
+        <Replay key={replay.id} game={replay} onBack={() => setReplay(null)} onStudy={academy ? study : undefined} />
       ) : (
         <>
           <Segmented
@@ -34,9 +46,12 @@ export function ChessRoom({ modal, onClose }: { modal: Extract<ModalState, { kin
             options={[
               { value: 'bot', label: 'Contra o robô' },
               { value: 'games', label: 'Minhas partidas' },
+              ...(academy ? [{ value: 'academy' as const, label: 'Academia' }] : []),
             ]}
           />
-          {tab === 'games' ? (
+          {tab === 'academy' && academy ? (
+            <Academy />
+          ) : tab === 'games' ? (
             <Games onOpen={setReplay} />
           ) : game ? (
             <div className="chess-room">
@@ -156,7 +171,7 @@ function Games({ onOpen }: { onOpen: (g: ChessRecord) => void }) {
 }
 
 // ------------------------------------------------------------------- rever --
-function Replay({ game: r, onBack }: { game: ChessRecord; onBack: () => void }) {
+function Replay({ game: r, onBack, onStudy }: { game: ChessRecord; onBack: () => void; onStudy?: (r: ChessRecord, title: string) => void }) {
   const me = useStore((s) => s.me?.id);
   const steps = useMemo(() => {
     let p = parseFen(START_FEN)!;
@@ -230,6 +245,11 @@ function Replay({ game: r, onBack }: { game: ChessRecord; onBack: () => void }) 
             <MoveList game={{ ...view, moves: r.moves }} ply={ply} onPick={(n) => go(n)} />
             <div className="chess-status">
               <p>{r.winner === null ? 'Empate' : r.winner === 'w' ? 'Brancas ganharam' : 'Pretas ganharam'}: {RESULT_TEXT[r.reason] ?? r.reason}.</p>
+              {onStudy && (
+                <Button size="sm" icon={<MagnifyingGlass size={15} weight="bold" />} onClick={() => onStudy(r, `Partida de ${fmtDate(r.endedAt)}`)}>
+                  Analisar com o Stockfish
+                </Button>
+              )}
             </div>
             <PlayerBar game={view} seat={down} where="bottom" level={r.level} />
             <div className="chess-controls chess-replay">

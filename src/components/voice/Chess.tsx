@@ -3,24 +3,9 @@
 // partida. As regras e o relógio ficam no servidor; aqui só se mostra e se
 // manda o lance.
 import { ArrowLeft, ArrowUUpLeft, Eye, Flag, Handshake, X } from '@phosphor-icons/react';
-import { useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKey, type PointerEvent as ReactPointer } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState, type CSSProperties } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import {
-  colorOf,
-  fromUci,
-  inCheck,
-  kingSquare,
-  legalMoves,
-  makeMove,
-  parseFen,
-  san,
-  squareIndex,
-  squareName,
-  START_FEN,
-  toUci,
-  type Move,
-  type Promo,
-} from '../../../shared/chess.ts';
+import { fromUci, inCheck, kingSquare, makeMove, parseFen, san, squareIndex, START_FEN, toUci, type Move } from '../../../shared/chess.ts';
 import type { BotLevel } from '../../../shared/chessBot.ts';
 import { CHESS_TIMES, type ChessGame, type ID } from '../../../shared/protocol.ts';
 import {
@@ -42,11 +27,14 @@ import {
   useChessOthers,
 } from '../../lib/chess.ts';
 import { BOT_ID, BOT_LEVEL_LABEL, isBot, recordOf, resignBot, undoBot, useBot } from '../../lib/chessBot.ts';
+import { plural } from '../../lib/format.ts';
 import { usePresence } from '../../lib/motion.ts';
+import { editFx, play } from '../../lib/sounds.ts';
 import { get, openChannel, openModal, roomName, useStore } from '../../lib/store.ts';
 import { Avatar, Button } from '../ui/index.tsx';
 import { BotFace } from './BotFace.tsx';
-import { Piece, pieceName } from './ChessPieces.tsx';
+import { BoardView } from './ChessBoard.tsx';
+import { Piece } from './ChessPieces.tsx';
 
 type Seat = 0 | 1;
 const serverNow = () => Date.now() + get().clockOffset;
@@ -99,202 +87,107 @@ export function ChessTable({ game }: { game: ChessGame }) {
 }
 
 // ------------------------------------------------------------ tabuleiro ---
+/** Quanto dura o edit do xeque-mate (o CSS usa o mesmo número). */
+const EDIT_MS = 4400;
+
+/**
+ * A câmera do edit gira em volta do rei e o puxa para o meio da tela, até
+ * onde dá sem mostrar a borda do tabuleiro (um rei no canto fica perto do
+ * canto). Um deslocamento para cada zoom do edit: 1,45×, 2× e 2,6×.
+ */
+function editCamera(kx: number, ky: number): CSSProperties {
+  const style: Record<string, string> = { '--kx': `${kx * 100}%`, '--ky': `${ky * 100}%` };
+  const pull = (k: number, s: number) => Math.min((s - 1) * k * 0.88, Math.max(-(s - 1) * (1 - k) * 0.88, 0.5 - k));
+  [1.45, 2, 2.6].forEach((s, i) => {
+    style[`--tx${i + 1}`] = `${(pull(kx, s) * 100).toFixed(2)}%`;
+    style[`--ty${i + 1}`] = `${(pull(ky, s) * 100).toFixed(2)}%`;
+  });
+  return style as CSSProperties;
+}
+
 export function Board({ game, perspective, interactive }: { game: ChessGame; perspective: 'w' | 'b'; interactive: boolean }) {
   const real = useMemo(() => parseFen(game.fen) ?? parseFen(START_FEN)!, [game.fen]);
   // lance mandado e ainda não confirmado: já aparece no tabuleiro
   const [pending, setPending] = useState<{ n: number; move: Move } | null>(null);
   useEffect(() => setPending(null), [game.moves.length, game.id]);
-  const pos = pending && pending.n === game.moves.length ? makeMove(real, pending.move) : real;
+  const waiting = pending && pending.n === game.moves.length ? pending.move : null;
+  const pos = useMemo(() => (waiting ? makeMove(real, waiting) : real), [real, waiting]);
+  const myTurn = interactive && !waiting && pos.turn === perspective;
 
-  const myTurn = interactive && !pending && pos.turn === perspective;
-  const moves = useMemo(() => (myTurn ? legalMoves(pos) : []), [myTurn, pos]);
-  const [selected, setSelected] = useState<number | null>(null);
-  const [promo, setPromo] = useState<{ from: number; to: number } | null>(null);
-  const [cursor, setCursor] = useState(() => squareIndex(perspective === 'w' ? 'e2' : 'e7'));
-  useEffect(() => {
-    setSelected(null);
-    setPromo(null);
-  }, [game.moves.length, game.phase]);
-
-  const last = game.moves.at(-1);
-  const lastFrom = last ? squareIndex(last.slice(0, 2)) : -1;
-  const lastTo = last ? squareIndex(last.slice(2, 4)) : -1;
-  const checkSq = inCheck(pos) ? kingSquare(pos, pos.turn) : -1;
-  const targets = selected === null ? [] : moves.filter((m) => m.from === selected);
-  // fim: o rei de quem perdeu tomba; no mate, a batida se espalha pelo tabuleiro
+  const lastUci = waiting ? toUci(waiting) : game.moves.at(-1);
+  const last = lastUci ? { from: squareIndex(lastUci.slice(0, 2)), to: squareIndex(lastUci.slice(2, 4)) } : null;
+  // fim: o rei de quem perdeu tomba; no mate, entra o edit
   const how = game.phase === 'over' ? game.result?.reason : undefined;
-  const loser = game.result?.winner == null ? null : colorOfSeat(game, game.result.winner === 0 ? 1 : 0);
-  const fallen = loser && (how === 'mate' || how === 'resign') ? kingSquare(pos, loser) : -1;
+  const winnerSeat = game.result?.winner ?? null;
+  const loser = winnerSeat === null ? null : colorOfSeat(game, winnerSeat === 0 ? 1 : 0);
+  const fallenSq = loser && (how === 'mate' || how === 'resign') ? kingSquare(pos, loser) : -1;
   // só anima se eu vi acabar: abrir de novo a partida acabada já mostra o rei caído
   const wasPlaying = useRef(game.phase === 'play');
   const live = wasPlaying.current && game.phase === 'over';
-  const [plate, setPlate] = useState(false);
+  const [edit, setEdit] = useState<string | null>(null);
   useEffect(() => {
     if (game.phase === 'play') {
       wasPlaying.current = true;
-      setPlate(false);
+      setEdit(null);
       return;
     }
     if (!wasPlaying.current || how !== 'mate') return;
-    setPlate(true);
-    const t = setTimeout(() => setPlate(false), 4200);
+    setEdit(`${game.id}:${game.moves.length}`);
+    editFx.until = performance.now() + EDIT_MS;
+    play('chessEdit');
+    const t = setTimeout(() => setEdit(null), EDIT_MS);
     return () => clearTimeout(t);
   }, [game.phase, game.id, how]);
-  const reach = (sq: number) => Math.max(Math.abs((sq >> 3) - (fallen >> 3)), Math.abs((sq & 7) - (fallen & 7)));
-
-  const mine = (sq: number) => Boolean(pos.board[sq]) && colorOf(pos.board[sq]!) === perspective;
+  const winner = useStore((s) => (winnerSeat === null ? '' : playerName(s, game.players[winnerSeat], '')));
 
   const commit = (m: Move) => {
     if (!moveChess(game, toUci(m))) return;
     setPending({ n: game.moves.length, move: m });
-    setSelected(null);
-    setPromo(null);
-  };
-  const tryMove = (from: number, to: number) => {
-    const options = moves.filter((m) => m.from === from && m.to === to);
-    if (!options.length) {
-      setSelected(mine(to) && to !== from ? to : null);
-      return;
-    }
-    if (options.some((m) => m.promo)) setPromo({ from, to });
-    else commit(options[0]);
-  };
-  const click = (sq: number) => {
-    if (!myTurn) return;
-    setCursor(sq);
-    if (selected !== null && selected !== sq && targets.some((m) => m.to === sq)) return tryMove(selected, sq);
-    setSelected(mine(sq) && selected !== sq ? sq : null);
   };
 
-  // arrastar a peça
-  const drag = useRef<{ from: number; x: number; y: number; moved: boolean } | null>(null);
-  const [ghost, setGhost] = useState<{ piece: string; x: number; y: number } | null>(null);
-  const suppressClick = useRef(false);
-  const onPointerDown = (e: ReactPointer, sq: number) => {
-    if (!myTurn || !mine(sq) || e.button !== 0) return;
-    drag.current = { from: sq, x: e.clientX, y: e.clientY, moved: false };
-    const onMove = (ev: PointerEvent) => {
-      const d = drag.current;
-      if (!d) return;
-      if (!d.moved && Math.hypot(ev.clientX - d.x, ev.clientY - d.y) < 5) return;
-      d.moved = true;
-      setSelected(d.from);
-      setGhost({ piece: pos.board[d.from]!, x: ev.clientX, y: ev.clientY });
-    };
-    const onUp = (ev: PointerEvent) => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      const d = drag.current;
-      drag.current = null;
-      setGhost(null);
-      if (!d?.moved) return;
-      suppressClick.current = true;
-      const el = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest<HTMLElement>('[data-sq]');
-      if (el) tryMove(d.from, Number(el.dataset.sq));
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-  };
-
-  // teclado: setas andam pelas casas (no sentido de quem olha), Enter joga
-  const refs = useRef<(HTMLButtonElement | null)[]>([]);
-  const onKey = (e: ReactKey, sq: number) => {
-    const flip = perspective === 'b' ? -1 : 1;
-    const step: Record<string, number> = { ArrowUp: -8 * flip, ArrowDown: 8 * flip, ArrowLeft: -1 * flip, ArrowRight: 1 * flip };
-    if (e.key === 'Escape') {
-      setSelected(null);
-      return;
-    }
-    if (!(e.key in step)) return;
-    e.preventDefault();
-    const next = sq + step[e.key];
-    const sameRow = e.key === 'ArrowLeft' || e.key === 'ArrowRight' ? next >> 3 === sq >> 3 : true;
-    if (next < 0 || next > 63 || !sameRow) return;
-    setCursor(next);
-    refs.current[next]?.focus();
-  };
-
-  const order = perspective === 'w' ? [...Array(64).keys()] : [...Array(64).keys()].reverse();
-
+  const king = fallenSq >= 0 ? fallenSq : last?.to ?? 36;
+  const kv = { x: perspective === 'w' ? king & 7 : 7 - (king & 7), y: perspective === 'w' ? king >> 3 : 7 - (king >> 3) };
   return (
-    <div className={`chess-board${myTurn ? ' is-my-turn' : ''}${live && how === 'mate' ? ' is-mate' : ''}`} role="group" aria-label={`Tabuleiro${myTurn ? ', sua vez. Setas andam pelas casas, Enter escolhe' : ''}`}>
-      {order.map((sq, i) => {
-        const r = sq >> 3;
-        const f = sq & 7;
-        const piece = pos.board[sq];
-        const target = targets.find((m) => m.to === sq);
-        const name = squareName(sq);
-        const label = `${name}, ${piece ? pieceName(piece) : 'vazia'}${target ? ', pode jogar aqui' : ''}${selected === sq ? ', selecionada' : ''}`;
-        return (
-          <button
-            key={sq}
-            ref={(el) => {
-              refs.current[sq] = el;
-            }}
-            type="button"
-            data-sq={sq}
-            tabIndex={sq === cursor ? 0 : -1}
-            style={live && how === 'mate' ? ({ '--far': reach(sq) } as CSSProperties) : undefined}
-            aria-label={label}
-            className={[
-              'sq',
-              (r + f) % 2 === 0 ? 'is-light' : 'is-dark',
-              selected === sq && 'is-selected',
-              (sq === lastFrom || sq === lastTo) && 'is-last',
-              sq === checkSq && 'is-check',
-              target && (piece || target.ep ? 'is-capture' : 'is-target'),
-            ]
-              .filter(Boolean)
-              .join(' ')}
-            onPointerDown={(e) => onPointerDown(e, sq)}
-            onClick={() => {
-              if (suppressClick.current) {
-                suppressClick.current = false;
-                return;
-              }
-              click(sq);
-            }}
-            onKeyDown={(e) => onKey(e, sq)}
-          >
-            {i % 8 === 0 && <span className="sq-rank">{8 - r}</span>}
-            {i >= 56 && <span className="sq-file">{'abcdefgh'[f]}</span>}
-            {piece && <Piece piece={piece} className={ghost && selected === sq ? 'is-lifted' : sq === fallen ? (live ? 'is-falling' : 'is-fallen') : ''} />}
-          </button>
-        );
-      })}
-      {promo && (
-        <div className="chess-promo" role="dialog" aria-label="Promover o peão para">
-          <p>Promover para</p>
-          <div>
-            {(['q', 'r', 'b', 'n'] as Promo[]).map((p) => (
-              <button
-                key={p}
-                type="button"
-                aria-label={pieceName(perspective === 'w' ? p.toUpperCase() : p)}
-                onClick={() => {
-                  const m = moves.find((x) => x.from === promo.from && x.to === promo.to && x.promo === p);
-                  if (m) commit(m);
-                }}
-              >
-                <Piece piece={perspective === 'w' ? p.toUpperCase() : p} />
-              </button>
-            ))}
-          </div>
-          <button type="button" className="link-btn" onClick={() => setPromo(null)}>
-            Cancelar
-          </button>
-        </div>
-      )}
-      {plate && (
-        <p className="chess-mate" role="status">
-          Xeque-mate
-        </p>
-      )}
-      {ghost && (
-        <div className="chess-ghost" style={{ left: ghost.x, top: ghost.y } as CSSProperties} aria-hidden="true">
-          <Piece piece={ghost.piece} />
-        </div>
-      )}
+    <BoardView
+      pos={pos}
+      perspective={perspective}
+      movable={myTurn ? perspective : null}
+      onMove={commit}
+      last={last}
+      fallen={fallenSq >= 0 ? { sq: fallenSq, live } : null}
+      ripple={live && how === 'mate' ? fallenSq : null}
+      className={edit ? 'is-edit' : undefined}
+      style={edit ? editCamera((kv.x + 0.5) / 8, (kv.y + 0.5) / 8) : undefined}
+    >
+      {edit && <MateEdit key={edit} winner={winner} moves={Math.ceil(game.moves.length / 2)} onSkip={() => setEdit(null)} />}
+    </BoardView>
+  );
+}
+
+/**
+ * O edit do xeque-mate: preto e branco, granulado, faixas de cinema e três
+ * batidas, cada uma com um corte de câmera para o rei caído. Clique pula.
+ */
+function MateEdit({ winner, moves, onSkip }: { winner: string; moves: number; onSkip: () => void }) {
+  return (
+    <div className="mate-edit" role="status" aria-label={`Xeque-mate. ${winner ? `${winner} venceu` : ''}`} onClick={onSkip}>
+      <i className="edit-grain" aria-hidden="true" />
+      <i className="edit-vignette" aria-hidden="true" />
+      <i className="edit-bar is-top" aria-hidden="true" />
+      <i className="edit-bar is-bottom" aria-hidden="true" />
+      <i className="edit-flash" aria-hidden="true" />
+      <b className="edit-word is-1" aria-hidden="true">
+        Xeque
+      </b>
+      <b className="edit-word is-2" aria-hidden="true">
+        Mate.
+      </b>
+      <b className="edit-word is-3" style={{ '--chars': Math.max(4, (winner || 'Fim').length) } as CSSProperties} aria-hidden="true">
+        {winner || 'Fim'}
+      </b>
+      <small className="edit-sub" aria-hidden="true">
+        {plural(moves, 'lance', 'lances')}. Fim de jogo.
+      </small>
     </div>
   );
 }

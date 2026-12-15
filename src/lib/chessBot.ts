@@ -8,7 +8,7 @@ import type { ChessGame, ChessRecord, ChessResult, ID, PublicUser } from '../../
 import { api } from './api.ts';
 import type { BotAsk } from './chessWorker.ts';
 import ChessWorker from './chessWorker.ts?worker&inline';
-import { play } from './sounds.ts';
+import { editFx, play } from './sounds.ts';
 import { get, useStore } from './store.ts';
 
 export const BOT_ID = 'robo';
@@ -158,7 +158,10 @@ export function resumeBot() {
 /** Acabou: toca e guarda na conta (desistir antes de jogar não conta). */
 function finished(g: ChessGame, level: BotLevel) {
   const { winner } = g.result!;
-  setTimeout(() => play(winner === null ? 'rpsDraw' : winner === 0 ? 'rpsChampion' : 'rpsDefeat'), g.result!.reason === 'mate' ? 900 : 0);
+  setTimeout(() => {
+    if (performance.now() < editFx.until) return; // o edit do mate já é a trilha
+    play(winner === null ? 'rpsDraw' : winner === 0 ? 'rpsChampion' : 'rpsDefeat');
+  }, g.result!.reason === 'mate' ? 900 : 0);
   if (g.moves.length < 2) return;
   api('POST', '/me/chess', { level, color: g.white === 0 ? 'w' : 'b', moves: g.moves }).catch(() => {});
 }

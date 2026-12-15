@@ -81,7 +81,7 @@ export type Modal =
   | { kind: 'delete-account' }
   | { kind: 'whats-new'; releases: string[] }
   /** xadrez fora da sala: contra o robô, ou rever partidas */
-  | { kind: 'chess'; tab?: 'bot' | 'games'; replay?: ChessRecord }
+  | { kind: 'chess'; tab?: 'bot' | 'games' | 'academy'; replay?: ChessRecord }
   | { kind: 'confirm'; title: string; body: string; confirm: string; danger?: boolean; onConfirm: () => unknown }
   | {
       kind: 'crop';

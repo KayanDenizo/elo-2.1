@@ -1159,6 +1159,19 @@ function ConnectionPage() {
       </Block>
       <SpotifyBlock />
       <UpdatesBlock />
+      <Block title="Programas de terceiros">
+        <p className="field-hint">
+          A Academia de xadrez usa o <strong>Stockfish 19</strong> (versão leve para navegador, Stockfish.js), licença GNU GPL versão 3. Ele roda à parte, só no seu aparelho. Código-fonte:{' '}
+          <a href="https://github.com/official-stockfish/Stockfish" target="_blank" rel="noreferrer">
+            github.com/official-stockfish/Stockfish
+          </a>{' '}
+          e{' '}
+          <a href="https://github.com/nmrugg/stockfish.js" target="_blank" rel="noreferrer">
+            github.com/nmrugg/stockfish.js
+          </a>
+          .
+        </p>
+      </Block>
     </Page>
   );
 }
