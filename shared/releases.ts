@@ -32,6 +32,23 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.16.1',
+    at: Date.parse('2026-12-15T18:00:00-03:00'),
+    items: [
+      {
+        kind: 'fix',
+        title: 'Shift + aspas move a sobreposição',
+        text: 'Com a sobreposição em "Sempre fora da Sintonia", o atalho não fazia nada. Agora funciona com o jogo em tela cheia ou em janela sem bordas.',
+      },
+    ],
+    post: `**Sintonia 3.16.1 · Correção na sobreposição**
+
+• Com a sobreposição no modo **Sempre fora da Sintonia**, o \`Shift\` + \`"\` não movia a caixa de quem está na call. Agora move.
+• Vale com o jogo em **tela cheia** ou em **janela sem bordas**. Aperte uma vez para arrastar e de novo para fixar.
+• Fora do jogo, o atalho continua escrevendo aspas normalmente. Para mover nessa hora, use **Configurações → Sobreposição no jogo → Mover**.
+• Só no aplicativo. Atualize quando aparecer o aviso.`,
+  },
+  {
     version: '3.16.0',
     at: Date.parse('2026-12-15T16:39:00-03:00'),
     items: [

@@ -9,8 +9,8 @@
 //   · "tela cheia": a janela da frente é um jogo cobrindo o monitor; ou
 //   · "fora da Sintonia": qualquer janela que não seja a da Sintonia.
 //
-// Mover: Shift+" (a tecla à esquerda do 1) com ela na tela por cima do jogo,
-// ou o botão em Configurações. Ela passa a pegar clique, dá para arrastar, e o
+// Mover: Shift+" (a tecla à esquerda do 1) com ela na tela por cima de um jogo
+// em tela cheia (nos dois modos), ou o botão em Configurações. Ela passa a pegar clique, dá para arrastar, e o
 // mesmo atalho (ou "Pronto") fixa de novo. A posição fica salva nas
 // configurações como fração da tela, presa à borda mais próxima.
 //
@@ -241,8 +241,10 @@ class GameOverlay {
     const mainFocused = Boolean(main && !main.isDestroyed() && main.isFocused());
     const { enabled, when } = this.config;
 
-    // O detector de tela cheia só roda quando pode servir para alguma coisa.
-    const needWatcher = enabled && this.inVoice && when === 'fullscreen';
+    // O detector de tela cheia roda nos dois modos: no "fora da Sintonia" ele não
+    // decide se ela aparece, mas diz quando tem um jogo na frente, que é quando o
+    // Shift+" é dela (fora do jogo a tecla tem que continuar escrevendo aspas).
+    const needWatcher = enabled && this.inVoice;
     if (needWatcher && !this.watcher.running) this.watcher.start();
     if (!needWatcher && this.watcher.running) this.watcher.stop();
 

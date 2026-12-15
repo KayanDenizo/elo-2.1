@@ -1046,7 +1046,7 @@ function OverlayPage() {
                 </Button>
                 <p className="field-hint">
                   {s.overlayPos ? 'Num lugar que você escolheu. ' : ''}
-                  No jogo, aperte <Kbd>Shift</Kbd> + <Kbd>"</Kbd> com a sobreposição na tela para arrastar; aperte de novo para fixar.
+                  Com o jogo em tela cheia ou em janela sem bordas, aperte <Kbd>Shift</Kbd> + <Kbd>"</Kbd> para arrastar; aperte de novo para fixar. Fora do jogo, use o botão.
                 </p>
               </div>
             </div>
