@@ -134,6 +134,10 @@ export const FIRST_WAVE_UNTIL = Date.parse('2027-01-01T00:00:00-03:00');
 export function isFirstWave(createdAt?: number) {
   return typeof createdAt === 'number' && createdAt > 0 && createdAt < FIRST_WAVE_UNTIL;
 }
+/** Mostra o selo: criou a conta a tempo e ninguém tirou. */
+export function hasFirstWave(u: { createdAt?: number; firstWave?: boolean }) {
+  return u.firstWave ?? isFirstWave(u.createdAt);
+}
 
 export type PresenceStatus = 'online' | 'idle' | 'dnd' | 'offline';
 /** tasks: lista de tarefas (marca, risca, como no Notion). No banco é um canal de texto com kind = 'tasks'. */
@@ -189,6 +193,8 @@ export interface PublicUser {
   createdAt: number;
   /** Elo do xadrez (shared/elo.ts); servidor antigo não manda */
   chessElo?: number;
+  /** tem o selo "Primeira turma" (servidor antigo não manda: vale a data da conta) */
+  firstWave?: boolean;
 }
 
 export interface Me extends PublicUser {

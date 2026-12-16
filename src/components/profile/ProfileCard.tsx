@@ -1,8 +1,8 @@
 // Cartão de perfil — o mesmo desenho no modal de perfil e na prévia ao vivo
 // da tela "Minha conta". O que você vê enquanto edita é o que os outros veem.
-import { Camera, ChatCircleDots, ImageSquare, Radio } from '@phosphor-icons/react';
+import { ArrowCounterClockwise, Camera, ChatCircleDots, ImageSquare, Radio, X } from '@phosphor-icons/react';
 import type { CSSProperties, ReactNode } from 'react';
-import { isFirstWave, type PresenceStatus, type PublicUser } from '../../../shared/protocol.ts';
+import { hasFirstWave, isFirstWave, type PresenceStatus, type PublicUser } from '../../../shared/protocol.ts';
 import { Avatar } from '../ui/index.tsx';
 import { CroppedImg } from './Media.tsx';
 
@@ -10,6 +10,7 @@ type CardUser = Pick<PublicUser, 'displayName' | 'username' | 'accent' | 'avatar
   Partial<Pick<PublicUser, 'avatarAnim' | 'banner'>> & {
   statusText?: string;
   createdAt?: number;
+  firstWave?: boolean;
 };
 
 export function ProfileCard({
@@ -19,6 +20,7 @@ export function ProfileCard({
   actions,
   onAvatarClick,
   onBannerClick,
+  onFirstWave,
   children,
   className = '',
 }: {
@@ -32,6 +34,8 @@ export function ProfileCard({
   onAvatarClick?: () => void;
   /** Na edição: clicar no banner troca o banner. */
   onBannerClick?: () => void;
+  /** Só para quem cuida do serviço: tira ou devolve o selo "Primeira turma". */
+  onFirstWave?: (on: boolean) => void;
   children?: ReactNode;
   className?: string;
 }) {
@@ -69,14 +73,27 @@ export function ProfileCard({
         <h2 className="pcard-name">{nick || user.displayName || '…'}</h2>
         {nick && <p className="pcard-realname">{user.displayName}</p>}
         <p className="pcard-handle mono">@{user.username}</p>
-        {isFirstWave(user.createdAt) && (
+        {hasFirstWave(user) ? (
           <p className="pcard-badges">
             <span className="pcard-badge" title="Criou a conta em 2026, quando a Sintonia estava começando.">
               <Radio size={13} weight="fill" />
               Primeira turma
+              {onFirstWave && (
+                <button type="button" className="pcard-badge-x" onClick={() => onFirstWave(false)} title="Tirar o selo (só você vê este botão)" aria-label="Tirar o selo Primeira turma">
+                  <X size={11} weight="bold" />
+                </button>
+              )}
             </span>
           </p>
-        )}
+        ) : onFirstWave && isFirstWave(user.createdAt) ? (
+          // o selo foi tirado: só quem cuida do serviço vê que ele existia, e pode devolver
+          <p className="pcard-badges">
+            <button type="button" className="pcard-badge is-off" onClick={() => onFirstWave(true)} title="Só você vê isto. O selo foi tirado; clique para devolver.">
+              <ArrowCounterClockwise size={12} weight="bold" />
+              Devolver o selo Primeira turma
+            </button>
+          </p>
+        ) : null}
       </div>
       {user.statusText ? (
         <p className="pcard-note" key={user.statusText}>

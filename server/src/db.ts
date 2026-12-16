@@ -38,7 +38,7 @@ import type {
 } from '../../shared/protocol.ts';
 import type { ChatRoll } from '../../shared/commands.ts';
 import type { Stroke } from '../../shared/board.ts';
-import { DEFAULT_PORTAL_COLOR, LIMITS, OPEN_PRIVACY, VOICE_EFFECTS } from '../../shared/protocol.ts';
+import { DEFAULT_PORTAL_COLOR, isFirstWave, LIMITS, OPEN_PRIVACY, VOICE_EFFECTS } from '../../shared/protocol.ts';
 import {
   DEFAULT_BASE_PERMS,
   hasMentions,
@@ -342,6 +342,10 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX board_strokes_channel ON board_strokes(channel_id, created_at);
   `,
+  `
+  -- o selo "Primeira turma" tirado por quem cuida do serviço (ADMIN_USERS)
+  ALTER TABLE users ADD COLUMN first_wave_off INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 /** O que uma mensagem leva além do texto. */
@@ -372,6 +376,8 @@ export interface UserRow {
   terms_version: number;
   terms_at: number | null;
   recovery_hash: string | null;
+  /** 1: quem cuida do serviço tirou o selo "Primeira turma" */
+  first_wave_off: number;
 }
 
 function toMedia(json: string | null | undefined): ProfileMedia | null {
@@ -427,6 +433,7 @@ const toPublicUser = (r: Row): PublicUser => ({
   voiceEffect: (VOICE_EFFECTS as readonly string[]).includes(r.voice_effect) ? (r.voice_effect as VoiceEffect) : 'portal',
   createdAt: r.created_at,
   chessElo: r.chess_elo ?? ELO_START,
+  firstWave: isFirstWave(r.created_at) && !r.first_wave_off,
 });
 
 export const isAdmin = (r: Pick<UserRow, 'username'>) => config.adminUsers.includes(r.username.toLowerCase());
@@ -1860,6 +1867,11 @@ export class Store {
   }
 
   /** Perfil ofensivo: volta ao básico (o nome de usuário continua). */
+  /** Tira (ou devolve) o selo "Primeira turma". */
+  setFirstWaveOff(userId: string, off: boolean) {
+    this.run('UPDATE users SET first_wave_off = ? WHERE id = ?', off ? 1 : 0, userId);
+  }
+
   resetProfile(userId: string) {
     this.run('UPDATE attachments SET message_id = ? WHERE uploader_id = ? AND message_id = ?', oldProfileClaim(userId), userId, profileClaim(userId));
     this.run(

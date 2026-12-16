@@ -4,6 +4,7 @@ import {
   type DeletionPlan,
   type ID,
   type Me,
+  type PublicUser,
   type Report,
   type ReportCategory,
   type ReportKind,
@@ -37,6 +38,19 @@ export async function setBlocked(userId: ID, on: boolean) {
     const { blocked } = await api<{ blocked: ID[] }>(on ? 'PUT' : 'DELETE', `/blocks/${userId}`);
     setState({ blocked });
     toast(on ? `Você bloqueou ${name}. Dá para desfazer em Conta e segurança.` : `Você desbloqueou ${name}.`, 'ok');
+  } catch (err: any) {
+    toast(err.message, 'error');
+  }
+}
+
+// ------------------------------------------------ quem cuida do serviço ---
+/** Tira (ou devolve) o selo "Primeira turma" de alguém. Só para ADMIN_USERS. */
+export async function setFirstWave(userId: ID, on: boolean) {
+  const name = get().users[userId]?.displayName ?? 'a pessoa';
+  try {
+    const { user } = await api<{ user: PublicUser }>('POST', `/admin/users/${userId}/first-wave`, { on });
+    setState((s) => ({ users: { ...s.users, [user.id]: user } }));
+    toast(on ? `${name} tem o selo de novo.` : `Selo tirado de ${name}.`, 'ok');
   } catch (err: any) {
     toast(err.message, 'error');
   }

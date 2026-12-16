@@ -317,6 +317,31 @@ describe('denúncias', () => {
     store.pruneReports(180 * DAY);
     assert.equal(has(), false);
   });
+
+  test('selo "Primeira turma": só quem cuida do serviço tira e devolve, e os outros veem na hora', async () => {
+    const {
+      people: [a, b],
+    } = await group(2);
+    const chefe = await admin();
+    const wa = connect(a.token);
+    await wa.wait('ready');
+    const firstWave = (token: string, on?: boolean, id = b.user.id) => call('POST', `/admin/users/${id}/first-wave`, on === undefined ? {} : { on }, token);
+
+    assert.equal(store.publicUser(b.user.id)!.firstWave, true, 'conta de 2026 tem o selo');
+    assert.equal((await firstWave(a.token, false)).status, 404, 'para os outros a rota não existe');
+    assert.equal((await firstWave(chefe.token, false, 'nao-existe')).status, 404);
+    assert.equal((await firstWave(chefe.token)).status, 400);
+
+    const off = await firstWave(chefe.token, false);
+    assert.equal(off.status, 200);
+    assert.equal(off.json.user.firstWave, false);
+    await wa.wait('user.update', (e) => e.user.id === b.user.id && e.user.firstWave === false);
+    assert.equal(store.publicUser(b.user.id)!.firstWave, false);
+
+    assert.equal((await firstWave(chefe.token, true)).json.user.firstWave, true, 'devolve');
+    await wa.wait('user.update', (e) => e.user.id === b.user.id && e.user.firstWave === true);
+    wa.ws.close();
+  });
 });
 
 describe('conta', () => {
@@ -555,7 +580,7 @@ describe('banco antigo', () => {
 
 /** Volta o banco para antes dos cargos (v7) — e, antes disso, dos canais fechados (v12), da privacidade (v11), dos apelidos e GIFs (v10), dos anúncios (v9) e da foto animada e do banner (v8). */
 function undoRoles(s: Store) {
-  for (const c of ['chess_elo', 'chess_rated']) s.db.exec(`ALTER TABLE users DROP COLUMN ${c}`);
+  for (const c of ['chess_elo', 'chess_rated', 'first_wave_off']) s.db.exec(`ALTER TABLE users DROP COLUMN ${c}`);
   for (const c of ['mate_music', 'mate_image', 'mate_wall']) s.db.exec(`ALTER TABLE servers DROP COLUMN ${c}`);
   s.db.exec('DROP TABLE chess_games');
   s.db.exec('DROP TABLE board_strokes');

@@ -7,7 +7,7 @@ import type { ID } from '../../../shared/protocol.ts';
 import { colorRole } from '../../lib/perms.ts';
 import { MemberRoleChips } from '../modals/RolesEditor.tsx';
 import { fmtDate, PRESENCE_LABEL } from '../../lib/format.ts';
-import { askBlock, setBlocked } from '../../lib/safety.ts';
+import { askBlock, setBlocked, setFirstWave } from '../../lib/safety.ts';
 import { settings, useSettings } from '../../lib/settings.ts';
 import { callThread, openChannel, openModal, openServer, setState, useStore } from '../../lib/store.ts';
 import { useVoice, voice } from '../../lib/voice/engine.ts';
@@ -22,6 +22,8 @@ export function ProfileModal({ onClose, userId }: { onClose: () => void; userId:
   const meId = useStore((s) => s.me?.id);
   const meName = useStore((s) => s.me?.username);
   const isMe = userId === meId;
+  // quem cuida do serviço (ADMIN_USERS) pode tirar o selo "Primeira turma" dos outros
+  const isAdmin = useStore((s) => Boolean(s.me?.isAdmin));
   const shared = useStore(
     useShallow((s) =>
       s.serverOrder
@@ -107,7 +109,7 @@ export function ProfileModal({ onClose, userId }: { onClose: () => void; userId:
 
   return (
     <Modal title={name} onClose={onClose} width={400} className="profile">
-      <ProfileCard user={user} nick={nick} status={status} actions={actions}>
+      <ProfileCard user={user} nick={nick} status={status} actions={actions} onFirstWave={isAdmin && !isMe ? (on) => void setFirstWave(userId, on) : undefined}>
         <p className={`pcard-presence is-${status}`}>
           <i className={`status-dot status-${status} is-inline`} />
           {PRESENCE_LABEL[status]}

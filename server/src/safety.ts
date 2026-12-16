@@ -27,6 +27,7 @@ const schemas = {
     details: z.string().trim().max(LIMITS.reportDetailsMax, `No máximo ${LIMITS.reportDetailsMax} caracteres.`).default(''),
   }),
   ban: z.object({ userId: id, reason: z.string().trim().max(160).default('') }),
+  firstWave: z.object({ on: z.boolean() }),
   resolve: z.object({ remove: z.boolean().default(false), suspend: z.boolean().default(false), reason: z.string().trim().max(200).default('') }),
   passwordOnly: z.object({ password: z.string().min(1) }),
   terms: z.object({ version: z.number().int() }),
@@ -185,6 +186,18 @@ export function mountSafety(app: Hono<Env>, { store, hub, uploads, requireMember
     setImmediate(() => uploads.gc());
     hub.notifyAdmins();
     return c.json({ ok: true, open: store.openReports() });
+  });
+
+  // Tirar (ou devolver) o selo "Primeira turma" de alguém. O botão só aparece
+  // para quem cuida do serviço; para os outros a rota nem existe.
+  app.post('/admin/users/:id/first-wave', async (c) => {
+    const target = store.userById(c.req.param('id'));
+    if (!target) fail(404, 'not_found', 'Essa conta não existe.');
+    const { on } = await body(c, schemas.firstWave);
+    store.setFirstWaveOff(target!.id, !on);
+    const user = store.publicUser(target!.id)!;
+    hub.toUsers(store.audienceOf(target!.id), { t: 'user.update', user });
+    return c.json({ user });
   });
 
   function removeObject(kind: Report['kind'], objectId: string) {
