@@ -32,6 +32,35 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.17.1',
+    at: Date.parse('2026-12-15T23:30:00-03:00'),
+    items: [
+      {
+        kind: 'better',
+        title: 'Xeque-mate virou edit de verdade',
+        text: 'O gráfico de rating subindo até 2785, depois a frase em preto e branco, com trilha nova.',
+      },
+      {
+        kind: 'new',
+        title: 'Sua música no xeque-mate',
+        text: 'Em Configurações, Notificações, escolha uma música sua para o edit. Ela fica só no seu aparelho.',
+      },
+    ],
+    post: `**Sintonia 3.17.1 · O edit do xeque-mate, refeito**
+
+**Primeiro, o gráfico**
+• O rating da partida subindo, com a foto e o nome de cada um. Comer peça e dar xeque fazem a linha subir mais.
+• Quem deu o mate passa todo mundo e chega em 2785.
+
+**Depois, a frase**
+• O tabuleiro em preto e branco, zoom no rei caído e a frase de quem ganhou, com legenda embaixo.
+• Clique em qualquer lugar para pular.
+
+**A música**
+• Trilha nova, feita para o edit.
+• Ou escolha uma música sua em **Configurações > Notificações > Música do xeque-mate** e de onde ela começa. Ela fica só no seu aparelho e só você ouve.`,
+  },
+  {
     version: '3.17.0',
     at: Date.parse('2026-12-15T20:53:00-03:00'),
     items: [

@@ -28,7 +28,9 @@ import { cropToBlob, imageToAvatar, openPicked, pickImage, type PickedImage } fr
 import { shrinkGif } from '../../lib/gif.ts';
 import { usePresence } from '../../lib/motion.ts';
 import { QUALITY, useSettings, type NoiseMode, type StreamQuality } from '../../lib/settings.ts';
-import { play } from '../../lib/sounds.ts';
+import { play, playMateEdit, stopEditTrack, warmMateMusic } from '../../lib/sounds.ts';
+import { MATE_MUSIC_MAX_BYTES, removeMateMusic, saveMateMusic } from '../../lib/mateMusic.ts';
+import { EDIT_MS } from '../voice/MateEdit.tsx';
 import { openModal, setState, toast, useStore, type SettingsSection } from '../../lib/store.ts';
 import { editOverlay, previewOverlay } from '../../lib/overlay.ts';
 import { createDenoiser, DENOISE_SAMPLE_RATE, type Denoiser } from '../../lib/voice/denoise.ts';
@@ -1077,6 +1079,97 @@ function OverlayPage() {
 }
 
 // ------------------------------------------------------- notificações ----
+const mmss = (v: number) => `${Math.floor(v / 60)}:${String(Math.floor(v % 60)).padStart(2, '0')}`;
+
+/**
+ * A trilha do edit do xeque-mate: a da Sintonia ou um trecho de uma música
+ * da pessoa. O arquivo fica só neste aparelho (lib/mateMusic.ts).
+ */
+function MateMusicBlock() {
+  const s = useSettings();
+  const file = useRef<HTMLInputElement>(null);
+  const [length, setLength] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  useEffect(() => {
+    let off = false;
+    warmMateMusic().then((buf) => !off && setLength(buf?.duration ?? null));
+    return () => {
+      off = true;
+    };
+  }, [s.mateMusic, s.mateMusicAt]);
+  useEffect(() => () => stopEditTrack(), []);
+  const pick = async (f: File | undefined) => {
+    if (!f) return;
+    if (f.size > MATE_MUSIC_MAX_BYTES) return toast(`Esse arquivo passa de ${MATE_MUSIC_MAX_BYTES / 1024 / 1024} MB. Escolha uma música menor.`, 'error');
+    setBusy(true);
+    try {
+      await saveMateMusic(f);
+      s.set({ mateMusic: 'minha', mateMusicName: f.name, mateMusicAt: Date.now(), mateMusicStart: 0 });
+      const buf = await warmMateMusic();
+      if (!buf) {
+        s.set({ mateMusic: 'sintonia', mateMusicName: null, mateMusicAt: 0 });
+        await removeMateMusic();
+        toast('Não consegui tocar esse arquivo. Tente um MP3, M4A, OGG ou WAV.', 'error');
+      }
+    } catch {
+      toast('Não deu para guardar a música neste aparelho.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const listen = () => {
+    if (playing) {
+      stopEditTrack();
+      return setPlaying(false);
+    }
+    playMateEdit();
+    setPlaying(true);
+    setTimeout(() => setPlaying(false), EDIT_MS);
+  };
+  const mine = s.mateMusic === 'minha';
+  return (
+    <Block title="Música do xeque-mate">
+      <p className="field-hint">No xeque-mate, a tela vira um edit. Ele vem com uma trilha feita pela Sintonia, ou toca 8 segundos de uma música sua. A música fica só neste aparelho e só você ouve.</p>
+      <Segmented
+        label="Trilha do edit"
+        value={s.mateMusic}
+        onChange={(v) => {
+          stopEditTrack();
+          setPlaying(false);
+          if (v === 'minha' && !s.mateMusicAt) return file.current?.click();
+          s.set({ mateMusic: v });
+        }}
+        options={[
+          { value: 'sintonia', label: 'Da Sintonia' },
+          { value: 'minha', label: 'Uma música minha' },
+        ]}
+      />
+      <input ref={file} type="file" accept="audio/*" hidden onChange={(e) => (pick(e.target.files?.[0]), (e.target.value = ''))} />
+      {mine && s.mateMusicName && (
+        <>
+          <p className="field-hint">
+            Tocando: <strong>{s.mateMusicName}</strong>
+          </p>
+          {length !== null && length > 9 && (
+            <Slider label="Começa em" value={Math.min(s.mateMusicStart, length - 8)} min={0} max={Math.floor(length - 8)} step={0.5} format={mmss} onChange={(v) => s.set({ mateMusicStart: v })} />
+          )}
+        </>
+      )}
+      <div className="row-gap">
+        <Button variant="ghost" onClick={listen}>
+          {playing ? 'Parar' : 'Ouvir'}
+        </Button>
+        {mine && (
+          <Button variant="ghost" loading={busy} onClick={() => file.current?.click()}>
+            {s.mateMusicName ? 'Trocar a música' : 'Escolher a música'}
+          </Button>
+        )}
+      </div>
+    </Block>
+  );
+}
+
 function NotificationsPage() {
   const s = useSettings();
   return (
@@ -1086,6 +1179,7 @@ function NotificationsPage() {
         <Switch label="Mensagens novas" description="Toca quando chega mensagem num canal que você não está olhando." checked={s.soundMessages} onChange={(v) => (s.set({ soundMessages: v }), v && play('message'))} />
         <Switch label="Ligações" description="Toca quando alguém te liga no privado. Em Não perturbe, não toca." checked={s.soundCalls} onChange={(v) => s.set({ soundCalls: v })} />
       </Block>
+      <MateMusicBlock />
       <Block title="Fora do app">
         <Switch
           label="Notificação do sistema"

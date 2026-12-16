@@ -3,11 +3,11 @@
 // partida. As regras e o relógio ficam no servidor; aqui só se mostra e se
 // manda o lance.
 import { ArrowLeft, ArrowUUpLeft, Eye, Flag, Handshake, X } from '@phosphor-icons/react';
-import { useEffect, useMemo, useReducer, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { fromUci, inCheck, kingSquare, makeMove, parseFen, san, squareIndex, START_FEN, toUci, type Move } from '../../../shared/chess.ts';
 import type { BotLevel } from '../../../shared/chessBot.ts';
-import { CHESS_TIMES, type ChessGame, type ID } from '../../../shared/protocol.ts';
+import { CHESS_TIMES, type ChessGame, type ID, type PublicUser } from '../../../shared/protocol.ts';
 import {
   againChess,
   answerChess,
@@ -27,14 +27,14 @@ import {
   useChessOthers,
 } from '../../lib/chess.ts';
 import { BOT_ID, BOT_LEVEL_LABEL, isBot, recordOf, resignBot, undoBot, useBot } from '../../lib/chessBot.ts';
-import { plural } from '../../lib/format.ts';
 import { usePresence } from '../../lib/motion.ts';
-import { editFx, play } from '../../lib/sounds.ts';
+import { editFx, playMateEdit, stopEditTrack, warmMateMusic } from '../../lib/sounds.ts';
 import { get, openChannel, openModal, roomName, useStore } from '../../lib/store.ts';
 import { Avatar, Button } from '../ui/index.tsx';
 import { BotFace } from './BotFace.tsx';
 import { BoardView } from './ChessBoard.tsx';
 import { Piece } from './ChessPieces.tsx';
+import { EDIT_MS, editCamera, MateEdit, QUOTE_AT, type EditPhase } from './MateEdit.tsx';
 
 type Seat = 0 | 1;
 const serverNow = () => Date.now() + get().clockOffset;
@@ -87,24 +87,6 @@ export function ChessTable({ game }: { game: ChessGame }) {
 }
 
 // ------------------------------------------------------------ tabuleiro ---
-/** Quanto dura o edit do xeque-mate (o CSS usa o mesmo número). */
-const EDIT_MS = 4400;
-
-/**
- * A câmera do edit gira em volta do rei e o puxa para o meio da tela, até
- * onde dá sem mostrar a borda do tabuleiro (um rei no canto fica perto do
- * canto). Um deslocamento para cada zoom do edit: 1,45×, 2× e 2,6×.
- */
-function editCamera(kx: number, ky: number): CSSProperties {
-  const style: Record<string, string> = { '--kx': `${kx * 100}%`, '--ky': `${ky * 100}%` };
-  const pull = (k: number, s: number) => Math.min((s - 1) * k * 0.88, Math.max(-(s - 1) * (1 - k) * 0.88, 0.5 - k));
-  [1.45, 2, 2.6].forEach((s, i) => {
-    style[`--tx${i + 1}`] = `${(pull(kx, s) * 100).toFixed(2)}%`;
-    style[`--ty${i + 1}`] = `${(pull(ky, s) * 100).toFixed(2)}%`;
-  });
-  return style as CSSProperties;
-}
-
 export function Board({ game, perspective, interactive }: { game: ChessGame; perspective: 'w' | 'b'; interactive: boolean }) {
   const real = useMemo(() => parseFen(game.fen) ?? parseFen(START_FEN)!, [game.fen]);
   // lance mandado e ainda não confirmado: já aparece no tabuleiro
@@ -124,7 +106,7 @@ export function Board({ game, perspective, interactive }: { game: ChessGame; per
   // só anima se eu vi acabar: abrir de novo a partida acabada já mostra o rei caído
   const wasPlaying = useRef(game.phase === 'play');
   const live = wasPlaying.current && game.phase === 'over';
-  const [edit, setEdit] = useState<string | null>(null);
+  const [edit, setEdit] = useState<{ key: string; phase: EditPhase } | null>(null);
   useEffect(() => {
     if (game.phase === 'play') {
       wasPlaying.current = true;
@@ -132,13 +114,31 @@ export function Board({ game, perspective, interactive }: { game: ChessGame; per
       return;
     }
     if (!wasPlaying.current || how !== 'mate') return;
-    setEdit(`${game.id}:${game.moves.length}`);
+    setEdit({ key: `${game.id}:${game.moves.length}`, phase: 'race' });
     editFx.until = performance.now() + EDIT_MS;
-    play('chessEdit');
-    const t = setTimeout(() => setEdit(null), EDIT_MS);
-    return () => clearTimeout(t);
+    playMateEdit();
+    const cut = setTimeout(() => setEdit((e) => e && { ...e, phase: 'quote' }), QUOTE_AT);
+    const end = setTimeout(() => setEdit(null), EDIT_MS);
+    return () => {
+      clearTimeout(cut);
+      clearTimeout(end);
+      stopEditTrack();
+    };
   }, [game.phase, game.id, how]);
-  const winner = useStore((s) => (winnerSeat === null ? '' : playerName(s, game.players[winnerSeat], '')));
+  useEffect(() => void warmMateMusic(), []);
+  const skip = () => {
+    setEdit(null);
+    stopEditTrack();
+    editFx.until = 0;
+  };
+  // no edit: [quem ganhou, quem perdeu]
+  const order = winnerSeat === null ? ([0, 1] as const) : winnerSeat === 0 ? ([0, 1] as const) : ([1, 0] as const);
+  const names = useStore(useShallow((s) => order.map((seat) => playerName(s, game.players[seat], '…')) as [string, string]));
+  const users = useStore(useShallow((s) => order.map((seat) => s.users[game.players[seat]]) as [PublicUser | undefined, PublicUser | undefined]));
+  const level = useBot((s) => s.level);
+  const faces = order.map((seat, i) =>
+    game.players[seat] === BOT_ID ? <BotFace key={i} level={level} size={64} /> : <Avatar key={i} user={users[i]} size={64} ring="#fff" />,
+  ) as [ReactNode, ReactNode];
 
   const commit = (m: Move) => {
     if (!moveChess(game, toUci(m))) return;
@@ -156,39 +156,13 @@ export function Board({ game, perspective, interactive }: { game: ChessGame; per
       last={last}
       fallen={fallenSq >= 0 ? { sq: fallenSq, live } : null}
       ripple={live && how === 'mate' ? fallenSq : null}
-      className={edit ? 'is-edit' : undefined}
+      className={edit ? `is-edit is-edit-${edit.phase}` : undefined}
       style={edit ? editCamera((kv.x + 0.5) / 8, (kv.y + 0.5) / 8) : undefined}
     >
-      {edit && <MateEdit key={edit} winner={winner} moves={Math.ceil(game.moves.length / 2)} onSkip={() => setEdit(null)} />}
+      {edit && winnerSeat !== null && (
+        <MateEdit key={edit.key} phase={edit.phase} moves={game.moves} winner={colorOfSeat(game, winnerSeat)} names={names} faces={faces} onSkip={skip} />
+      )}
     </BoardView>
-  );
-}
-
-/**
- * O edit do xeque-mate: preto e branco, granulado, faixas de cinema e três
- * batidas, cada uma com um corte de câmera para o rei caído. Clique pula.
- */
-function MateEdit({ winner, moves, onSkip }: { winner: string; moves: number; onSkip: () => void }) {
-  return (
-    <div className="mate-edit" role="status" aria-label={`Xeque-mate. ${winner ? `${winner} venceu` : ''}`} onClick={onSkip}>
-      <i className="edit-grain" aria-hidden="true" />
-      <i className="edit-vignette" aria-hidden="true" />
-      <i className="edit-bar is-top" aria-hidden="true" />
-      <i className="edit-bar is-bottom" aria-hidden="true" />
-      <i className="edit-flash" aria-hidden="true" />
-      <b className="edit-word is-1" aria-hidden="true">
-        Xeque
-      </b>
-      <b className="edit-word is-2" aria-hidden="true">
-        Mate.
-      </b>
-      <b className="edit-word is-3" style={{ '--chars': Math.max(4, (winner || 'Fim').length) } as CSSProperties} aria-hidden="true">
-        {winner || 'Fim'}
-      </b>
-      <small className="edit-sub" aria-hidden="true">
-        {plural(moves, 'lance', 'lances')}. Fim de jogo.
-      </small>
-    </div>
   );
 }
 

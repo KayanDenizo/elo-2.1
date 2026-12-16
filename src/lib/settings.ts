@@ -64,6 +64,13 @@ export interface Settings {
   soundMessages: boolean;
   /** toque de quando ligam para mim no privado */
   soundCalls: boolean;
+  /** a trilha do edit do xeque-mate: a da Sintonia ou uma música da pessoa (lib/mateMusic.ts) */
+  mateMusic: 'sintonia' | 'minha';
+  mateMusicName: string | null;
+  /** quando o arquivo foi escolhido: muda quando troca a música (serve de chave) */
+  mateMusicAt: number;
+  /** de onde a música começa, em segundos */
+  mateMusicStart: number;
   desktopNotifications: boolean;
   flashTaskbar: boolean;
 
@@ -136,6 +143,10 @@ const DEFAULTS: Settings = {
   soundJoinLeave: true,
   soundMessages: true,
   soundCalls: true,
+  mateMusic: 'sintonia',
+  mateMusicName: null,
+  mateMusicAt: 0,
+  mateMusicStart: 0,
   desktopNotifications: true,
   flashTaskbar: true,
 

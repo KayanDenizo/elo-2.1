@@ -1,0 +1,553 @@
+/* ===========================================================================
+   O edit do xeque-mate (components/voice/MateEdit.tsx), 7,8 s em duas partes
+   casadas com a trilha em lib/sounds.ts (editTrack):
+     0,65 s  o gráfico de "rating" subindo, as linhas coloridas e os nomes;
+     3,9 s   o corte: tabuleiro em preto e branco, zoom lento no rei, a frase
+             brilhando e a legenda embaixo; segundo corte em 5,85 s.
+   Tudo em cqw/cqh: o edit cresce e encolhe com o tabuleiro.
+   =========================================================================== */
+.mate-edit {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  overflow: hidden;
+  cursor: pointer;
+  container-type: size;
+  font-family: var(--font-ui);
+  color: #fff;
+}
+.mate-edit i {
+  position: absolute;
+  pointer-events: none;
+}
+
+/* ------------------------------------------------- o tabuleiro por trás --- */
+.chess-board.is-edit-race .chess-grid {
+  animation: edit-race-bg 0.3s 0.6s both;
+}
+@keyframes edit-race-bg {
+  to {
+    transform: scale(1.12);
+    filter: grayscale(1) blur(3px) brightness(0.55);
+  }
+}
+/* a frase: preto e branco, contraste alto e a câmera chegando no rei */
+.chess-board.is-edit-quote .chess-grid {
+  transform-origin: var(--kx, 50%) var(--ky, 50%);
+  animation: edit-push 3.9s linear both;
+}
+@keyframes edit-push {
+  0% {
+    transform: translate(var(--tx1, 0%), var(--ty1, 0%)) scale(1.5);
+    filter: grayscale(1) contrast(1.45) brightness(0.82) blur(9px);
+  }
+  9% {
+    filter: grayscale(1) contrast(1.45) brightness(0.82) blur(0);
+  }
+  46% {
+    filter: grayscale(1) contrast(1.45) brightness(0.82) blur(0);
+  }
+  49.9% {
+    transform: translate(var(--tx1, 0%), var(--ty1, 0%)) scale(1.72);
+    filter: grayscale(1) contrast(1.45) brightness(1.05) blur(10px);
+    animation-timing-function: steps(1, end);
+  }
+  50% {
+    transform: translate(var(--tx2, 0%), var(--ty2, 0%)) scale(2.3);
+    filter: grayscale(1) contrast(1.5) brightness(0.95) blur(10px);
+  }
+  57% {
+    filter: grayscale(1) contrast(1.5) brightness(0.78) blur(0);
+  }
+  100% {
+    transform: translate(var(--tx2, 0%), var(--ty2, 0%)) scale(2.55);
+    filter: grayscale(1) contrast(1.5) brightness(0.78) blur(0);
+  }
+}
+
+/* ----------------------------------------------------------- o gráfico --- */
+.edit-race {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse at 30% 60%, rgba(255, 255, 255, 0.05), transparent 60%),
+    rgba(7, 8, 8, 0.8);
+  animation: edit-race-in 3.9s linear both;
+}
+@keyframes edit-race-in {
+  0%,
+  16.5% {
+    opacity: 0;
+    transform: translateX(-3%) skewX(-6deg);
+    filter: blur(6px);
+  }
+  17% {
+    opacity: 1;
+    transform: translateX(2%);
+    filter: blur(2px);
+  }
+  20% {
+    transform: none;
+    filter: none;
+  }
+  96% {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1.04);
+    filter: blur(4px) brightness(1.6);
+  }
+}
+/* as linhas horizontais do gráfico */
+.race-grid {
+  inset: 0;
+  background: repeating-linear-gradient(to bottom, transparent 0 calc(11cqh - 1px), rgba(255, 255, 255, 0.11) calc(11cqh - 1px) 11cqh);
+  background-position: 0 4cqh;
+}
+/* as listras de vídeo velho passando */
+.race-scan {
+  inset: -10% 0;
+  background:
+    linear-gradient(to bottom, transparent 0 46%, rgba(255, 255, 255, 0.07) 46% 47%, transparent 47% 71%, rgba(255, 255, 255, 0.05) 71% 71.6%, transparent 71.6%),
+    repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.18) 0 1px, transparent 1px 3px);
+  animation: race-scan 1.3s linear infinite;
+  mix-blend-mode: screen;
+}
+@keyframes race-scan {
+  to {
+    transform: translateY(18%);
+  }
+}
+/* "lance 12  lance 13", como os anos no topo dos gráficos de rating */
+.race-move {
+  position: absolute;
+  top: 4.5cqh;
+  left: 5cqw;
+  display: flex;
+  gap: 9cqw;
+  font-size: 5.2cqw;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.race-move b {
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.9);
+}
+.race-move b.is-next {
+  color: rgba(255, 255, 255, 0.35);
+}
+.race-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.race-lines polyline {
+  fill: none;
+  stroke-width: 0.55cqw;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.race-lines .is-rival {
+  stroke-width: 0.45cqw;
+  opacity: 0.78;
+}
+.race-lines .is-loser {
+  stroke-width: 0.8cqw;
+}
+.race-lines .is-winner {
+  stroke-width: 1.15cqw;
+  filter: drop-shadow(0 0 1.2cqw rgba(255, 255, 255, 0.55));
+}
+.race-dot {
+  width: 1.4cqw;
+  height: 1.4cqw;
+  margin: -0.7cqw 0 0 -0.7cqw;
+  border-radius: 50%;
+}
+/* a ponta de cada linha que importa: foto, nome e o número subindo */
+.race-head {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 1.8cqw;
+  transform: translate(-4.75cqw, -50%);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.race-face {
+  flex: none;
+  width: 9.5cqw;
+  height: 9.5cqw;
+  border-radius: 50%;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: #202322;
+  box-shadow:
+    0 0 0 0.55cqw #fff,
+    0 0.6cqw 2cqw rgba(0, 0, 0, 0.6);
+  filter: grayscale(1) contrast(1.15);
+}
+.race-face .avatar {
+  --size: 9.5cqw !important;
+  --ring: transparent !important;
+}
+.race-face svg {
+  width: 100%;
+  height: 100%;
+}
+.race-name {
+  font-size: 4.6cqw;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  color: var(--c, #fff);
+  text-shadow:
+    0 0.3cqw 1.2cqw #000,
+    0 0 0.4cqw #000;
+}
+.race-name {
+  display: flex;
+  align-items: baseline;
+}
+.race-name > span {
+  max-width: 25cqw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.race-name b {
+  margin-left: 1.2cqw;
+  font-weight: 600;
+  opacity: 0.9;
+}
+.race-head.is-loser {
+  opacity: 0.92;
+}
+.race-head.is-loser {
+  transform: translate(-4cqw, -50%);
+}
+.race-head.is-loser .race-face {
+  width: 8cqw;
+  height: 8cqw;
+}
+.race-head.is-loser .race-face .avatar {
+  --size: 8cqw !important;
+}
+.race-head.is-loser .race-name {
+  font-size: 4cqw;
+}
+/* chegou no topo: quem ganhou brilha */
+.edit-race.is-done .race-head.is-winner .race-face {
+  box-shadow:
+    0 0 0 0.55cqw #fff,
+    0 0 4cqw rgba(255, 255, 255, 0.7);
+  animation: race-pop 0.5s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+@keyframes race-pop {
+  40% {
+    transform: scale(1.18);
+  }
+}
+/* as palavras amarelas entre colchetes, embaixo */
+.race-cap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 6cqh;
+  display: grid;
+  justify-items: center;
+}
+.race-cap b {
+  grid-area: 1 / 1;
+  padding: 0.6cqw 1.6cqw;
+  background: #000;
+  color: #f3d23b;
+  font-size: 5.4cqw;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  opacity: 0;
+}
+.race-cap .is-1 {
+  animation: race-cap-1 3.9s steps(1, end) both;
+}
+.race-cap .is-2 {
+  animation: race-cap-2 3.9s steps(1, end) both;
+}
+@keyframes race-cap-1 {
+  0% {
+    opacity: 0;
+  }
+  29% {
+    opacity: 1;
+  }
+  55% {
+    opacity: 0;
+  }
+}
+@keyframes race-cap-2 {
+  0% {
+    opacity: 0;
+  }
+  55% {
+    opacity: 1;
+  }
+  92% {
+    opacity: 0;
+  }
+}
+
+/* ------------------------------------------------------------- a frase --- */
+.edit-photo {
+  position: absolute;
+  inset: 0;
+}
+.edit-grain {
+  inset: -50%;
+  opacity: 0.2;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.9'/%3E%3C/svg%3E");
+  mix-blend-mode: overlay;
+  animation: edit-grain 0.32s steps(4) infinite;
+}
+@keyframes edit-grain {
+  25% {
+    transform: translate(-6%, 4%);
+  }
+  50% {
+    transform: translate(5%, -7%);
+  }
+  75% {
+    transform: translate(-3%, -4%);
+  }
+}
+.edit-vignette {
+  inset: 0;
+  background: radial-gradient(ellipse at center, transparent 42%, rgba(0, 0, 0, 0.78) 100%);
+}
+/* o corte do gráfico para a foto: faixas, cor separada e um clarão */
+.edit-glitch {
+  inset: 0;
+  background:
+    linear-gradient(to bottom, transparent 0 18%, rgba(255, 40, 80, 0.55) 18% 23%, transparent 23% 51%, rgba(60, 210, 255, 0.5) 51% 55%, transparent 55% 77%, rgba(255, 255, 255, 0.8) 77% 80%, transparent 80%),
+    #fff;
+  mix-blend-mode: screen;
+  opacity: 0;
+  animation: edit-glitch 0.42s linear both;
+}
+@keyframes edit-glitch {
+  0% {
+    opacity: 0.95;
+    transform: translateX(-4%);
+  }
+  25% {
+    opacity: 0.6;
+    transform: translateX(5%) scaleY(1.3);
+  }
+  50% {
+    opacity: 0.35;
+    transform: translateX(-2%);
+  }
+  100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+/* "Odeio xadrez..." (2785 ELO) / -Nome: branco, inclinado, brilhando */
+.edit-quote {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 34cqh;
+  margin: 0;
+  padding: 3cqh 0;
+  text-align: center;
+  white-space: nowrap;
+  font-size: 5.2cqw;
+  font-weight: 700;
+  font-style: italic;
+  line-height: 1.15;
+  letter-spacing: 0.01em;
+  color: #fff;
+  text-shadow:
+    0 0 1.3cqw rgba(255, 255, 255, 0.85),
+    0 0 3.5cqw rgba(255, 255, 255, 0.35),
+    -0.35cqw 0 rgba(255, 50, 90, 0.5),
+    0.35cqw 0 rgba(60, 200, 255, 0.5);
+  animation:
+    edit-quote 3.9s linear both,
+    edit-jitter 0.24s steps(2) infinite;
+}
+.edit-quote small {
+  display: block;
+  margin-top: 0.6cqh;
+  padding-right: 16cqw;
+  text-align: right;
+  font-size: 4.8cqw;
+}
+/* uma sombra macia atrás, para ler por cima das peças */
+.edit-quote::before {
+  content: '';
+  position: absolute;
+  inset: -4cqh 0;
+  z-index: -1;
+  background: radial-gradient(ellipse 60% 50% at 50% 50%, rgba(0, 0, 0, 0.55), transparent 75%);
+}
+@keyframes edit-quote {
+  0%,
+  5% {
+    opacity: 0;
+    filter: blur(1.5cqw);
+  }
+  14% {
+    opacity: 1;
+    filter: blur(0);
+  }
+  46% {
+    filter: blur(0);
+  }
+  50% {
+    filter: blur(0.9cqw);
+  }
+  56% {
+    filter: blur(0);
+  }
+  93% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.6;
+    filter: blur(0);
+  }
+}
+@keyframes edit-jitter {
+  50% {
+    translate: 0.15cqw -0.12cqw;
+  }
+}
+/* a legenda: fundo preto, letra branca espaçada */
+.edit-subs {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 6cqh;
+  display: grid;
+  justify-items: center;
+}
+.edit-subs b {
+  grid-area: 1 / 1;
+  padding: 0.5cqw 1.8cqw;
+  background: rgba(0, 0, 0, 0.88);
+  font-size: 4.3cqw;
+  font-weight: 700;
+  font-style: italic;
+  letter-spacing: 0.1em;
+  opacity: 0;
+}
+.edit-subs .is-1 {
+  animation: edit-sub-1 3.9s steps(1, end) both;
+}
+.edit-subs .is-2 {
+  animation: edit-sub-2 3.9s steps(1, end) both;
+}
+.edit-subs .is-3 {
+  animation: edit-sub-3 3.9s steps(1, end) both;
+}
+@keyframes edit-sub-1 {
+  0% {
+    opacity: 0;
+  }
+  6% {
+    opacity: 1;
+  }
+  34% {
+    opacity: 0;
+  }
+}
+@keyframes edit-sub-2 {
+  0% {
+    opacity: 0;
+  }
+  34% {
+    opacity: 1;
+  }
+  62% {
+    opacity: 0;
+  }
+}
+@keyframes edit-sub-3 {
+  0% {
+    opacity: 0;
+  }
+  62% {
+    opacity: 1;
+  }
+}
+/* o fim: escurece e volta para o tabuleiro */
+.edit-fade {
+  inset: 0;
+  background: #000;
+  opacity: 0;
+  animation: edit-fade 3.9s linear both;
+}
+@keyframes edit-fade {
+  0%,
+  92% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 0.85;
+  }
+}
+
+/* ------------------------------------------------- sem movimento --- */
+/* gráfico já pronto, frase parada e a última legenda; sem cortes nem zoom */
+.reduce-motion .mate-edit *,
+.reduce-motion .chess-board.is-edit .chess-grid {
+  animation: none !important;
+}
+.reduce-motion .chess-board.is-edit-race .chess-grid {
+  filter: grayscale(1) blur(3px) brightness(0.55);
+}
+.reduce-motion .chess-board.is-edit-quote .chess-grid {
+  filter: grayscale(1) contrast(1.4) brightness(0.8);
+}
+.reduce-motion .race-scan,
+.reduce-motion .edit-glitch,
+.reduce-motion .edit-grain,
+.reduce-motion .edit-fade,
+.reduce-motion .race-cap,
+.reduce-motion .edit-subs .is-1,
+.reduce-motion .edit-subs .is-2 {
+  display: none;
+}
+.reduce-motion .edit-subs .is-3 {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mate-edit *,
+  .chess-board.is-edit .chess-grid {
+    animation: none !important;
+  }
+  .chess-board.is-edit-race .chess-grid {
+    filter: grayscale(1) blur(3px) brightness(0.55);
+  }
+  .chess-board.is-edit-quote .chess-grid {
+    filter: grayscale(1) contrast(1.4) brightness(0.8);
+  }
+  .race-scan,
+  .edit-glitch,
+  .edit-grain,
+  .edit-fade,
+  .race-cap,
+  .edit-subs .is-1,
+  .edit-subs .is-2 {
+    display: none;
+  }
+  .edit-subs .is-3 {
+    opacity: 1;
+  }
+}

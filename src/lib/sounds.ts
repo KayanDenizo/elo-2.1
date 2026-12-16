@@ -3,6 +3,7 @@
 // Entrar e sair da sala é um portal: um "vuuum" de ruído filtrado subindo
 // (ou descendo) com um tom que treme por baixo.
 import type { VoiceEffect } from '../../shared/protocol.ts';
+import { loadMateMusic } from './mateMusic.ts';
 import { settings } from './settings.ts';
 
 let ctx: AudioContext | null = null;
@@ -274,15 +275,39 @@ export function ringTone(kind: 'in' | 'out'): () => void {
   };
 }
 
+// ------------------------------------------------- o edit do xeque-mate ---
+/** O que está tocando do edit agora: pular ou fechar o tabuleiro corta. */
+let editStop: (() => void) | null = null;
+export function stopEditTrack() {
+  editStop?.();
+  editStop = null;
+}
+/** Abaixa um ganho em 0,12 s e solta tudo (os osciladores param sozinhos depois). */
+function fadeOut(c: AudioContext, g: GainNode) {
+  const now = c.currentTime;
+  g.gain.cancelScheduledValues(now);
+  g.gain.setValueAtTime(g.gain.value, now);
+  g.gain.linearRampToValueAtTime(0, now + 0.12);
+  setTimeout(() => g.disconnect(), 250);
+}
+
+const HZ = { F1: 43.65, A1: 55, F3: 174.61, A3: 220, C4: 261.63, D4: 293.66, E4: 329.63, G4: 392, A4: 440, C5: 523.25, D5: 587.33, E5: 659.25, G5: 783.99, A5: 880, C6: 1046.5, D6: 1174.66, E6: 1318.51 };
+
 /**
- * A trilha do edit do xeque-mate (4,4 s, casada com o CSS em chess-room.css):
- * três pancadas graves nos cortes de câmera, uma subida de ruído antes da
- * terceira, um zumbido grave segurando o fim e a fita parando.
+ * A trilha original do edit (7,8 s, casada com components/voice/MateEdit.tsx):
+ *   0,65 s  o gráfico: batida a 150 bpm e notas subindo junto com as linhas;
+ *   3,9 s   o corte: pancada grave e prato;
+ *   3,9 s+  a frase: lo-fi triste (acordes, piano, chiado de disco), troca de
+ *           acorde no segundo corte de câmera (5,85 s) e some no fim.
  */
 function editTrack(c: AudioContext, t: number) {
   const out = c.createGain();
-  out.gain.value = 0.9;
+  out.gain.setValueAtTime(0.85, t);
+  out.gain.setValueAtTime(0.85, t + 7.25);
+  out.gain.linearRampToValueAtTime(0, t + 7.8);
   out.connect(c.destination);
+  editStop = () => fadeOut(c, out);
+
   const boom = (at: number, size: number) => {
     const osc = c.createOscillator();
     osc.type = 'sine';
@@ -298,51 +323,227 @@ function editTrack(c: AudioContext, t: number) {
     n.connect(lp).connect(env(c, at, 0.002, 0.14, 0.22 * size)).connect(out);
     n.start(at);
     n.stop(at + 0.17);
-    blip(c, at, 1250, 0.018, 0.05 * size, 'square');
   };
-  boom(t + 0.44, 0.8);
-  boom(t + 1.05, 0.95);
-  // subida antes da terceira
-  const rise = noise(c, 0.62);
+  const kick = (at: number, gain: number) => {
+    const o = c.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(130, at);
+    o.frequency.exponentialRampToValueAtTime(42, at + 0.16);
+    o.connect(env(c, at, 0.002, 0.3, gain)).connect(out);
+    o.start(at);
+    o.stop(at + 0.32);
+  };
+  const hat = (at: number, gain: number) => {
+    const n = noise(c, 0.05);
+    const hp = c.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 7000;
+    n.connect(hp).connect(env(c, at, 0.001, 0.045, gain)).connect(out);
+    n.start(at);
+    n.stop(at + 0.06);
+  };
+  const pluck = (at: number, f: number, gain: number) => {
+    const lp = c.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(3200, at);
+    lp.frequency.exponentialRampToValueAtTime(700, at + 0.25);
+    const g = env(c, at, 0.004, 0.34, gain);
+    lp.connect(g).connect(out);
+    for (const [type, mul] of [['sawtooth', 1], ['sine', 0.5]] as const) {
+      const o = c.createOscillator();
+      o.type = type;
+      o.frequency.value = f * mul;
+      o.connect(lp);
+      o.start(at);
+      o.stop(at + 0.36);
+    }
+  };
+
+  // ---- o mate e o gráfico
+  boom(t + 0.02, 0.55);
+  const A = t + 0.65;
+  const beat = 0.4;
+  for (let i = 0; i < 8; i++) kick(A + i * beat, 0.42);
+  for (let i = 0; i < 16; i++) hat(A + (i * beat) / 2, i % 2 ? 0.06 : 0.035);
+  const climb = [HZ.A3, HZ.C4, HZ.D4, HZ.E4, HZ.G4, HZ.A4, HZ.C5, HZ.D5, HZ.E5, HZ.G5, HZ.A5, HZ.C6, HZ.D6, HZ.E6];
+  climb.forEach((f, i) => pluck(A + i * 0.2, f, 0.06));
+  // o grave bombando junto com a batida
+  for (let i = 0; i < 8; i++) {
+    const o = c.createOscillator();
+    o.type = 'sine';
+    o.frequency.value = HZ.A1;
+    o.connect(env(c, A + i * beat + 0.03, 0.02, beat * 0.95, 0.15)).connect(out);
+    o.start(A + i * beat + 0.03);
+    o.stop(A + (i + 1) * beat + 0.05);
+  }
+  // a subida até o corte
+  const rise = noise(c, 0.9);
   const bp = c.createBiquadFilter();
   bp.type = 'bandpass';
-  bp.Q.value = 3;
-  bp.frequency.setValueAtTime(380, t + 1.05);
-  bp.frequency.exponentialRampToValueAtTime(5200, t + 1.66);
+  bp.Q.value = 2.5;
+  bp.frequency.setValueAtTime(400, t + 3.0);
+  bp.frequency.exponentialRampToValueAtTime(6500, t + 3.88);
   const rg = c.createGain();
-  rg.gain.setValueAtTime(0, t + 1.05);
-  rg.gain.linearRampToValueAtTime(0.11, t + 1.63);
-  rg.gain.linearRampToValueAtTime(0, t + 1.67);
+  rg.gain.setValueAtTime(0, t + 3.0);
+  rg.gain.linearRampToValueAtTime(0.12, t + 3.86);
+  rg.gain.linearRampToValueAtTime(0, t + 3.9);
   rise.connect(bp).connect(rg).connect(out);
-  rise.start(t + 1.05);
-  rise.stop(t + 1.68);
-  boom(t + 1.67, 1.2);
-  // o zumbido grave que segura a imagem parada
-  const lp = c.createBiquadFilter();
-  lp.type = 'lowpass';
-  lp.frequency.value = 260;
-  const hum = c.createGain();
-  hum.gain.setValueAtTime(0, t + 1.7);
-  hum.gain.linearRampToValueAtTime(0.05, t + 2.1);
-  hum.gain.setValueAtTime(0.05, t + 3.6);
-  hum.gain.linearRampToValueAtTime(0, t + 4.0);
-  lp.connect(hum).connect(out);
-  for (const f of [55, 55.7, 82.4]) {
+  rise.start(t + 3.0);
+  rise.stop(t + 3.9);
+
+  // ---- o corte
+  const B = t + 3.9;
+  boom(B, 1.25);
+  const crash = noise(c, 1.3);
+  const hp = c.createBiquadFilter();
+  hp.type = 'highpass';
+  hp.frequency.value = 3500;
+  crash.connect(hp).connect(env(c, B, 0.002, 1.25, 0.07)).connect(out);
+  crash.start(B);
+  crash.stop(B + 1.3);
+
+  // ---- a frase: lo-fi abafado
+  const lofi = c.createBiquadFilter();
+  lofi.type = 'lowpass';
+  lofi.frequency.value = 2300;
+  lofi.connect(out);
+  const pad = (at: number, dur: number, notes: number[]) => {
+    const lp = c.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 850;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0, at);
+    g.gain.linearRampToValueAtTime(0.028, at + 0.35);
+    g.gain.setValueAtTime(0.028, at + dur - 0.3);
+    g.gain.linearRampToValueAtTime(0, at + dur + 0.25);
+    lp.connect(g).connect(lofi);
+    for (const f of notes) {
+      for (const d of [0.997, 1.003]) {
+        const o = c.createOscillator();
+        o.type = 'sawtooth';
+        o.frequency.value = f * d;
+        o.connect(lp);
+        o.start(at);
+        o.stop(at + dur + 0.3);
+      }
+    }
+  };
+  const piano = (at: number, f: number, gain: number, dur = 1.5) => {
+    const g = env(c, at, 0.005, dur, gain);
+    g.connect(lofi);
+    for (const [type, mul, k] of [['sine', 1, 1], ['triangle', 2, 0.28], ['sine', 3, 0.07]] as const) {
+      const o = c.createOscillator();
+      o.type = type;
+      o.frequency.value = f * mul;
+      const kg = c.createGain();
+      kg.gain.value = k;
+      o.connect(kg).connect(g);
+      o.start(at);
+      o.stop(at + dur + 0.05);
+    }
+  };
+  const sub = (at: number, dur: number, f: number) => {
     const o = c.createOscillator();
-    o.type = 'sawtooth';
+    o.type = 'sine';
     o.frequency.value = f;
-    o.connect(lp);
-    o.start(t + 1.7);
-    o.stop(t + 4.05);
-  }
-  // a fita parando
-  const stop = c.createOscillator();
-  stop.type = 'triangle';
-  stop.frequency.setValueAtTime(220, t + 3.85);
-  stop.frequency.exponentialRampToValueAtTime(36, t + 4.3);
-  stop.connect(env(c, t + 3.85, 0.01, 0.45, 0.07)).connect(out);
-  stop.start(t + 3.85);
-  stop.stop(t + 4.35);
+    const g = c.createGain();
+    g.gain.setValueAtTime(0, at);
+    g.gain.linearRampToValueAtTime(0.11, at + 0.2);
+    g.gain.setValueAtTime(0.11, at + dur - 0.25);
+    g.gain.linearRampToValueAtTime(0, at + dur);
+    o.connect(g).connect(out);
+    o.start(at);
+    o.stop(at + dur + 0.05);
+  };
+  pad(B, 1.95, [HZ.A3, HZ.C4, HZ.E4]);
+  pad(B + 1.95, 1.9, [HZ.F3, HZ.A3, HZ.C4, HZ.E4]);
+  sub(B, 1.95, HZ.A1);
+  sub(B + 1.95, 1.85, HZ.F1);
+  const melody: [number, number][] = [
+    [0.05, HZ.E5],
+    [0.5, HZ.D5],
+    [0.95, HZ.C5],
+    [1.4, HZ.A4],
+    [1.95, HZ.C5],
+    [2.4, HZ.E5],
+    [2.85, HZ.D5],
+    [3.3, HZ.C5],
+  ];
+  for (const [dt, f] of melody) piano(B + dt, f, 0.075, dt > 3 ? 1.4 : 1.2);
+  kick(B + 1.95, 0.28); // o segundo corte de câmera
+  // o chiado do disco
+  const len = Math.floor(c.sampleRate * 3.9);
+  const buf = c.createBuffer(1, len, c.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() < 0.0007 ? Math.random() * 2 - 1 : 0) + (Math.random() * 2 - 1) * 0.012;
+  const crackle = c.createBufferSource();
+  crackle.buffer = buf;
+  const chp = c.createBiquadFilter();
+  chp.type = 'highpass';
+  chp.frequency.value = 1500;
+  const cg = c.createGain();
+  cg.gain.value = 0.11;
+  crackle.connect(chp).connect(cg).connect(out);
+  crackle.start(B);
+}
+
+// ------------------------------------------- a música da pessoa no edit ---
+let custom: { at: number; buf: AudioBuffer } | null = null;
+let decoding: { at: number; job: Promise<AudioBuffer | null> } | null = null;
+
+/** Abre e decodifica a música escolhida (uma vez por arquivo). Sem música própria: null. */
+export function warmMateMusic(): Promise<AudioBuffer | null> {
+  const s = settings();
+  if (s.mateMusic !== 'minha' || !s.mateMusicAt) return Promise.resolve(null);
+  const at = s.mateMusicAt;
+  if (custom?.at === at) return Promise.resolve(custom.buf);
+  if (decoding?.at === at) return decoding.job;
+  const job = loadMateMusic()
+    .then(async (blob) => (blob ? await context().decodeAudioData(await blob.arrayBuffer()) : null))
+    .catch(() => null)
+    .then((buf) => {
+      if (buf) custom = { at, buf };
+      if (decoding?.at === at) decoding = null;
+      return buf;
+    });
+  decoding = { at, job };
+  return job;
+}
+
+/** Toca 7,8 s da música da pessoa, de onde ela escolheu; `late` pula o que já passou. */
+function customTrack(c: AudioContext, buf: AudioBuffer, start: number, late: number) {
+  const t = c.currentTime + 0.01;
+  const left = 7.8 - late;
+  if (left <= 0.3) return;
+  const src = c.createBufferSource();
+  src.buffer = buf;
+  const g = c.createGain();
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(0.6, t + 0.08);
+  g.gain.setValueAtTime(0.6, t + Math.max(0.1, left - 0.55));
+  g.gain.linearRampToValueAtTime(0, t + left);
+  src.connect(g).connect(c.destination);
+  const from = Math.min(Math.max(0, start + late), Math.max(0, buf.duration - 0.5));
+  src.start(t, from, left + 0.05);
+  editStop = () => fadeOut(c, g);
+}
+
+/** A trilha do edit: a música da pessoa, se ela escolheu uma; senão a da Sintonia. */
+export function playMateEdit() {
+  stopEditTrack();
+  const c = context();
+  const s = settings();
+  if (s.mateMusic !== 'minha' || !s.mateMusicAt) return editTrack(c, c.currentTime + 0.01);
+  if (custom?.at === s.mateMusicAt) return customTrack(c, custom.buf, s.mateMusicStart, 0);
+  // ainda abrindo o arquivo: entra assim que der, já no ponto certo
+  const asked = performance.now();
+  let cancelled = false;
+  editStop = () => (cancelled = true);
+  warmMateMusic().then((buf) => {
+    if (cancelled) return;
+    if (buf) customTrack(c, buf, s.mateMusicStart, (performance.now() - asked) / 1000);
+    else if (performance.now() - asked < 400) editTrack(c, c.currentTime + 0.01);
+  });
 }
 
 export function play(sound: Sound, effect: VoiceEffect = 'portal') {
@@ -473,7 +674,7 @@ export function play(sound: Sound, effect: VoiceEffect = 'portal') {
       break;
     }
     case 'chessEdit':
-      editTrack(c, t);
+      playMateEdit();
       break;
   }
 }
