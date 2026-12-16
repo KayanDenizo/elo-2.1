@@ -490,6 +490,7 @@
   margin: 0;
   padding: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   font-size: 12px;
 }
@@ -555,9 +556,25 @@
     display: none;
   }
   .ac-stage {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    container-type: inline-size;
   }
   .ac-board .chess-board {
-    --board: min(92vw - 60px, 520px);
+    --board: min(100cqw - 10px, 520px, 100dvh - 250px);
+  }
+  /* a barra de avaliação (22px) e o vão (10px) saem da largura do tabuleiro */
+  .ac-with-bar .chess-board {
+    --board: min(100cqw - 42px, 520px, 100dvh - 250px);
+  }
+}
+/* tela deitada e baixa (celular de lado): tabuleiro e painel lado a lado */
+@media (max-width: 900px) and (max-height: 520px) and (orientation: landscape) {
+  .ac-stage {
+    grid-template-columns: auto minmax(0, 1fr);
+    container-type: normal;
+  }
+  .ac-board .chess-board,
+  .ac-with-bar .chess-board {
+    --board: min(100dvh - 60px, 46vw);
   }
 }
