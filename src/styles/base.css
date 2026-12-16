@@ -116,6 +116,48 @@ textarea {
 :where(span, em).label {
   display: inline-block;
 }
+/* legenda serigrafada: o nome da parte, um fio até a borda e a contagem. É
+   como o painel de um aparelho diz o que é cada coisa. */
+.legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--t-sm);
+  font-weight: 650;
+  color: var(--paper-3);
+}
+.legend::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--hair-2);
+  order: 1;
+}
+.legend > :is(.legend-count, .legend-end) {
+  order: 2;
+}
+.legend-count {
+  font-family: var(--font-mono);
+  font-size: var(--t-micro);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--paper-4);
+}
+/* régua de sintonia: a borda de baixo dos cabeçalhos, com um traço maior a cada
+   cinco. Corre de ponta a ponta no alto do app, da lateral até a conversa. */
+:is(.has-scale, .chat-head, .stage-head, .sidebar-head) {
+  border-bottom: 1px solid var(--hair);
+  background-image:
+    repeating-linear-gradient(90deg, var(--hair-2) 0 1px, transparent 1px 40px),
+    repeating-linear-gradient(90deg, var(--hair) 0 1px, transparent 1px 8px);
+  background-repeat: repeat-x;
+  background-size:
+    100% 7px,
+    100% 4px;
+  background-position:
+    0 100%,
+    0 100%;
+}
 time.mono {
   font-family: var(--font-ui);
   font-variation-settings: 'wdth' 92;

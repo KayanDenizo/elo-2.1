@@ -32,7 +32,7 @@ export interface ThemePreset extends ThemeColors {
 export const DEFAULT_THEME = 'portal';
 
 export const PRESETS: ThemePreset[] = [
-  { id: 'portal', name: 'Portal', note: 'O de sempre: grafite e verde.', bg: '#151917', text: '#e4ede5', brand: '#8be04e', live: '#45d4c8', alert: '#ff5a4e' },
+  { id: 'portal', name: 'Portal', note: 'O de sempre: grafite e a agulha verde.', bg: '#171716', text: '#edebe5', brand: '#8be04e', live: '#45d4c8', alert: '#ff5a4e' },
   { id: 'valvula', name: 'Válvula', note: 'O brilho quente de um rádio antigo.', bg: '#1b1612', text: '#f2e7d8', brand: '#ffb547', live: '#f2895a', alert: '#ff5d52' },
   { id: 'fosforo', name: 'Fósforo', note: 'Tela de osciloscópio, em ciano.', bg: '#0f1817', text: '#dcf2ee', brand: '#45d4c8', live: '#8be04e', alert: '#ff6b5e' },
   { id: 'madrugada', name: 'Madrugada AM', note: 'Rádio ligado às três da manhã.', bg: '#13161f', text: '#e3e7f4', brand: '#8fb2ff', live: '#5fd6c4', alert: '#ff6470' },
@@ -223,9 +223,9 @@ export function applyTheme(t: ThemeColors | null, root = document.documentElemen
     }
   }
   // botões nativos da janela (Windows) acompanham a barra de título
-  window.eloDesktop?.themeColors?.({ bar: p ? p['--ink-0'] : '#0a0c0b', symbol: p ? p['--paper-2'] : '#b5beb6' });
+  window.eloDesktop?.themeColors?.({ bar: p ? p['--ink-0'] : '#0c0c0b', symbol: p ? p['--paper-2'] : '#bfbcb4' });
   // e, no celular, a barra do sistema
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', p ? p['--ink-0'] : '#0a0c0b');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', p ? p['--ink-0'] : '#0c0c0b');
   window.dispatchEvent(new CustomEvent('sintonia:theme'));
 }
 

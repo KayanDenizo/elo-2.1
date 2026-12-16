@@ -1,8 +1,8 @@
 import { Plus, SignIn, SpeakerHigh } from '@phosphor-icons/react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { ID } from '../../../shared/protocol.ts';
-import { greeting, plural } from '../../lib/format.ts';
+import { plural } from '../../lib/format.ts';
 import { useSettings } from '../../lib/settings.ts';
 import { openModal, openServer, useStore } from '../../lib/store.ts';
 import { RadioScene } from '../auth/LazyRadioScene.tsx';
@@ -11,7 +11,6 @@ import { BotFace } from '../voice/BotFace.tsx';
 import { Avatar, Button, ServerIcon } from '../ui/index.tsx';
 
 export function HomeView() {
-  const me = useStore((s) => s.me);
   const order = useStore((s) => s.serverOrder);
   const scene3d = useSettings((s) => s.scene3d);
   const reduceMotion = useSettings((s) => s.reduceMotion);
@@ -25,7 +24,7 @@ export function HomeView() {
         <span className="home-news">
           <HeadNews />
         </span>
-        <h1 className="display">{greeting(me?.displayName ?? '')}</h1>
+        <Clock />
         <p className="home-sub">{order.length === 0 ? 'Crie o servidor do seu grupo, ou entre no de alguém com um convite.' : <WhoIsOn />}</p>
         <div className="home-actions">
           <Button size="lg" variant={order.length ? 'ghost' : 'primary'} icon={<Plus size={18} weight="bold" />} onClick={() => openModal({ kind: 'create-server' })}>
@@ -42,7 +41,9 @@ export function HomeView() {
 
       {order.length > 0 && (
         <section className="home-servers">
-          <h2>Seus servidores</h2>
+          <h2 className="legend">
+            Seus servidores <span className="legend-count">{order.length}</span>
+          </h2>
           <ul onPointerLeave={() => setStation(null)} onBlur={() => setStation(null)}>
             {order.map((id, i) => (
               <ServerRow key={id} id={id} onTune={() => setStation(i)} />
@@ -56,11 +57,10 @@ export function HomeView() {
 
 /** Celular: a lista é a própria tela de Início, então a saudação e os dois caminhos de entrada vão no alto dela. */
 export function HomeHello() {
-  const me = useStore((s) => s.me);
   const empty = useStore((s) => s.serverOrder.length === 0);
   return (
     <header className="home-hello">
-      <h1 className="display">{greeting(me?.displayName ?? '')}</h1>
+      <Clock />
       <HeadNews />
       <p className="home-sub">{empty ? 'Crie o servidor do seu grupo, ou entre no de alguém com um convite.' : <WhoIsOn />}</p>
       {empty && (
@@ -74,6 +74,37 @@ export function HomeHello() {
         </div>
       )}
     </header>
+  );
+}
+
+const DAY = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+const TWO = (n: number) => String(n).padStart(2, '0');
+
+/** O Início é um rádio-relógio: a hora grande, como no visor, e o dia embaixo. */
+function Clock() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    let timer = 0;
+    // acorda na virada de cada minuto, e não a cada segundo
+    const tick = () => {
+      const at = new Date();
+      setNow(at);
+      timer = window.setTimeout(tick, 60_000 - at.getSeconds() * 1000 - at.getMilliseconds() + 20);
+    };
+    tick();
+    return () => clearTimeout(timer);
+  }, []);
+  const hh = TWO(now.getHours());
+  const mm = TWO(now.getMinutes());
+  return (
+    <div className="home-clock">
+      <h1 className="home-time" aria-label={`${hh}:${mm}`}>
+        <span>{hh}</span>
+        <i aria-hidden="true">:</i>
+        <span>{mm}</span>
+      </h1>
+      <p className="home-date">{DAY.format(now)}</p>
+    </div>
   );
 }
 

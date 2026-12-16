@@ -50,12 +50,6 @@ export function fmtStamp(ts: number) {
   return `${new Date(ts).toLocaleDateString('pt-BR')} ${fmtTime(ts)}`;
 }
 
-export function greeting(name: string) {
-  const h = new Date().getHours();
-  const part = h < 5 ? 'Boa madrugada' : h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
-  return `${part}, ${name.split(' ')[0]}.`;
-}
-
 export const PRESENCE_LABEL: Record<PresenceStatus, string> = {
   online: 'Disponível',
   idle: 'Ausente',

@@ -57,7 +57,6 @@ export function AuthScreen() {
   return (
     <div className="auth">
       <section className="auth-hero">
-        <div className="auth-glow" aria-hidden="true" />
         {scene3d && <RadioScene className="auth-scene" zoom={1.25} animate={!reduceMotion} />}
 
         <header className="auth-brand">

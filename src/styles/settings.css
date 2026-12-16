@@ -583,14 +583,44 @@
   opacity: 0.85;
   pointer-events: none;
 }
-.home-hero h1 {
+/* o visor do rádio-relógio: a hora fina e larga, os dois-pontos na cor da agulha */
+.home-clock {
   position: relative;
-  font-size: clamp(36px, 4.4vw, 58px);
-  max-width: 14ch;
+}
+.home-time {
+  display: flex;
+  align-items: baseline;
+  font-size: clamp(64px, 8.4vw, 112px);
+  font-weight: 230;
+  font-variation-settings: 'wdth' 125;
+  letter-spacing: -0.035em;
+  line-height: 0.9;
+  font-variant-numeric: tabular-nums;
+}
+.home-time i {
+  margin: 0 0.02em;
+  font-style: normal;
+  color: var(--brand);
+  translate: 0 -0.06em;
+  animation: colon 2s steps(1) infinite;
+}
+@keyframes colon {
+  50% {
+    opacity: 0.25;
+  }
+}
+.home-date {
+  margin-top: 14px;
+  font-size: var(--t-lg);
+  font-weight: 600;
+  color: var(--paper-1);
+}
+.home-date::first-letter {
+  text-transform: uppercase;
 }
 .home-sub {
   position: relative;
-  margin-top: 14px;
+  margin-top: 4px;
   max-width: 48ch;
   color: var(--paper-2);
   font-size: var(--t-lg);
@@ -607,10 +637,7 @@
   padding: 0 48px 48px;
 }
 .home-servers h2 {
-  padding-bottom: 10px;
-  font-size: var(--t-lg);
-  font-weight: 700;
-  border-bottom: 2px solid var(--paper-1);
+  padding-bottom: 6px;
 }
 .home-servers ul {
   list-style: none;

@@ -304,7 +304,7 @@ html.is-resizing * {
 .rail-action-tile {
   width: 48px;
   height: 48px;
-  border-radius: 14px;
+  border-radius: 12px;
   display: grid;
   place-items: center;
   background: var(--ink-2);
@@ -318,7 +318,7 @@ html.is-resizing * {
 .rail-home.is-active .rail-home-tile,
 .rail-home:hover .rail-home-tile {
   background: var(--ink-3);
-  border-radius: 12px;
+  border-radius: 9px;
 }
 .rail-action-tile {
   color: var(--phosphor);
@@ -335,40 +335,19 @@ html.is-resizing * {
   color: var(--phosphor-ink);
 }
 
-/* ícone de servidor com inclinação 3D que segue o cursor */
+/* ícone de servidor: aperta como tecla, e o canto fecha um pouco no escolhido */
 .rail-tilt {
   position: relative;
   display: block;
-  border-radius: 14px;
-  transform: perspective(240px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
-  transform-style: preserve-3d;
-  transition:
-    transform var(--d-slow) var(--ease),
-    scale var(--d-fast) var(--ease);
-}
-.rail-server:hover .rail-tilt {
-  transition:
-    transform 60ms linear,
-    scale var(--d-fast) var(--ease);
+  border-radius: 12px;
+  transition: scale var(--d-fast) var(--ease);
 }
 .rail-server .server-icon {
   transition: border-radius var(--d-mid) var(--ease);
 }
 .rail-server:hover .server-icon,
 .rail-server.is-active .server-icon {
-  border-radius: 11px;
-}
-.rail-glare {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  opacity: 0;
-  background: radial-gradient(circle at var(--gx, 50%) var(--gy, 50%), rgba(255, 255, 255, 0.22), transparent 55%);
-  transition: opacity var(--d-mid) var(--ease);
-}
-.rail-server:hover .rail-glare {
-  opacity: 1;
+  border-radius: 9px;
 }
 .rail-voice {
   position: absolute;
@@ -421,9 +400,9 @@ html.is-resizing * {
 .sidebar-title {
   flex: 1;
   min-width: 0;
-  font-weight: 700;
+  font-weight: 750;
   font-size: var(--t-md);
-  font-variation-settings: 'wdth' 108;
+  font-variation-settings: 'wdth' 116;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -441,6 +420,36 @@ html.is-resizing * {
   overflow-y: auto;
   overflow-x: hidden;
   padding: 12px 8px 16px;
+}
+/* o dial na vertical: uma régua fina na borda esquerda, que rola junto com os
+   canais, e a agulha (TuningNeedle.tsx) parada no canal aberto */
+.sidebar-scroll.has-dial {
+  position: relative;
+  padding-left: 13px;
+  background: repeating-linear-gradient(180deg, var(--hair-2) 0 1px, transparent 1px 6px) 3px 0 / 5px 100% no-repeat local;
+}
+.needle {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  width: 11px;
+  height: 2px;
+  margin-top: -1px;
+  border-radius: 0 2px 2px 0;
+  background: var(--brand);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--brand) 60%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    translate 520ms cubic-bezier(0.3, 1.35, 0.45, 1),
+    opacity var(--d-mid) var(--ease);
+}
+.needle.is-on {
+  opacity: 1;
+}
+.needle.is-still {
+  transition: opacity var(--d-mid) var(--ease);
 }
 
 /* tecla escura tingida de verde, com a borda de baixo também esverdeada */
@@ -488,8 +497,16 @@ html.is-resizing * {
   height: 24px;
   padding: 0 4px 0 8px;
 }
+/* a legenda da seção: o nome, um fio até a borda e o "+" no fim */
+.ch-section-head::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--hair);
+  order: 1;
+}
 .ch-section-head .ch-add {
-  margin-left: auto;
+  order: 2;
 }
 .ch-add {
   width: 20px;
@@ -620,7 +637,7 @@ html.is-resizing * {
 }
 .ch-unread {
   position: absolute;
-  left: -8px;
+  left: -13px;
   width: 6px;
   height: 6px;
   border-radius: 0 3px 3px 0;
@@ -909,43 +926,32 @@ html.is-resizing * {
     transform: translateY(4px) scale(0.97);
   }
 }
-/* o mesmo papel do cartão de perfil (postcard.css), em versão de bolso */
+/* o alto da ficha de perfil (profile-card.css), em versão de bolso */
 .me-pop-id {
-  --stock: color-mix(in oklab, var(--accent) 84%, white);
-  --print: color-mix(in oklab, var(--accent) 14%, #0b0a0a);
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 14px;
-  background: var(--stock);
-  color: var(--print);
-}
-.me-pop-id .avatar,
-.me-pop-id .avatar > img,
-.me-pop-id .avatar-anim,
-.me-pop-id .avatar-initials {
-  border-radius: 2px;
-}
-.me-pop-id .avatar {
-  box-shadow: 0 0 0 4px #f5f7f3;
-  rotate: 1.4deg;
+  padding: 14px;
+  background: color-mix(in oklab, var(--accent) 30%, var(--ink-0));
+  box-shadow: inset 0 -1px 0 var(--hair);
 }
 .me-pop-id strong {
   display: block;
-  font-size: 22px;
+  font-size: 20px;
   line-height: 1.1;
-  font-weight: 860;
-  font-variation-settings: 'wdth' 118;
-  letter-spacing: -0.03em;
+  font-weight: 800;
+  font-variation-settings: 'wdth' 112;
+  letter-spacing: -0.025em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .me-pop-id .grow > span {
   display: block;
-  margin-top: 2px;
-  font-size: var(--t-sm);
-  font-weight: 600;
+  margin-top: 3px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--paper-2);
 }
 .me-pop-note {
   margin: 12px 12px 2px;
@@ -1043,10 +1049,6 @@ button.me-pop-note:hover {
 }
 .member-group header {
   padding: 0 8px 6px;
-}
-.member-count {
-  color: var(--paper-4);
-  margin-left: 4px;
 }
 .member-group ul {
   list-style: none;

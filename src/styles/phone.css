@@ -514,11 +514,14 @@
   color: var(--paper-3);
   font-size: var(--t-sm);
 }
-.home-hello h1 {
-  font-size: clamp(28px, 9vw, 38px);
+.home-hello .home-time {
+  font-size: clamp(52px, 17vw, 72px);
+}
+.home-hello .home-date {
+  margin-top: 8px;
+  font-size: var(--t-md);
 }
 .home-hello .home-sub {
-  margin-top: 10px;
   font-size: var(--t-md);
 }
 .home-hello .home-actions {

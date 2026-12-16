@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { SPEAKING_THRESHOLD, subscribeLevel } from './voice/levels.ts';
 
 /** true enquanto o nível passa do limiar — com 250 ms de "segura" para não piscar. */
@@ -66,32 +66,6 @@ export function useCapabilities() {
     capsPromise.then((c) => setCaps({ desktop: true, appAudio: c.appAudio, platform: c.platform }));
   }, []);
   return caps;
-}
-
-/** Inclinação 3D que segue o cursor — usada nos ícones de servidor e cartões. */
-export function useTilt<T extends HTMLElement>(max = 14) {
-  const ref = useRef<T>(null);
-  const onPointerMove = useCallback(
-    (e: ReactPointerEvent<T>) => {
-      const el = ref.current;
-      if (!el) return;
-      const r = el.getBoundingClientRect();
-      const x = (e.clientX - r.left) / r.width - 0.5;
-      const y = (e.clientY - r.top) / r.height - 0.5;
-      el.style.setProperty('--ry', `${x * max}deg`);
-      el.style.setProperty('--rx', `${-y * max}deg`);
-      el.style.setProperty('--gx', `${(x + 0.5) * 100}%`);
-      el.style.setProperty('--gy', `${(y + 0.5) * 100}%`);
-    },
-    [max],
-  );
-  const onPointerLeave = useCallback(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.setProperty('--ry', '0deg');
-    el.style.setProperty('--rx', '0deg');
-  }, []);
-  return { ref, onPointerMove, onPointerLeave };
 }
 
 export function useNow(intervalMs = 30_000) {

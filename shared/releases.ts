@@ -47,8 +47,8 @@ export const RELEASES: Release[] = [
       },
       {
         kind: 'new',
-        title: 'Perfil em cartão postal',
-        text: 'Clique em alguém e o cartão abre do lado, sem cobrir a conversa. É impresso na cor da pessoa, com a foto de selo e o dia em que ela chegou no carimbo.',
+        title: 'Cada pessoa é uma estação',
+        text: 'Clique em alguém e o perfil abre do lado, sem cobrir a conversa. No alto, um mostrador de rádio na cor da pessoa, com a agulha na frequência que é só dela.',
       },
       {
         kind: 'better',
@@ -57,8 +57,8 @@ export const RELEASES: Release[] = [
       },
       {
         kind: 'better',
-        title: 'Visual mais limpo',
-        text: 'Textos mais fáceis de ler, servidores em lista no Início, e menus e janelas que desenrolam em vez de crescer do nada.',
+        title: 'Cara nova',
+        text: 'O painel virou grafite, uma agulha corre até o canal aberto e o Início é um rádio-relógio, com os servidores em lista embaixo.',
       },
       {
         kind: 'fix',
@@ -78,13 +78,17 @@ export const RELEASES: Release[] = [
 • Mensagem no privado, alguém te chamando num canal e ligação chegam como notificação. Ligue em Configurações, Notificações.
 • Se você está com a Sintonia na frente no PC, o celular fica quieto. Em Não perturbe e na pausa, também.
 
-**Perfil em cartão postal**
-• Quem conversa por rádio troca cartão postal com quem conheceu no ar. Agora cada pessoa aqui tem o seu, na **cor dela**, com a foto num selo e o **carimbo do dia em que chegou**.
-• Ele abre do lado de quem você clicou, sem escurecer a tela. Clique no @ para copiar. O resto fica nos três pontinhos.
+**Cada pessoa é uma estação**
+• O perfil abre do lado de quem você clicou, sem escurecer a tela. No alto fica um **mostrador de rádio na cor da pessoa**, com a agulha parada na **frequência que é só dela** (ou o banner, se ela pôs um).
+• Embaixo, a ficha: cargos, servidores em comum e desde quando ela está no ar. Clique no @ para copiar. O resto fica nos três pontinhos.
+
+**Cara nova**
+• O painel inteiro virou **grafite**, sem enfeite: a cor aparece só onde importa.
+• Na lista de canais corre uma régua, e **a agulha desliza até o canal aberto**, como girar o dial.
+• O **Início é um rádio-relógio**: a hora grande, o dia e quem está no ar. Os servidores ficam em lista embaixo.
 
 **No computador**
 • A janela encolhe até o tamanho de um celular: cabe num canto, ao lado do jogo.
-• Os servidores viraram uma lista no Início, com quem está no ar e em voz.
 • Saíram os títulos em letra maiúscula miúda, e menus e janelas desenrolam.
 
 **Consertado**

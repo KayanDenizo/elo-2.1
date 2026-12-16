@@ -1,6 +1,6 @@
-// Abre o cartão de perfil ao lado de quem você clicou, sem escurecer o app: a
-// foto sai da lista, o cartão se abre em volta dela, e por último o carimbo bate.
-// Ao fechar, faz o caminho de volta.
+// Abre a ficha de perfil ao lado de quem você clicou, sem escurecer o app: a
+// foto sai da lista e a ficha se abre em volta dela. Ao fechar, faz o caminho
+// de volta.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useBack } from '../../lib/back.ts';
 import { isPhone, useSheets } from '../../lib/device.ts';
@@ -100,7 +100,7 @@ function putBeside(el: HTMLElement, from: Origin | null) {
     const toLeft = box.left - GAP - w;
     const fitsRight = toRight + w <= window.innerWidth - GAP;
     x = fitsRight && (box.left < window.innerWidth / 2 || toLeft < GAP) ? toRight : Math.max(GAP, toLeft);
-    const pic = el.querySelector<HTMLElement>('.stamp-pic');
+    const pic = el.querySelector<HTMLElement>('.pcard-face');
     const at = from?.face ?? box;
     y = at.top + at.height / 2 - (pic ? spot(el, pic).y + pic.offsetHeight / 2 : 40);
   }
@@ -119,11 +119,11 @@ function spot(el: HTMLElement, part: HTMLElement) {
   return { x, y };
 }
 
-/** As medidas da viagem: da foto clicada até o selo do cartão. */
+/** As medidas da viagem: da foto clicada até a foto da ficha. */
 function journey(el: HTMLElement, from: Origin | null) {
   const card = el.querySelector<HTMLElement>('.pcard');
-  const stamp = el.querySelector<HTMLElement>('.pcard-stamp');
-  const pic = el.querySelector<HTMLElement>('.stamp-pic');
+  const stamp = el.querySelector<HTMLElement>('.pcard-face');
+  const pic = stamp;
   if (!card || !stamp || !pic) return null;
   const c = { x: parseFloat(el.style.left), y: parseFloat(el.style.top), width: card.offsetWidth, height: card.offsetHeight };
   const s = spot(el, stamp);
@@ -143,7 +143,7 @@ function journey(el: HTMLElement, from: Origin | null) {
     away: `translate(${dx}px, ${dy}px)`,
     /** só a bolinha da foto aparece */
     shut: `inset(${py - r}px ${c.width - px - r}px ${c.height - py - r}px ${px - r}px round ${r}px)`,
-    open: 'inset(0px 0px 0px 0px round 5px)',
+    open: 'inset(0px 0px 0px 0px round 10px)',
     small: size / pic.offsetWidth,
     pivot: `${px - s.x}px ${py - s.y}px`,
   };
@@ -171,18 +171,6 @@ function unfold(el: HTMLElement, from: Origin | null) {
       () => el.classList.remove('is-moving'),
       () => {},
     );
-  const mark = el.querySelector('.postmark');
-  if (!mark) return;
-  const rest = getComputedStyle(mark).transform;
-  mark.animate(
-    [
-      { opacity: 0, transform: `${rest} scale(1.5)` },
-      { opacity: 1, transform: rest },
-    ],
-    { duration: 110, delay: 400, easing: 'cubic-bezier(0.6, 0, 0.9, 0.5)', fill: 'backwards' },
-  );
-  // a mesa sente a batida
-  j.card.animate([{ translate: '0 0' }, { translate: '0 2px' }, { translate: '0 0' }], { duration: 130, delay: 500, easing: 'ease-out' });
 }
 
 function fold(el: HTMLElement, from: Origin | null) {

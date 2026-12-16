@@ -1,7 +1,6 @@
 import { Plus, SignIn } from '@phosphor-icons/react';
 import { useShallow } from 'zustand/react/shallow';
 import type { ID } from '../../../shared/protocol.ts';
-import { useTilt } from '../../lib/hooks.ts';
 import { channelsOf, dmList, goHome, isDmUnread, isUnread, openMenu, openModal, openServer, serverPingCount, useStore } from '../../lib/store.ts';
 import { useVoice } from '../../lib/voice/engine.ts';
 import { ServerIcon } from '../ui/index.tsx';
@@ -63,14 +62,10 @@ function RailServer({ id }: { id: ID }) {
   const pings = useStore((s) => serverPingCount(s, id));
   const voiceCount = useStore((s) => Object.values(s.voice).filter((v) => v.serverId === id).length);
   const inVoiceHere = useVoice((s) => s.serverId === id);
-  const tilt = useTilt<HTMLButtonElement>(18);
   if (!server) return null;
 
   return (
     <button
-      ref={tilt.ref}
-      onPointerMove={tilt.onPointerMove}
-      onPointerLeave={tilt.onPointerLeave}
       className={`rail-item rail-server${active ? ' is-active' : ''}${unread ? ' is-unread' : ''}`}
       onClick={() => openServer(id)}
       onContextMenu={(e) => {
@@ -85,7 +80,6 @@ function RailServer({ id }: { id: ID }) {
       <span className="rail-pip" />
       <span className="rail-tilt">
         <ServerIcon server={server} size={48} />
-        <span className="rail-glare" />
       </span>
       {pings > 0 && (
         <span className="rail-ping mono" aria-hidden="true">

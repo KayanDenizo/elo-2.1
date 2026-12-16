@@ -56,9 +56,10 @@ export function MemberList({ serverId }: { serverId: ID }) {
 function Group({ label, color, members, serverId, dim }: { label: string; color?: string; members: Member[]; serverId: ID; dim?: boolean }) {
   return (
     <section className={`member-group${dim ? ' is-dim' : ''}`} style={color ? ({ '--rc': color } as CSSProperties) : undefined}>
-      <header className={`label${color ? ' has-role' : ''}`}>
+      <header className={`legend${color ? ' has-role' : ''}`}>
         {color && <span className="role-dot" aria-hidden="true" />}
-        {label} <span className="member-count">{members.length}</span>
+        {label}
+        <span className="legend-count">{members.length}</span>
       </header>
       <ul>
         {members.map((m) => (

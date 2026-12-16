@@ -1,9 +1,11 @@
 /* ==========================================================================
-   ELO — tokens
-   Direção: laboratório de garagem com um portal aberto. Grafite frio, papel
-   levemente esverdeado, VERDE PORTAL como cor principal e um ciano de
-   medidor para o que está "ok / ao vivo". Linhas finas no lugar de sombras
-   pesadas; profundidade vem de camadas de tinta. O brilho fica para o portal.
+   SINTONIA — tokens
+   Direção: o mostrador de um rádio bem-feito. O painel é grafite, sem tinta
+   de cor; tudo o que está escrito nele parece serigrafado: legendas pequenas,
+   réguas de sintonia, números de largura fixa. A cor quase não aparece: o
+   VERDE é a agulha (onde você está sintonizado, o botão principal) e o CIANO
+   é o que está no ar agora. Sem degradê, sem brilho de enfeite: profundidade
+   vem de camadas de grafite e de linhas finas.
    Estes são os valores do tema padrão ("Portal"). Quem escolhe outro tema em
    Configurações > Aparência ganha a paleta inteira calculada por
    src/lib/theme.ts, escrita por cima destas variáveis no <html>.
@@ -11,22 +13,22 @@
 
 :root {
   /* tinta — do mais fundo ao mais alto */
-  --ink-0: #0a0c0b; /* barra de título, trilho de servidores */
-  --ink-1: #101311; /* coluna de canais */
-  --ink-2: #151917; /* área principal */
-  --ink-3: #1c211e; /* campos, cartões */
-  --ink-4: #252b27; /* hover */
-  --ink-5: #313833; /* pressionado, bordas fortes */
+  --ink-0: #0c0c0b; /* barra de título, trilho de servidores */
+  --ink-1: #121211; /* coluna de canais */
+  --ink-2: #171716; /* área principal */
+  --ink-3: #1f1f1d; /* campos, cartões */
+  --ink-4: #282826; /* hover */
+  --ink-5: #353532; /* pressionado, bordas fortes */
 
-  --hair: rgba(228, 237, 229, 0.07);
-  --hair-2: rgba(228, 237, 229, 0.12);
-  --hair-3: rgba(228, 237, 229, 0.2);
+  --hair: rgba(237, 235, 229, 0.07);
+  --hair-2: rgba(237, 235, 229, 0.12);
+  --hair-3: rgba(237, 235, 229, 0.2);
 
   /* papel — texto */
-  --paper-1: #e4ede5;
-  --paper-2: #b5beb6;
-  --paper-3: #959f96; /* 6,5:1 na área principal (era #7f897f) */
-  --paper-4: #838d84; /* 5,2:1 (era #566058, 2,7:1: sumia) */
+  --paper-1: #edebe5;
+  --paper-2: #bfbcb4;
+  --paper-3: #9d9a92; /* 6,4:1 na área principal */
+  --paper-4: #8c8981; /* 5,1:1 */
 
   /* sinais */
   --brand: #8be04e; /* verde portal */
@@ -52,7 +54,7 @@
   --idle: #ffb020;
   --dnd: #ff5a4e;
   --online: #45d4c8;
-  --offline: #6b756c;
+  --offline: #6e6c66;
 
   /* tipografia */
   --font-ui: 'Archivo Variable', 'Archivo', system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -79,12 +81,12 @@
   --s-10: 40px;
   --s-12: 48px;
 
-  /* raio — misto de propósito: botões firmes, painéis suaves */
-  --r-xs: 3px;
-  --r-sm: 6px;
-  --r-md: 9px;
-  --r-lg: 13px;
-  --r-xl: 18px;
+  /* raio — peça de painel: cantos firmes, nada de pílula onde não precisa */
+  --r-xs: 2px;
+  --r-sm: 5px;
+  --r-md: 7px;
+  --r-lg: 10px;
+  --r-xl: 14px;
   --r-full: 999px;
 
   /* elevação: uma sombra seca para o que flutua (menus, modais) */

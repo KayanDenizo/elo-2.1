@@ -26,8 +26,9 @@
 }
 .chat-title {
   font-size: var(--t-lg);
-  font-weight: 700;
-  font-variation-settings: 'wdth' 106;
+  font-weight: 750;
+  font-variation-settings: 'wdth' 116;
+  letter-spacing: -0.01em;
   white-space: nowrap;
 }
 .chat-head-sep {

@@ -29,7 +29,7 @@ import './styles/academy.css';
 import './styles/mate-edit.css';
 import './styles/board.css';
 import './styles/privacy.css';
-import './styles/postcard.css';
+import './styles/profile-card.css';
 import './styles/phone.css';
 import { startDevice } from './lib/device.ts';
 import { startBack } from './lib/back.ts';

@@ -67,6 +67,7 @@ import { Avatar, Button, IconButton, ServerIcon, useDismiss } from '../ui/index.
 import { Equalizer } from '../voice/RadioPanel.tsx';
 import { HomeHello } from '../home/HomeView.tsx';
 import { BotFace } from '../voice/BotFace.tsx';
+import { TuningNeedle } from './TuningNeedle.tsx';
 import { InstallStrip } from './InstallStrip.tsx';
 
 // =========================================================== servidor ====
@@ -103,7 +104,8 @@ export function ServerSidebar({ serverId }: { serverId: ID }) {
         <CaretDown size={14} weight="bold" className="sidebar-caret" />
       </button>
 
-      <div className="sidebar-scroll view-fade" key={serverId}>
+      <div className="sidebar-scroll has-dial view-fade" key={serverId}>
+        <TuningNeedle selector=".ch-row.is-active" />
         {canInvite && (
           <button className="invite-cta" onClick={() => openModal({ kind: 'invite', serverId })}>
             <UserPlus size={16} weight="bold" />
@@ -507,7 +509,8 @@ export function HomeSidebar() {
           <span className="sidebar-title">Início</span>
         </div>
       )}
-      <div className="sidebar-scroll">
+      <div className="sidebar-scroll has-dial">
+        <TuningNeedle selector=".ch-row.is-active, .dm-row.is-active" />
         <DmSection />
         <ChannelSection label="Em voz agora">
           {active.length === 0 && <li className="ch-empty">Ninguém em voz. Silêncio de rádio.</li>}
@@ -775,7 +778,7 @@ function MePopover({
           <strong>{me.displayName}</strong>
           <span>@{me.username}</span>
         </span>
-        <Avatar user={me} size={54} status={status} ring="#f5f7f3" animate />
+        <Avatar user={me} size={54} status={status} ring="color-mix(in oklab, var(--accent) 30%, var(--ink-0))" animate />
       </div>
 
       {editing ? (
