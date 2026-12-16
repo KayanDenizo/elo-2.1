@@ -2,7 +2,7 @@ import { AppWindow, ArrowClockwise, Check, Monitor, Prohibit, SpeakerHigh, Speak
 import { useCallback, useEffect, useState } from 'react';
 import { useCapabilities } from '../../lib/hooks.ts';
 import { QUALITY, useSettings, type StreamAudioMode, type StreamQuality } from '../../lib/settings.ts';
-import { openModal } from '../../lib/store.ts';
+import { get, openModal } from '../../lib/store.ts';
 import { voice } from '../../lib/voice/engine.ts';
 import { Button, Modal, Segmented } from '../ui/index.tsx';
 
@@ -38,10 +38,12 @@ export const AUDIO_OPTIONS: AudioOption[] = [
 export function GoLiveModal() {
   const caps = useCapabilities();
   const close = () => openModal(null);
-  return caps.desktop ? <DesktopGoLive onClose={close} appAudio={caps.appAudio} /> : <BrowserGoLive onClose={close} />;
+  const m = get().modal;
+  const swap = Boolean(m?.kind === 'go-live' && m.swap);
+  return caps.desktop ? <DesktopGoLive onClose={close} appAudio={caps.appAudio} swap={swap} /> : <BrowserGoLive onClose={close} swap={swap} />;
 }
 
-function DesktopGoLive({ onClose, appAudio }: { onClose: () => void; appAudio: boolean }) {
+function DesktopGoLive({ onClose, appAudio, swap }: { onClose: () => void; appAudio: boolean; swap: boolean }) {
   const s = useSettings();
   const [tab, setTab] = useState<'window' | 'screen'>('window');
   const [sources, setSources] = useState<EloSource[] | null>(null);
@@ -79,7 +81,8 @@ function DesktopGoLive({ onClose, appAudio }: { onClose: () => void; appAudio: b
 
   return (
     <Modal
-      title="Transmitir"
+      title={swap ? 'Trocar o que você transmite' : 'Transmitir'}
+      sub={swap ? 'Quem assiste continua assistindo: só a imagem muda.' : undefined}
       onClose={onClose}
       width={880}
       className="golive"
@@ -98,7 +101,7 @@ function DesktopGoLive({ onClose, appAudio }: { onClose: () => void; appAudio: b
             Cancelar
           </Button>
           <Button variant="primary" onClick={() => start(source)} disabled={!source} loading={busy} icon={<Waveform size={18} weight="bold" />}>
-            Entrar ao vivo
+            {swap ? 'Trocar' : 'Entrar ao vivo'}
           </Button>
         </>
       }
@@ -191,7 +194,7 @@ function DesktopGoLive({ onClose, appAudio }: { onClose: () => void; appAudio: b
   );
 }
 
-function BrowserGoLive({ onClose }: { onClose: () => void }) {
+function BrowserGoLive({ onClose, swap }: { onClose: () => void; swap: boolean }) {
   const s = useSettings();
   const [audio, setAudio] = useState<'tab' | 'none'>(s.streamAudioMode === 'none' ? 'none' : 'tab');
   const [quality, setQuality] = useState<StreamQuality>(s.streamQuality);
@@ -202,7 +205,7 @@ function BrowserGoLive({ onClose }: { onClose: () => void }) {
   };
   return (
     <Modal
-      title="Transmitir"
+      title={swap ? 'Trocar o que você transmite' : 'Transmitir'}
       onClose={onClose}
       width={520}
       footer={

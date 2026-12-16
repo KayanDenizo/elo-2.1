@@ -760,12 +760,13 @@ html.is-resizing * {
   text-underline-offset: 2px;
 }
 .voice-panel-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+  display: flex;
   gap: 6px;
   margin-top: 9px;
 }
 .vp-btn {
+  flex: 1 1 0;
+  min-width: 0;
   height: 32px;
   display: flex;
   align-items: center;
@@ -789,12 +790,20 @@ html.is-resizing * {
   background: var(--brand);
   color: var(--brand-ink);
 }
-/* efeitos sonoros: só o ícone, do lado de Transmitir (como a mesa de som do lado do microfone) */
-.voice-panel-actions:has(.vp-sounds) {
-  grid-template-columns: 1fr 1fr 40px;
+/* trocar a transmissão e efeitos sonoros: só o ícone, do lado de Transmitir
+   (como a mesa de som do lado do microfone) */
+.vp-btn.vp-swap,
+.vp-btn.vp-sounds {
+  flex: none;
+  width: 40px;
 }
-.voice-panel-actions:has(.vp-sounds):not(:has(.vp-btn + .vp-btn + .vp-sounds)) {
-  grid-template-columns: 1fr 40px;
+/* ao vivo, com os dois do lado: a câmera também vira só o ícone */
+.voice-panel-actions:has(.vp-swap):has(.vp-sounds) .vp-cam {
+  flex: none;
+  width: 40px;
+}
+.voice-panel-actions:has(.vp-swap):has(.vp-sounds) .vp-cam .vp-label {
+  display: none;
 }
 
 /* barrinhas de sinal: qualidade da conexão */

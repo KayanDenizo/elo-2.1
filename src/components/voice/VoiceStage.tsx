@@ -9,6 +9,7 @@ import {
   Microphone,
   MicrophoneSlash,
   MonitorArrowUp,
+  ArrowsLeftRight,
   MusicNotes,
   PencilLine,
   PhoneDisconnect,
@@ -434,6 +435,11 @@ export function Dock({ call = false }: { call?: boolean }) {
           onClick={() => (streaming ? voice.stopStream() : openModal({ kind: 'go-live' }))}
         >
           <MonitorArrowUp size={22} weight={streaming ? 'fill' : 'bold'} />
+        </DockBtn>
+      )}
+      {canShareScreen() && streaming && (
+        <DockBtn label="Trocar o que transmite" onClick={() => openModal({ kind: 'go-live', swap: true })}>
+          <ArrowsLeftRight size={22} weight="bold" />
         </DockBtn>
       )}
       {!call && (

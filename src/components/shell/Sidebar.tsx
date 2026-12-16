@@ -14,6 +14,7 @@ import {
   Microphone,
   MicrophoneSlash,
   MonitorArrowUp,
+  ArrowsLeftRight,
   Pause,
   PencilSimple,
   PhoneCall,
@@ -671,9 +672,9 @@ function VoicePanel() {
         </IconButton>
       </div>
       <div className="voice-panel-actions">
-        <button className={`vp-btn${camera ? ' is-on' : ''}`} onClick={() => voice.toggleCamera()}>
+        <button className={`vp-btn vp-cam${camera ? ' is-on' : ''}`} onClick={() => voice.toggleCamera()} aria-label={camera ? 'Desligar câmera' : 'Ligar câmera'} data-tip={streaming ? 'Câmera' : undefined}>
           <VideoCamera size={17} weight={camera ? 'fill' : 'bold'} />
-          Câmera
+          <span className="vp-label">Câmera</span>
         </button>
         {canShareScreen() && (
           <button
@@ -682,6 +683,11 @@ function VoicePanel() {
           >
             <MonitorArrowUp size={17} weight={streaming ? 'fill' : 'bold'} />
             {streaming ? 'Parar' : 'Transmitir'}
+          </button>
+        )}
+        {canShareScreen() && streaming && (
+          <button className="vp-btn vp-swap" onClick={() => openModal({ kind: 'go-live', swap: true })} aria-label="Trocar o que transmite" data-tip="Trocar o que transmite">
+            <ArrowsLeftRight size={17} weight="bold" />
           </button>
         )}
         {channel && hasSounds && (

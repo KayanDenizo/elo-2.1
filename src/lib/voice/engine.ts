@@ -649,9 +649,13 @@ class VoiceEngine {
   }
 
   // -------------------------------------------------------- transmissão ---
+  /**
+   * Entra ao vivo. Se já está ao vivo, troca o que vai na transmissão sem
+   * derrubar: quem assiste continua no mesmo quadro e só a imagem muda.
+   */
   async startStream(opts: { sourceId?: string; sourceName: string; audio: StreamAudioMode; quality: StreamQuality }) {
     if (!state().channelId) return;
-    if (this.screenStream) this.stopStream(false);
+    const swapping = Boolean(this.screenStream);
     const q = QUALITY[opts.quality];
     const desktop = window.eloDesktop;
     const video: MediaTrackConstraints = {
@@ -681,7 +685,15 @@ class VoiceEngine {
       // No app a pessoa já escolheu no nosso seletor: aqui só chega falha de verdade.
       // No navegador é o seletor do Chrome que foi cancelado.
       if (desktop && opts.sourceId) toast(`Não deu para transmitir "${opts.sourceName}". ${GAME_HINT}`, 'error');
+      // trocando: o que já estava no ar continua
       return;
+    }
+    // o som do app antigo para antes de o novo começar (um capturador por vez)
+    const old = this.screenStream;
+    if (swapping) {
+      this.appAudio?.stop();
+      this.appAudio = null;
+      unmeter('self:screen');
     }
 
     const videoTrack = display.getVideoTracks()[0];
@@ -711,15 +723,24 @@ class VoiceEngine {
     });
     if (audioTrack) meter('self:screen', new MediaStream([audioTrack]));
 
-    for (const p of this.peers.values()) this.attachScreen(p, opts.quality);
-    this.screenTimer = setInterval(() => void this.tuneScreen(), 1000);
-    ui({
+    for (const p of this.peers.values()) {
+      this.attachScreen(p, opts.quality);
+      // a fonte nova não tem som: o canal de som da transmissão fica mudo
+      if (!audioTrack && p.screenAudioTx) {
+        p.screenAudioTx.sender.replaceTrack(null).catch(() => {});
+        p.screenAudioTx.direction = 'inactive';
+      }
+    }
+    old?.getTracks().forEach((t) => t.stop());
+    this.screenTimer ??= setInterval(() => void this.tuneScreen(), 1000);
+    ui((s) => ({
       streaming: true,
       localScreen: stream,
-      focus: getStore().sessionId,
+      focus: swapping ? s.focus : getStore().sessionId,
       stream: { sourceName: opts.sourceName, audio: opts.audio, audioActive: Boolean(audioTrack), quality: opts.quality },
-    });
-    play('live');
+    }));
+    if (swapping) toast(`Agora transmitindo ${opts.sourceName}.`, 'ok');
+    else play('live');
     this.publish();
   }
 
