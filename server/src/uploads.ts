@@ -36,6 +36,28 @@ export function detectImage(b: Uint8Array): ImageKind | null {
   return null;
 }
 
+/**
+ * Quantos segundos tem um WAV PCM (o trecho de música que o app monta para o
+ * edit do xeque-mate). null = não é um WAV que dá para tocar.
+ */
+export function wavSeconds(b: Uint8Array): number | null {
+  const text = (at: number) => String.fromCharCode(...b.subarray(at, at + 4));
+  if (b.length < 44 || text(0) !== 'RIFF' || text(8) !== 'WAVE') return null;
+  const view = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  let byteRate = 0;
+  for (let at = 12; at + 8 <= b.length; ) {
+    const id = text(at);
+    const size = view.getUint32(at + 4, true);
+    if (id === 'fmt ' && at + 20 <= b.length) {
+      if (view.getUint16(at + 8, true) !== 1) return null; // só PCM
+      byteRate = view.getUint32(at + 16, true);
+    }
+    if (id === 'data') return byteRate > 0 ? Math.min(size, b.length - at - 8) / byteRate : null;
+    at += 8 + size + (size % 2);
+  }
+  return null;
+}
+
 const ORPHAN_MS = 60 * 60_000;
 /** Conta com menos de um dia ocupa pouco: criar conta em série não enche o disco. */
 const NEW_ACCOUNT_MS = 24 * 60 * 60_000;

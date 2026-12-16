@@ -30,6 +30,7 @@ import { ChessRoom } from '../voice/ChessRoom.tsx';
 import { GoLiveModal } from '../voice/GoLiveModal.tsx';
 import { Avatar, Button, Field, Modal, Segmented, ServerIcon } from '../ui/index.tsx';
 import { MemberRoleChips, RolesEditor } from './RolesEditor.tsx';
+import { ServerMateEditor } from './ServerMateEditor.tsx';
 import { canI, isAbove, topFor } from '../../lib/perms.ts';
 import { Crown } from '@phosphor-icons/react';
 
@@ -475,7 +476,7 @@ function ChannelModal({ onClose, serverId, type, channelId }: { onClose: () => v
 }
 
 // ------------------------------------------------ configurações servidor -
-type SettingsTab = 'overview' | 'roles' | 'members' | 'bans';
+type SettingsTab = 'overview' | 'roles' | 'members' | 'bans' | 'mate';
 
 function ServerSettings({ onClose, serverId, initialTab, roleId }: { onClose: () => void; serverId: ID; initialTab?: SettingsTab; roleId?: ID }) {
   const server = useStore((s) => s.servers[serverId]);
@@ -485,6 +486,7 @@ function ServerSettings({ onClose, serverId, initialTab, roleId }: { onClose: ()
       roles: canI(s, serverId, 'manageRoles'),
       members: canI(s, serverId, 'manageRoles') || canI(s, serverId, 'kick') || canI(s, serverId, 'ban'),
       bans: canI(s, serverId, 'ban'),
+      mate: canI(s, serverId, 'manageServer'),
     })),
   );
   const tabs = (
@@ -493,6 +495,7 @@ function ServerSettings({ onClose, serverId, initialTab, roleId }: { onClose: ()
       { value: 'roles', label: 'Cargos' },
       { value: 'members', label: 'Membros' },
       { value: 'bans', label: 'Banidos' },
+      { value: 'mate', label: 'Xeque-mate' },
     ] as { value: SettingsTab; label: string }[]
   ).filter((t) => can[t.value]);
   const [picked, setTab] = useState<SettingsTab>(initialTab ?? 'overview');
@@ -573,6 +576,8 @@ function ServerSettings({ onClose, serverId, initialTab, roleId }: { onClose: ()
             <Swatches value={accent} onChange={setAccent} />
           </div>
         </div>
+      ) : tab === 'mate' ? (
+        <ServerMateEditor serverId={serverId} />
       ) : tab === 'members' ? (
         <MemberAdmin serverId={serverId} />
       ) : (

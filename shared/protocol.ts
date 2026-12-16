@@ -37,6 +37,9 @@ export const LIMITS = {
   voicePerChannel: 8,
   /** imagem enviada no chat (depois de o app comprimir) */
   attachmentBytesMax: 8 * 1024 * 1024,
+  /** o trecho de música do edit do xeque-mate (WAV feito pelo app) */
+  mateMusicBytesMax: 2 * 1024 * 1024,
+  mateMusicSeconds: 10,
   attachmentsPerMessage: 10,
   pinsPerUser: 30,
   reportDetailsMax: 500,
@@ -183,6 +186,8 @@ export interface PublicUser {
   /** Efeito de entrada/saída da sala de voz. */
   voiceEffect: VoiceEffect;
   createdAt: number;
+  /** Elo do xadrez (shared/elo.ts); servidor antigo não manda */
+  chessElo?: number;
 }
 
 export interface Me extends PublicUser {
@@ -253,6 +258,20 @@ export interface Server {
   roles?: ServerRole[];
   /** o que "todos" pode */
   basePerms?: number;
+  /** a música e a imagem que o dono escolheu para o edit do xeque-mate */
+  mate?: ServerMate;
+}
+
+/** Onde fica o rosto na imagem do edit, em % do quadro: centro e raio. */
+export interface MateFace {
+  x: number;
+  y: number;
+  r: number;
+}
+/** O edit do xeque-mate do servidor. null = o da Sintonia. */
+export interface ServerMate {
+  music: { url: string; name: string } | null;
+  image: { url: string; face: MateFace } | null;
 }
 
 export interface Member {
@@ -528,6 +547,8 @@ export interface ChessGame {
   again: [boolean, boolean];
   /** fim do convite ou da tela de resultado */
   until: number;
+  /** Elo de cada um quando começou e, se a partida valeu, depois do fim */
+  elo?: { before: [number, number]; after: [number, number] | null } | null;
 }
 
 /** declined: não quis · cancelled: quem chamou desistiu · expired: não respondeu · left: saiu antes de começar · closed: fechou o resultado */

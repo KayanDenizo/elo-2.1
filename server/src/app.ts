@@ -56,6 +56,8 @@ export function createEloServer(
       c.header('x-content-type-options', 'nosniff');
       c.header('content-security-policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'");
       c.header('cross-origin-resource-policy', 'cross-origin');
+      // o app do PC (outra origem) baixa a música do edit do xeque-mate com fetch
+      c.header('access-control-allow-origin', '*');
     }
   });
   app.use('/uploads/*', serveStatic({ root: uploads.dir, rewriteRequestPath: (p) => p.replace(/^\/uploads/, '') }));

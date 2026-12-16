@@ -22,6 +22,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { BANNER_SIZE, LIMITS, PORTAL_COLORS, VOICE_EFFECTS, type Crop as CropBox, type Me, type VoiceEffect } from '../../../shared/protocol.ts';
 import { signOut, updateMe, uploadProfileImage } from '../../lib/actions.ts';
+import { apiBase } from '../../lib/api.ts';
 import { fmtDate } from '../../lib/format.ts';
 import { useCapabilities, useDevices } from '../../lib/hooks.ts';
 import { cropToBlob, imageToAvatar, openPicked, pickImage, type PickedImage } from '../../lib/image.ts';
@@ -1091,9 +1092,12 @@ function MateMusicBlock() {
   const [length, setLength] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [playing, setPlaying] = useState(false);
+  // "Do servidor": o do servidor aberto agora
+  const serverMusic = useStore((st) => (st.view.kind === 'server' ? st.servers[st.view.serverId]?.mate?.music?.url : undefined));
+  const serverUrl = serverMusic ? `${apiBase()}${serverMusic}` : null;
   useEffect(() => {
     let off = false;
-    warmMateMusic().then((buf) => !off && setLength(buf?.duration ?? null));
+    if (s.mateMusic === 'minha') warmMateMusic().then((buf) => !off && setLength(buf?.duration ?? null));
     return () => {
       off = true;
     };
@@ -1108,7 +1112,7 @@ function MateMusicBlock() {
       s.set({ mateMusic: 'minha', mateMusicName: f.name, mateMusicAt: Date.now(), mateMusicStart: 0 });
       const buf = await warmMateMusic();
       if (!buf) {
-        s.set({ mateMusic: 'sintonia', mateMusicName: null, mateMusicAt: 0 });
+        s.set({ mateMusic: 'auto', mateMusicName: null, mateMusicAt: 0 });
         await removeMateMusic();
         toast('Não consegui tocar esse arquivo. Tente um MP3, M4A, OGG ou WAV.', 'error');
       }
@@ -1123,14 +1127,17 @@ function MateMusicBlock() {
       stopEditTrack();
       return setPlaying(false);
     }
-    playMateEdit();
+    playMateEdit(serverUrl);
     setPlaying(true);
     setTimeout(() => setPlaying(false), EDIT_MS);
   };
   const mine = s.mateMusic === 'minha';
   return (
     <Block title="Música do xeque-mate">
-      <p className="field-hint">No xeque-mate, a tela vira um edit. Ele vem com uma trilha feita pela Sintonia, ou toca 8 segundos de uma música sua. A música fica só neste aparelho e só você ouve.</p>
+      <p className="field-hint">
+        No xeque-mate, a tela vira um edit. Ele toca a música que o dono do servidor escolheu (ou a trilha da Sintonia, se ele não escolheu nenhuma). Você também pode pôr 8 segundos de uma música sua: ela fica só neste
+        aparelho e só você ouve.
+      </p>
       <Segmented
         label="Trilha do edit"
         value={s.mateMusic}
@@ -1141,6 +1148,7 @@ function MateMusicBlock() {
           s.set({ mateMusic: v });
         }}
         options={[
+          { value: 'auto', label: 'Do servidor' },
           { value: 'sintonia', label: 'Da Sintonia' },
           { value: 'minha', label: 'Uma música minha' },
         ]}

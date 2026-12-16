@@ -487,30 +487,51 @@ function editTrack(c: AudioContext, t: number) {
   crackle.start(B);
 }
 
-// ------------------------------------------- a música da pessoa no edit ---
-let custom: { at: number; buf: AudioBuffer } | null = null;
-let decoding: { at: number; job: Promise<AudioBuffer | null> } | null = null;
-
-/** Abre e decodifica a música escolhida (uma vez por arquivo). Sem música própria: null. */
-export function warmMateMusic(): Promise<AudioBuffer | null> {
+// --------------------------------------- a música do servidor ou da pessoa ---
+/**
+ * De onde vem a música do edit: a que a pessoa escolheu (fica no aparelho), a
+ * que o dono do servidor escolheu (um trecho já recortado, `serverUrl`) ou
+ * nenhuma, e aí toca a trilha da Sintonia.
+ */
+function mateSource(serverUrl?: string | null): { key: string; start: number; load: () => Promise<ArrayBuffer | null> } | null {
   const s = settings();
-  if (s.mateMusic !== 'minha' || !s.mateMusicAt) return Promise.resolve(null);
-  const at = s.mateMusicAt;
-  if (custom?.at === at) return Promise.resolve(custom.buf);
-  if (decoding?.at === at) return decoding.job;
-  const job = loadMateMusic()
-    .then(async (blob) => (blob ? await context().decodeAudioData(await blob.arrayBuffer()) : null))
-    .catch(() => null)
-    .then((buf) => {
-      if (buf) custom = { at, buf };
-      if (decoding?.at === at) decoding = null;
-      return buf;
-    });
-  decoding = { at, job };
+  if (s.mateMusic === 'minha' && s.mateMusicAt) {
+    return { key: `minha:${s.mateMusicAt}`, start: s.mateMusicStart, load: async () => (await loadMateMusic())?.arrayBuffer() ?? null };
+  }
+  if (s.mateMusic === 'auto' && serverUrl) {
+    return { key: serverUrl, start: 0, load: () => fetch(serverUrl).then((r) => (r.ok ? r.arrayBuffer() : null)) };
+  }
+  return null;
+}
+const decoding = new Map<string, Promise<AudioBuffer | null>>();
+const decoded = new Map<string, AudioBuffer>();
+
+/** Baixa e decodifica a música do edit antes da hora (uma vez por arquivo). Sem música: null. */
+export function warmMateMusic(serverUrl?: string | null): Promise<AudioBuffer | null> {
+  const src = mateSource(serverUrl);
+  if (!src) return Promise.resolve(null);
+  const done = decoded.get(src.key);
+  if (done) return Promise.resolve(done);
+  let job = decoding.get(src.key);
+  if (!job) {
+    job = src
+      .load()
+      .then((bytes) => (bytes ? context().decodeAudioData(bytes) : null))
+      .catch(() => null)
+      .then((buf) => {
+        decoding.delete(src.key); // deu errado: tenta de novo na próxima
+        if (buf) {
+          decoded.set(src.key, buf);
+          if (decoded.size > 3) decoded.delete(decoded.keys().next().value!);
+        }
+        return buf;
+      });
+    decoding.set(src.key, job);
+  }
   return job;
 }
 
-/** Toca 7,8 s da música da pessoa, de onde ela escolheu; `late` pula o que já passou. */
+/** Toca 7,8 s da música, de `start`; `late` pula o que já passou. */
 function customTrack(c: AudioContext, buf: AudioBuffer, start: number, late: number) {
   const t = c.currentTime + 0.01;
   const left = 7.8 - late;
@@ -528,20 +549,27 @@ function customTrack(c: AudioContext, buf: AudioBuffer, start: number, late: num
   editStop = () => fadeOut(c, g);
 }
 
-/** A trilha do edit: a música da pessoa, se ela escolheu uma; senão a da Sintonia. */
-export function playMateEdit() {
+/** Ouve 8 s de uma música de `start` em diante (escolhendo o trecho). */
+export function playClip(buf: AudioBuffer, start: number) {
+  stopEditTrack();
+  customTrack(context(), buf, start, 0);
+}
+
+/** A trilha do edit: a música da pessoa ou do servidor, se tem; senão a da Sintonia. */
+export function playMateEdit(serverUrl?: string | null) {
   stopEditTrack();
   const c = context();
-  const s = settings();
-  if (s.mateMusic !== 'minha' || !s.mateMusicAt) return editTrack(c, c.currentTime + 0.01);
-  if (custom?.at === s.mateMusicAt) return customTrack(c, custom.buf, s.mateMusicStart, 0);
-  // ainda abrindo o arquivo: entra assim que der, já no ponto certo
+  const src = mateSource(serverUrl);
+  if (!src) return editTrack(c, c.currentTime + 0.01);
+  const ready = decoded.get(src.key);
+  if (ready) return customTrack(c, ready, src.start, 0);
+  // ainda baixando: entra assim que der, já no ponto certo
   const asked = performance.now();
   let cancelled = false;
   editStop = () => (cancelled = true);
-  warmMateMusic().then((buf) => {
+  warmMateMusic(serverUrl).then((buf) => {
     if (cancelled) return;
-    if (buf) customTrack(c, buf, s.mateMusicStart, (performance.now() - asked) / 1000);
+    if (buf) customTrack(c, buf, src.start, (performance.now() - asked) / 1000);
     else if (performance.now() - asked < 400) editTrack(c, c.currentTime + 0.01);
   });
 }

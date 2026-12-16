@@ -31,38 +31,9 @@
     filter: grayscale(1) blur(3px) brightness(0.55);
   }
 }
-/* a frase: preto e branco, contraste alto e a câmera chegando no rei */
+/* a frase: o quadro do enxadrista cobre o tabuleiro inteiro */
 .chess-board.is-edit-quote .chess-grid {
-  transform-origin: var(--kx, 50%) var(--ky, 50%);
-  animation: edit-push 3.9s linear both;
-}
-@keyframes edit-push {
-  0% {
-    transform: translate(var(--tx1, 0%), var(--ty1, 0%)) scale(1.5);
-    filter: grayscale(1) contrast(1.45) brightness(0.82) blur(9px);
-  }
-  9% {
-    filter: grayscale(1) contrast(1.45) brightness(0.82) blur(0);
-  }
-  46% {
-    filter: grayscale(1) contrast(1.45) brightness(0.82) blur(0);
-  }
-  49.9% {
-    transform: translate(var(--tx1, 0%), var(--ty1, 0%)) scale(1.72);
-    filter: grayscale(1) contrast(1.45) brightness(1.05) blur(10px);
-    animation-timing-function: steps(1, end);
-  }
-  50% {
-    transform: translate(var(--tx2, 0%), var(--ty2, 0%)) scale(2.3);
-    filter: grayscale(1) contrast(1.5) brightness(0.95) blur(10px);
-  }
-  57% {
-    filter: grayscale(1) contrast(1.5) brightness(0.78) blur(0);
-  }
-  100% {
-    transform: translate(var(--tx2, 0%), var(--ty2, 0%)) scale(2.55);
-    filter: grayscale(1) contrast(1.5) brightness(0.78) blur(0);
-  }
+  filter: grayscale(1) brightness(0.5);
 }
 
 /* ----------------------------------------------------------- o gráfico --- */
@@ -305,6 +276,84 @@
 .edit-photo {
   position: absolute;
   inset: 0;
+  background: #000;
+}
+/* o enxadrista sentado: plano aberto e, no segundo corte, close no rosto */
+.edit-portrait {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  transform-origin: calc(var(--fx) * 1%) calc(var(--fy) * 1%);
+  animation: edit-portrait 3.9s linear both;
+  filter: grayscale(1) contrast(1.15);
+}
+.portrait-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.portrait-piece {
+  position: absolute;
+  height: auto;
+  aspect-ratio: 1;
+  translate: -50% -88%;
+  filter: drop-shadow(0 0.4cqw 0.5cqw rgba(0, 0, 0, 0.7));
+}
+.portrait-piece.is-fallen {
+  translate: -50% -45%;
+  rotate: 78deg;
+}
+.portrait-face {
+  position: absolute;
+  left: calc((var(--fx) - var(--fr)) * 1cqw);
+  top: calc((var(--fy) - var(--fr)) * 1cqh);
+  width: calc(var(--fr) * 2cqw);
+  height: calc(var(--fr) * 2cqw);
+  border-radius: 50%;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: #2a2a2a;
+  box-shadow:
+    0 0 0 0.9cqw #fff,
+    0 1.2cqw 3cqw rgba(0, 0, 0, 0.65);
+  filter: contrast(1.1);
+}
+.portrait-face .avatar {
+  --size: calc(var(--fr) * 2cqw) !important;
+  --ring: transparent !important;
+}
+.portrait-face svg {
+  width: 100%;
+  height: 100%;
+}
+@keyframes edit-portrait {
+  0% {
+    transform: scale(1.02);
+    filter: grayscale(1) contrast(1.15) blur(8px);
+  }
+  8% {
+    filter: grayscale(1) contrast(1.15) blur(0);
+  }
+  49.9% {
+    transform: scale(1.12);
+    filter: grayscale(1) contrast(1.15) blur(0);
+    animation-timing-function: steps(1, end);
+  }
+  50% {
+    transform: translate(calc((50 - var(--fx)) * 1%), calc((36 - var(--fy)) * 1%)) scale(2.1);
+    filter: grayscale(1) contrast(1.25) brightness(1.15) blur(8px);
+  }
+  57% {
+    filter: grayscale(1) contrast(1.25) blur(0);
+  }
+  100% {
+    transform: translate(calc((50 - var(--fx)) * 1%), calc((36 - var(--fy)) * 1%)) scale(2.32);
+    filter: grayscale(1) contrast(1.25) blur(0);
+  }
 }
 .edit-grain {
   inset: -50%;
@@ -361,7 +410,7 @@
   position: absolute;
   left: 0;
   right: 0;
-  top: 34cqh;
+  top: 56cqh;
   margin: 0;
   padding: 3cqh 0;
   text-align: center;
@@ -387,6 +436,13 @@
   padding-right: 16cqw;
   text-align: right;
   font-size: 4.8cqw;
+}
+/* quanto o Elo mudou, pequeno ao lado do número */
+.edit-delta {
+  margin-left: 1cqw;
+  font-size: 0.62em;
+  vertical-align: 0.5em;
+  font-style: normal;
 }
 /* uma sombra macia atrás, para ler por cima das peças */
 .edit-quote::before {
@@ -512,9 +568,6 @@
 .reduce-motion .chess-board.is-edit-race .chess-grid {
   filter: grayscale(1) blur(3px) brightness(0.55);
 }
-.reduce-motion .chess-board.is-edit-quote .chess-grid {
-  filter: grayscale(1) contrast(1.4) brightness(0.8);
-}
 .reduce-motion .race-scan,
 .reduce-motion .edit-glitch,
 .reduce-motion .edit-grain,
@@ -535,9 +588,6 @@
   .chess-board.is-edit-race .chess-grid {
     filter: grayscale(1) blur(3px) brightness(0.55);
   }
-  .chess-board.is-edit-quote .chess-grid {
-    filter: grayscale(1) contrast(1.4) brightness(0.8);
-  }
   .race-scan,
   .edit-glitch,
   .edit-grain,
@@ -550,4 +600,36 @@
   .edit-subs .is-3 {
     opacity: 1;
   }
+}
+
+/* ------------------------------ configurações do servidor → xeque-mate --- */
+.mate-part {
+  display: grid;
+  gap: var(--s-2);
+}
+.mate-part h3 {
+  margin: 0;
+}
+/* a prévia da imagem: o mesmo quadro do edit, parado */
+.mate-preview {
+  position: relative;
+  width: min(100%, 300px);
+  aspect-ratio: 1;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  container-type: size;
+  border: 1px solid var(--hair-2);
+  user-select: none;
+}
+.mate-preview .edit-portrait {
+  animation: none;
+}
+.mate-preview.is-placing {
+  cursor: crosshair;
+  touch-action: none;
+}
+.mate-preview.is-placing .portrait-face {
+  pointer-events: none;
+  outline: 2px dashed var(--brand);
+  outline-offset: 0.9cqw;
 }

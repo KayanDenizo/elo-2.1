@@ -29,12 +29,14 @@ import {
 import { BOT_ID, BOT_LEVEL_LABEL, isBot, recordOf, resignBot, undoBot, useBot } from '../../lib/chessBot.ts';
 import { usePresence } from '../../lib/motion.ts';
 import { editFx, playMateEdit, stopEditTrack, warmMateMusic } from '../../lib/sounds.ts';
+import { apiBase } from '../../lib/api.ts';
 import { get, openChannel, openModal, roomName, useStore } from '../../lib/store.ts';
+import { useVoice } from '../../lib/voice/engine.ts';
 import { Avatar, Button } from '../ui/index.tsx';
 import { BotFace } from './BotFace.tsx';
 import { BoardView } from './ChessBoard.tsx';
 import { Piece } from './ChessPieces.tsx';
-import { EDIT_MS, editCamera, MateEdit, QUOTE_AT, type EditPhase } from './MateEdit.tsx';
+import { EDIT_MS, MateEdit, QUOTE_AT, type EditPhase } from './MateEdit.tsx';
 
 type Seat = 0 | 1;
 const serverNow = () => Date.now() + get().clockOffset;
@@ -107,6 +109,17 @@ export function Board({ game, perspective, interactive }: { game: ChessGame; per
   const wasPlaying = useRef(game.phase === 'play');
   const live = wasPlaying.current && game.phase === 'over';
   const [edit, setEdit] = useState<{ key: string; phase: EditPhase } | null>(null);
+  // o edit do servidor da partida (contra o robô: o da sala de voz, ou o servidor aberto)
+  const voiceRoom = useVoice((v) => v.channelId);
+  const mate = useStore((s) => {
+    const id = game.serverId || (voiceRoom && s.channels[voiceRoom]?.serverId) || (s.view.kind === 'server' ? s.view.serverId : null);
+    return id ? s.servers[id]?.mate : undefined;
+  });
+  const musicUrl = mate?.music ? `${apiBase()}${mate.music.url}` : null;
+  const portrait = mate?.image ? { url: `${apiBase()}${mate.image.url}`, face: mate.image.face } : null;
+  const music = useRef(musicUrl);
+  music.current = musicUrl;
+  useEffect(() => void warmMateMusic(musicUrl), [musicUrl]);
   useEffect(() => {
     if (game.phase === 'play') {
       wasPlaying.current = true;
@@ -116,7 +129,7 @@ export function Board({ game, perspective, interactive }: { game: ChessGame; per
     if (!wasPlaying.current || how !== 'mate') return;
     setEdit({ key: `${game.id}:${game.moves.length}`, phase: 'race' });
     editFx.until = performance.now() + EDIT_MS;
-    playMateEdit();
+    playMateEdit(music.current);
     const cut = setTimeout(() => setEdit((e) => e && { ...e, phase: 'quote' }), QUOTE_AT);
     const end = setTimeout(() => setEdit(null), EDIT_MS);
     return () => {
@@ -125,7 +138,6 @@ export function Board({ game, perspective, interactive }: { game: ChessGame; per
       stopEditTrack();
     };
   }, [game.phase, game.id, how]);
-  useEffect(() => void warmMateMusic(), []);
   const skip = () => {
     setEdit(null);
     stopEditTrack();
@@ -145,8 +157,6 @@ export function Board({ game, perspective, interactive }: { game: ChessGame; per
     setPending({ n: game.moves.length, move: m });
   };
 
-  const king = fallenSq >= 0 ? fallenSq : last?.to ?? 36;
-  const kv = { x: perspective === 'w' ? king & 7 : 7 - (king & 7), y: perspective === 'w' ? king >> 3 : 7 - (king >> 3) };
   return (
     <BoardView
       pos={pos}
@@ -157,16 +167,33 @@ export function Board({ game, perspective, interactive }: { game: ChessGame; per
       fallen={fallenSq >= 0 ? { sq: fallenSq, live } : null}
       ripple={live && how === 'mate' ? fallenSq : null}
       className={edit ? `is-edit is-edit-${edit.phase}` : undefined}
-      style={edit ? editCamera((kv.x + 0.5) / 8, (kv.y + 0.5) / 8) : undefined}
     >
       {edit && winnerSeat !== null && (
-        <MateEdit key={edit.key} phase={edit.phase} moves={game.moves} winner={colorOfSeat(game, winnerSeat)} names={names} faces={faces} onSkip={skip} />
+        <MateEdit
+          key={edit.key}
+          phase={edit.phase}
+          moves={game.moves}
+          winner={colorOfSeat(game, winnerSeat)}
+          names={names}
+          faces={faces}
+          elo={eloOf(game, winnerSeat)}
+          portrait={portrait}
+          onSkip={skip}
+        />
       )}
     </BoardView>
   );
 }
 
 // ---------------------------------------------------------- jogadores ----
+/** O Elo de quem está no lugar `seat`: o de agora e quanto mudou nesta partida (0 enquanto joga). */
+export function eloOf(game: ChessGame, seat: Seat): { now: number; delta: number } | null {
+  if (!game.elo) return null;
+  const before = game.elo.before[seat];
+  const after = game.elo.after?.[seat];
+  return after === undefined ? { now: before, delta: 0 } : { now: after, delta: after - before };
+}
+
 export function PlayerBar({ game, seat, where, level: past }: { game: ChessGame; seat: Seat; where: 'top' | 'bottom'; level?: BotLevel | null }) {
   const id = game.players[seat];
   const bot = id === BOT_ID;
@@ -179,6 +206,8 @@ export function PlayerBar({ game, seat, where, level: past }: { game: ChessGame;
   const active = game.phase === 'play' && seatToMove(game) === seat;
   const left = clockLeft(game, seat);
   const won = game.phase === 'over' && game.result?.winner === seat;
+  // revendo partida antiga (past definido), o Elo de agora não diz nada
+  const elo = past === undefined ? eloOf(game, seat) : null;
   return (
     <div className={`chess-player is-${where}${active ? ' is-active' : ''}${won ? ' is-winner' : ''}`}>
       {bot ? <BotFace level={level} size={30} thinking={thinking} /> : <Avatar user={user} size={30} ring="var(--ink-2)" />}
@@ -188,6 +217,12 @@ export function PlayerBar({ game, seat, where, level: past }: { game: ChessGame;
           <i className={`chess-dot is-${color}`} aria-hidden="true" />
           {color === 'w' ? 'brancas' : 'pretas'}
           {bot && ` · ${BOT_LEVEL_LABEL[level]}`}
+          {elo && (
+            <span className="chess-elo mono" aria-label={`Elo ${elo.now}${elo.delta ? `, ${elo.delta > 0 ? 'ganhou' : 'perdeu'} ${Math.abs(elo.delta)}` : ''}`}>
+              {elo.now}
+              {elo.delta !== 0 && <b className={elo.delta > 0 ? 'is-up' : 'is-down'}>{elo.delta > 0 ? `+${elo.delta}` : elo.delta}</b>}
+            </span>
+          )}
         </small>
       </span>
       {left !== null && (

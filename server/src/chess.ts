@@ -26,6 +26,14 @@ export interface ChessTimes {
 
 type Seat = 0 | 1;
 
+/** De onde vem o Elo (o hub liga isto ao banco). */
+export interface ChessRatings {
+  /** o Elo de agora de cada um */
+  get(players: [ID, ID]): [number, number];
+  /** a partida acabou valendo: calcula, guarda e devolve o Elo novo de cada um */
+  settle(game: ChessGame): [number, number];
+}
+
 interface Match extends ChessGame {
   /** quantas vezes cada posição apareceu (empate por repetição) */
   seen: Map<string, number>;
@@ -45,13 +53,16 @@ export class Chess {
   private onOver: (game: ChessGame) => void;
   /** ms por minuto de relógio (os testes encurtam) */
   private minute: number;
+  private ratings: ChessRatings | null;
 
   constructor(
     emit: (game: ChessGame) => void,
     onEnd: (game: ChessGame, reason: ChessEnd, by: ID | null) => void,
     times: Partial<ChessTimes> & { minute?: number } = {},
     onOver: (game: ChessGame) => void = () => {},
+    ratings: ChessRatings | null = null,
   ) {
+    this.ratings = ratings;
     this.onOver = onOver;
     this.emit = emit;
     this.onEnd = onEnd;
@@ -240,6 +251,7 @@ export class Chess {
     m.result = null;
     m.again = [false, false];
     m.until = 0;
+    m.elo = this.ratings ? { before: this.ratings.get(m.players), after: null } : null;
     this.armTurn(m);
     this.emit(publicView(m));
   }
@@ -254,6 +266,8 @@ export class Chess {
     }
     m.phase = 'over';
     m.result = { winner, reason };
+    // vale Elo quando os dois jogaram (como para guardar a partida)
+    if (this.ratings && m.elo && m.moves.length >= 2) m.elo = { ...m.elo, after: this.ratings.settle(publicView(m)) };
     m.drawOffer = null;
     m.again = [false, false];
     m.until = Date.now() + this.times.over;

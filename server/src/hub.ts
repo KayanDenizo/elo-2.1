@@ -27,6 +27,7 @@ import {
   type ServerEvent,
   type VoiceState,
 } from '../../shared/protocol.ts';
+import { nextElo } from '../../shared/elo.ts';
 import { hasPerm } from '../../shared/perms.ts';
 import { allow, hashToken } from './auth.ts';
 import { config, iceConfig } from './config.ts';
@@ -114,6 +115,20 @@ export class Hub {
           reason,
           moves: game.moves,
         });
+      },
+      {
+        get: (players) => [this.store.chessRating(players[0]).elo, this.store.chessRating(players[1]).elo],
+        settle: (game) => {
+          const [a, b] = [this.store.chessRating(game.players[0]), this.store.chessRating(game.players[1])];
+          const w = game.result?.winner ?? null;
+          const score = (seat: 0 | 1) => (w === null ? 0.5 : w === seat ? 1 : 0);
+          const after: [number, number] = [nextElo(a.elo, b.elo, score(0), a.games), nextElo(b.elo, a.elo, score(1), b.games)];
+          game.players.forEach((id, i) => {
+            this.store.setChessRating(id, after[i]!);
+            this.userChanged(id);
+          });
+          return after;
+        },
       },
     );
 
@@ -234,6 +249,12 @@ export class Hub {
     if (p.seen === 'all') return audience;
     const known = new Set(this.store.knownBy(userId));
     return audience.filter((id) => id === userId || known.has(id));
+  }
+
+  /** O perfil público mudou (nome, foto, Elo...): avisa quem conhece a pessoa. */
+  userChanged(userId: ID) {
+    const user = this.store.publicUser(userId);
+    if (user) this.toUsers(this.store.audienceOf(userId), { t: 'user.update', user });
   }
 
   /** Quem não pode me ver não recebe nada: nem "offline", que já diria que eu mexi no app. */

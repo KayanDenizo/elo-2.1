@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { after, before, describe, test } from 'node:test';
 import { fromUci, makeMove, outcome, parseFen, positionKey, replay, START_FEN } from '../../shared/chess.ts';
 import { BOT_LEVELS, think } from '../../shared/chessBot.ts';
+import { nextElo } from '../../shared/elo.ts';
 import { LIMITS, TERMS_VERSION, type ChessRecord } from '../../shared/protocol.ts';
 import { createEloServer } from '../src/app.ts';
 import { Store } from '../src/db.ts';
@@ -101,6 +102,18 @@ test('contra o robô: confere os lances, decide quem ganhou e guarda só as últ
   assert.equal(store.chessGamesOf(a.user.id, 1000).length, LIMITS.botGames);
 });
 
+test('Elo contra o robô: ganhar do difícil vale mais, e voltar lance não vale', async () => {
+  const a = await person();
+  const post = async (body: object) => (await call('POST', '/me/chess', body, a.token)).json as { elo: { before: number; after: number } | null };
+  assert.deepEqual((await post({ level: 'hard', color: 'b', moves: FOOL })).elo, { before: 1200, after: 1236 }); // deu mate no 1600
+  assert.deepEqual((await post({ level: 'easy', color: 'w', moves: FOOL })).elo, { before: 1236, after: 1199 }); // levou mate do 800
+  assert.equal((await post({ level: 'hard', color: 'b', moves: FOOL, rated: false })).elo, null);
+  assert.equal(store.chessRating(a.user.id).elo, 1199);
+  assert.equal(store.chessRating(a.user.id).games, 2);
+  assert.equal(nextElo(2000, 1200, 1, 50), 2000, 'ganhar de quem tem muito menos quase não muda');
+  assert.equal(nextElo(150, 2000, 0, 50), 150, 'não cai abaixo de 100... e quase nada contra quem é muito mais forte');
+});
+
 test('na sala: os dois ficam com a partida, e apagar a conta não leva a do outro', async () => {
   const [a, b] = [await person(), await person()];
   const server = (await call('POST', '/servers', { name: 'Xadrez', template: 'games' }, a!.token)).json;
@@ -140,6 +153,15 @@ test('na sala: os dois ficam com a partida, e apagar a conta não leva a do outr
     (i % 2 ? black : white).send({ op: 'chess.move', id: game.id, uci });
     await wa.wait((e) => e.t === 'chess.state' && e.game.moves.length === i + 1);
   }
+  // Elo: os dois começam em 1200; quem deu mate sobe 20 e quem levou cai 20
+  const over = (await wa.wait((e) => e.t === 'chess.state' && e.game.phase === 'over')).game;
+  const winnerSeat = over.result.winner as 0 | 1;
+  assert.deepEqual(over.elo.before, [1200, 1200]);
+  assert.equal(over.elo.after[winnerSeat], 1220);
+  assert.equal(over.elo.after[winnerSeat === 0 ? 1 : 0], 1180);
+  const update = await wa.wait((e) => e.t === 'user.update' && e.user.id === over.players[winnerSeat]);
+  assert.equal(update.user.chessElo, 1220, 'quem está no servidor vê o Elo novo');
+
   const [mineA, mineB] = [await games(a!.token), await games(b!.token)];
   assert.deepEqual(mineA.games, mineB.games);
   const g = mineA.games[0]!;

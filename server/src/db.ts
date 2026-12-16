@@ -27,8 +27,10 @@ import type {
   Report,
   ReportCategory,
   ReportKind,
+  MateFace,
   Server,
   ServerBan,
+  ServerMate,
   ServerRole,
   SuspendedUser,
   Task,
@@ -48,6 +50,7 @@ import {
   topOf,
   type PermContext,
 } from '../../shared/perms.ts';
+import { ELO_START } from '../../shared/elo.ts';
 import { config } from './config.ts';
 import { newId, newInviteCode } from './ids.ts';
 
@@ -303,6 +306,15 @@ const MIGRATIONS: string[] = [
   CREATE INDEX chess_games_white ON chess_games(white_id, id);
   CREATE INDEX chess_games_black ON chess_games(black_id, id);
   `,
+  `
+  -- Elo do xadrez (shared/elo.ts) e quantas partidas já valeram Elo
+  ALTER TABLE users ADD COLUMN chess_elo INTEGER NOT NULL DEFAULT 1200;
+  ALTER TABLE users ADD COLUMN chess_rated INTEGER NOT NULL DEFAULT 0;
+
+  -- o edit do xeque-mate de cada servidor: {id, url, name} e {id, url, face}
+  ALTER TABLE servers ADD COLUMN mate_music TEXT;
+  ALTER TABLE servers ADD COLUMN mate_image TEXT;
+  `,
 ];
 
 /** O que uma mensagem leva além do texto. */
@@ -344,6 +356,23 @@ function toMedia(json: string | null | undefined): ProfileMedia | null {
   }
 }
 
+function parseJson<T>(json: string | null | undefined): T | null {
+  if (!json) return null;
+  try {
+    return JSON.parse(json) as T;
+  } catch {
+    return null;
+  }
+}
+/** O edit do xeque-mate como o app recebe (sem o id do arquivo). */
+function toMate(s: Row): ServerMate {
+  const music = parseJson<{ url: string; name: string }>(s.mate_music);
+  const image = parseJson<{ url: string; face: MateFace }>(s.mate_image);
+  return { music: music && { url: music.url, name: music.name }, image: image && { url: image.url, face: image.face } };
+}
+/** Marca de "preso ao edit do xeque-mate do servidor" no message_id do upload. */
+const mateClaim = (serverId: string) => `mate:${serverId}`;
+
 /** Marca de "preso ao perfil" no message_id do upload (e a de "já foi do perfil"). */
 export const profileClaim = (userId: string) => `profile:${userId}`;
 const oldProfileClaim = (userId: string) => `old-profile:${userId}`;
@@ -361,6 +390,7 @@ const toPublicUser = (r: Row): PublicUser => ({
   portalColor: r.portal_color ?? DEFAULT_PORTAL_COLOR,
   voiceEffect: (VOICE_EFFECTS as readonly string[]).includes(r.voice_effect) ? (r.voice_effect as VoiceEffect) : 'portal',
   createdAt: r.created_at,
+  chessElo: r.chess_elo ?? ELO_START,
 });
 
 export const isAdmin = (r: Pick<UserRow, 'username'>) => config.adminUsers.includes(r.username.toLowerCase());
@@ -835,6 +865,7 @@ export class Store {
       channels: this.channelsOf(serverId),
       roles: ctx.roles,
       basePerms: ctx.basePerms,
+      mate: toMate(s),
     };
   }
 
@@ -858,7 +889,27 @@ export class Store {
     if (patch.icon !== undefined) (sets.push('icon = ?'), vals.push(patch.icon));
     if (sets.length) this.run(`UPDATE servers SET ${sets.join(', ')} WHERE id = ?`, ...vals, id);
     const s = this.serverRow(id)!;
-    return { id: s.id, name: s.name, ownerId: s.owner_id, accent: s.accent, icon: s.icon ?? null, createdAt: s.created_at };
+    return { id: s.id, name: s.name, ownerId: s.owner_id, accent: s.accent, icon: s.icon ?? null, createdAt: s.created_at, mate: toMate(s) };
+  }
+
+  /**
+   * Troca a música ou a imagem do edit do xeque-mate. O arquivo novo fica
+   * preso ao servidor (não some na faxina); o antigo fica solto e a faxina leva.
+   */
+  setServerMate(serverId: string, slot: 'music' | 'image', value: { id: string; url: string; name?: string; face?: MateFace } | null) {
+    const column = slot === 'music' ? 'mate_music' : 'mate_image';
+    this.tx(() => {
+      const old = parseJson<{ id: string }>(this.serverRow(serverId)?.[column]);
+      if (old && old.id !== value?.id) this.run('UPDATE attachments SET message_id = NULL WHERE id = ?', old.id);
+      if (value) this.run('UPDATE attachments SET message_id = ? WHERE id = ?', mateClaim(serverId), value.id);
+      this.run(`UPDATE servers SET ${column} = ? WHERE id = ?`, value ? JSON.stringify(value) : null, serverId);
+    });
+    return this.updateServer(serverId, {});
+  }
+
+  /** Imagem que a pessoa enviou e ainda não usou em nada. */
+  unusedUpload(uploadId: string, userId: string): AttachmentRow | null {
+    return this.get<AttachmentRow>('SELECT * FROM attachments WHERE id = ? AND uploader_id = ? AND message_id IS NULL', uploadId, userId) ?? null;
   }
 
   deleteServer(id: string) {
@@ -1475,6 +1526,8 @@ export class Store {
           OR (message_id IS NOT NULL
               -- foto/banner em uso no perfil
               AND message_id NOT LIKE 'profile:%'
+              -- música e imagem do edit do xeque-mate de um servidor que existe
+              AND NOT (message_id LIKE 'mate:%' AND substr(message_id, 6) IN (SELECT id FROM servers))
               -- foto/banner antigo de perfil denunciado: fica até a denúncia ser avaliada
               AND NOT (message_id LIKE 'old-profile:%'
                        AND uploader_id IN (SELECT object_id FROM reports WHERE status = 'open' AND kind = 'user'))
@@ -1810,6 +1863,16 @@ export class Store {
         me, me, me, me, LIMITS.botGames,
       );
     }
+  }
+
+  /** Elo do xadrez e quantas partidas já valeram. */
+  chessRating(userId: string): { elo: number; games: number } {
+    const r = this.get('SELECT chess_elo, chess_rated FROM users WHERE id = ?', userId);
+    return r ? { elo: r.chess_elo, games: r.chess_rated } : { elo: ELO_START, games: 0 };
+  }
+
+  setChessRating(userId: string, elo: number) {
+    this.run('UPDATE users SET chess_elo = ?, chess_rated = chess_rated + 1 WHERE id = ?', elo, userId);
   }
 
   chessGamesOf(userId: string, limit = 100): ChessRecord[] {

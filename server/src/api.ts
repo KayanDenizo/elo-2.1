@@ -15,16 +15,17 @@ import { isGifUrl } from '../../shared/gifs.ts';
 import { CLEAR_MAX } from '../../shared/commands.ts';
 import { runCommand } from './commands.ts';
 import { BOT_LEVELS } from '../../shared/chessBot.ts';
+import { BOT_ELO, nextElo } from '../../shared/elo.ts';
 import { replay } from '../../shared/chess.ts';
 import { newId } from './ids.ts';
 import { ALL_PERMS, cleanRoleName, hasPerm, RESERVED_USERNAMES, SPECIAL_MENTIONS, type PermKey } from '../../shared/perms.ts';
 import { allow, burnPasswordTime, hashPassword, hashRecovery, hashToken, newRecoveryCode, newToken, sameHash, verifyPassword } from './auth.ts';
 import { config } from './config.ts';
-import { toMe, type ServerTemplate, type Store, type UserRow } from './db.ts';
+import { toAttachment, toMe, type ServerTemplate, type Store, type UserRow } from './db.ts';
 import { body, clientKey, fail, HttpError, type Env } from './http.ts';
 import type { Hub } from './hub.ts';
 import { expel, mountSafety, removeMessage } from './safety.ts';
-import { detectImage, type Uploads } from './uploads.ts';
+import { detectImage, wavSeconds, type Uploads } from './uploads.ts';
 import { CatalogError, catalogAvailable, catalogTrack, searchCatalog } from './spotify.ts';
 
 // ----------------------------------------------------------- validação ----
@@ -114,6 +115,11 @@ const schemas = {
     icon: imageData.nullable().optional(),
     template: z.enum(['blank', 'games', 'study']).default('blank'),
   }),
+  mateImage: z.object({
+    upload: z.string().min(1).max(64),
+    /** centro e raio do rosto, em % do quadro */
+    face: z.object({ x: z.number().min(0).max(100), y: z.number().min(0).max(100), r: z.number().min(3).max(40) }),
+  }),
   updateServer: z.object({
     name: z.string().trim().min(1).max(LIMITS.serverNameMax).optional(),
     accent: accent.optional(),
@@ -186,6 +192,8 @@ const schemas = {
     /** a cor da pessoa */
     color: z.enum(['w', 'b']),
     moves: z.array(z.string().regex(/^[a-h][1-8][a-h][1-8][qrbn]?$/)).min(2).max(1000),
+    /** false = voltou lance no meio: guarda, mas não vale Elo */
+    rated: z.boolean().optional(),
   }),
   invite: z.object({
     maxUses: z.number().int().min(1).max(1000).nullable().default(null),
@@ -410,11 +418,13 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
   app.post('/me/chess', async (c) => {
     const me = c.get('user');
     if (!allow(`bot-game:${me.id}`, 10, 0.1)) fail(429, 'slow_down', 'Calma! Muitas partidas de uma vez.');
-    const { level, color, moves } = await body(c, schemas.botGame);
+    const { level, color, moves, rated = true } = await body(c, schemas.botGame);
     const end = replay(moves);
     if (!end) fail(400, 'bad_game', 'Essa partida tem um lance que não vale.');
     const how = end!.outcome;
     const foe = color === 'w' ? 'b' : 'w';
+    // sem fim no tabuleiro, a pessoa desistiu
+    const winner = how === 'mate' ? (end!.turn === 'w' ? 'b' : 'w') : how ? null : foe;
     store.addChessGame({
       id: newId(),
       endedAt: Date.now(),
@@ -422,12 +432,17 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
       white: color === 'w' ? me.id : null,
       black: color === 'b' ? me.id : null,
       level,
-      // sem fim no tabuleiro, a pessoa desistiu
-      winner: how === 'mate' ? (end!.turn === 'w' ? 'b' : 'w') : how ? null : foe,
+      winner,
       reason: how ?? 'resign',
       moves,
     });
-    return c.json({ ok: true }, 201);
+    // vale Elo contra o Elo fixo do robô (voltar lance tira a partida do Elo)
+    if (!rated) return c.json({ ok: true, elo: null }, 201);
+    const mine = store.chessRating(me.id);
+    const after = nextElo(mine.elo, BOT_ELO[level], winner === null ? 0.5 : winner === color ? 1 : 0, mine.games);
+    store.setChessRating(me.id, after);
+    hub.userChanged(me.id);
+    return c.json({ ok: true, elo: { before: mine.elo, after } }, 201);
   });
 
   app.post('/me/password', async (c) => {
@@ -559,6 +574,58 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     requireMember(id, me.id, 'manageServer');
     const patch = await body(c, schemas.updateServer);
     const server = store.updateServer(id, patch);
+    hub.toServer(id, { t: 'server.update', server });
+    return c.json(server);
+  });
+
+  // ------------------------------------------ edit do xeque-mate do servidor ---
+  /** O trecho de música (WAV que o app recorta, até 10 s). Bytes crus, como as imagens. */
+  app.post(
+    '/servers/:id/mate/music',
+    bodyLimit({
+      maxSize: LIMITS.mateMusicBytesMax,
+      onError: (c) => c.json({ error: 'too_big', message: 'Trecho grande demais.' } satisfies ApiError, 413),
+    }),
+    async (c) => {
+      const me = c.get('user');
+      const id = c.req.param('id');
+      requireMember(id, me.id, 'manageServer');
+      if (!allow(`mate:${me.id}`, 10, 0.1)) fail(429, 'slow_down', 'Calma! Muitas trocas de uma vez.');
+      const bytes = new Uint8Array(await c.req.arrayBuffer());
+      const secs = wavSeconds(bytes);
+      if (secs === null) fail(400, 'not_audio', 'Esse áudio não veio no formato certo. Escolha a música de novo.');
+      if (secs! > LIMITS.mateMusicSeconds + 0.5) fail(400, 'too_long', `O trecho passa de ${LIMITS.mateMusicSeconds} segundos.`);
+      if (!uploads.fitsUser(me, bytes.length)) fail(413, 'user_full', 'Seus arquivos já ocupam o espaço que cabe por pessoa.');
+      if (!uploads.fits(bytes.length)) fail(413, 'full', 'O servidor está sem espaço para arquivos agora.');
+      const name = (c.req.query('name') || 'música').replace(/[\u0000-\u001f]/g, '').slice(0, 120);
+      const file = uploads.save(me.id, bytes, { mime: 'audio/wav', ext: 'wav' }, { width: 1, height: 1, name });
+      const server = store.setServerMate(id, 'music', { id: file.id, url: file.url, name });
+      hub.toServer(id, { t: 'server.update', server });
+      return c.json(server);
+    },
+  );
+
+  /** A imagem (enviada antes em /uploads) e onde fica o rosto nela. */
+  app.put('/servers/:id/mate/image', async (c) => {
+    const me = c.get('user');
+    const id = c.req.param('id');
+    requireMember(id, me.id, 'manageServer');
+    const { upload, face } = await body(c, schemas.mateImage);
+    const row = store.unusedUpload(upload, me.id);
+    if (!row) fail(400, 'bad_upload', 'Essa imagem não está mais disponível. Escolha de novo.');
+    const server = store.setServerMate(id, 'image', { id: row!.id, url: toAttachment(row!).url, face });
+    hub.toServer(id, { t: 'server.update', server });
+    return c.json(server);
+  });
+
+  /** Volta a música ou a imagem para a da Sintonia. */
+  app.delete('/servers/:id/mate/:slot', (c) => {
+    const me = c.get('user');
+    const id = c.req.param('id');
+    const slot = c.req.param('slot');
+    if (slot !== 'music' && slot !== 'image') fail(404, 'not_found', 'Não existe.');
+    requireMember(id, me.id, 'manageServer');
+    const server = store.setServerMate(id, slot as 'music' | 'image', null);
     hub.toServer(id, { t: 'server.update', server });
     return c.json(server);
   });

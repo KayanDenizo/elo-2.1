@@ -33,32 +33,40 @@ export interface Release {
 export const RELEASES: Release[] = [
   {
     version: '3.17.1',
-    at: Date.parse('2026-12-15T23:30:00-03:00'),
+    at: Date.parse('2026-12-16T00:30:00-03:00'),
     items: [
+      {
+        kind: 'new',
+        title: 'Elo no xadrez',
+        text: 'Começa em 1200 e muda a cada partida, contra pessoas e contra o robô. Aparece embaixo do seu nome na partida.',
+      },
       {
         kind: 'better',
         title: 'Xeque-mate virou edit de verdade',
-        text: 'O gráfico de rating subindo até 2785, depois a frase em preto e branco, com trilha nova.',
+        text: 'O gráfico subindo, depois a sua foto no enxadrista sentado, com a frase e o seu Elo.',
       },
       {
         kind: 'new',
-        title: 'Sua música no xeque-mate',
-        text: 'Em Configurações, Notificações, escolha uma música sua para o edit. Ela fica só no seu aparelho.',
+        title: 'O edit do seu servidor',
+        text: 'Em Configurações do servidor, Xeque-mate, o dono escolhe a música e a imagem que todo mundo vê.',
       },
     ],
-    post: `**Sintonia 3.17.1 · O edit do xeque-mate, refeito**
+    post: `**Sintonia 3.17.1 · Elo e o edit do xeque-mate**
 
-**Primeiro, o gráfico**
-• O rating da partida subindo, com a foto e o nome de cada um. Comer peça e dar xeque fazem a linha subir mais.
-• Quem deu o mate passa todo mundo e chega em 2785.
+**Elo no xadrez**
+• Todo mundo começa em 1200. Ganhou, sobe; perdeu, cai. Ganhar de quem tem mais vale mais.
+• Vale contra pessoas e contra o robô (fácil 800, médio 1200, difícil 1600). Voltar lance tira a partida do Elo.
+• O Elo aparece embaixo do nome na partida, com quanto mudou no fim.
 
-**Depois, a frase**
-• O tabuleiro em preto e branco, zoom no rei caído e a frase de quem ganhou, com legenda embaixo.
+**O edit do xeque-mate, refeito**
+• Primeiro, o gráfico subindo, com a foto e o nome de cada um, até quem deu o mate passar todo mundo.
+• Depois, o enxadrista sentado à mesa com a foto de quem ganhou no rosto, e a frase com o Elo dele. No segundo corte, close no rosto.
 • Clique em qualquer lugar para pular.
 
-**A música**
-• Trilha nova, feita para o edit.
-• Ou escolha uma música sua em **Configurações > Notificações > Música do xeque-mate** e de onde ela começa. Ela fica só no seu aparelho e só você ouve.`,
+**O edit do seu servidor**
+• O dono vai em **Configurações do servidor > Xeque-mate** e escolhe a música (marca de onde começa, toca 8 segundos) e a imagem (marca onde fica o rosto).
+• Todo mundo do servidor vê e ouve esse edit. Sem nada escolhido, vale o da Sintonia.
+• Quer outra música só para você? **Configurações > Notificações > Música do xeque-mate**.`,
   },
   {
     version: '3.17.0',

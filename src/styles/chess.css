@@ -388,6 +388,26 @@
   font-size: var(--t-xs);
   color: var(--paper-3);
 }
+.chess-elo {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  color: var(--paper-2);
+}
+.chess-elo::before {
+  content: '·';
+  margin-right: 2px;
+  color: var(--paper-3);
+}
+.chess-elo b {
+  font-weight: 600;
+}
+.chess-elo .is-up {
+  color: var(--online);
+}
+.chess-elo .is-down {
+  color: var(--signal-text);
+}
 .chess-dot {
   width: 10px;
   height: 10px;

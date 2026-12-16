@@ -3,14 +3,16 @@
 //
 //   1. o gráfico de "rating" subindo: uma linha para cada lado, mais as
 //      linhas dos "rivais", e quem deu o mate passa todo mundo até 2785;
-//   2. o tabuleiro em preto e branco, com zoom lento no rei caído, a frase
-//      brilhando e a legenda embaixo.
+//   2. a "foto" em preto e branco: o enxadrista sentado com a foto de quem
+//      ganhou no rosto (EditPortrait.tsx), zoom lento, a frase com o Elo de
+//      quem ganhou brilhando e a legenda embaixo.
 //
 // O ritmo é o da trilha em lib/sounds.ts (editTrack) e o visual está em
 // styles/mate-edit.css. Clique em qualquer ponto pula.
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { fromUci, inCheck, makeMove, parseFen, START_FEN, type Color } from '../../../shared/chess.ts';
 import { plural } from '../../lib/format.ts';
+import { Portrait, type FaceSpot } from './EditPortrait.tsx';
 
 /** Quando o gráfico aparece, quando corta para a frase e quando acaba (ms). */
 export const RACE_AT = 650;
@@ -20,21 +22,6 @@ export const EDIT_MS = 7800;
 const PEAK = 2785;
 
 export type EditPhase = 'race' | 'quote';
-
-/**
- * A câmera da frase gira em volta do rei e o puxa para o meio da tela, até
- * onde dá sem mostrar a borda do tabuleiro (um rei no canto fica perto do
- * canto). Um deslocamento para cada zoom: 1,5× e 2,3×.
- */
-export function editCamera(kx: number, ky: number): CSSProperties {
-  const style: Record<string, string> = { '--kx': `${kx * 100}%`, '--ky': `${ky * 100}%` };
-  const pull = (k: number, s: number) => Math.min((s - 1) * k * 0.88, Math.max(-(s - 1) * (1 - k) * 0.88, 0.5 - k));
-  [1.5, 2.3].forEach((s, i) => {
-    style[`--tx${i + 1}`] = `${(pull(kx, s) * 100).toFixed(2)}%`;
-    style[`--ty${i + 1}`] = `${(pull(ky, s) * 100).toFixed(2)}%`;
-  });
-  return style as CSSProperties;
-}
 
 // ------------------------------------------------------------ o gráfico ---
 const VALUE: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
@@ -262,14 +249,22 @@ function RaceChart({ race, names, faces }: { race: Race; names: [string, string]
 }
 
 // ------------------------------------------------------------- a frase ---
-function Quote({ winner, moves }: { winner: string; moves: number }) {
+export interface EditElo {
+  now: number;
+  delta: number;
+}
+function Quote({ winner, moves, face, elo, portrait }: { winner: string; moves: number; face: ReactNode; elo: EditElo | null; portrait?: { url: string; face: FaceSpot } | null }) {
   return (
     <div className="edit-photo">
+      <Portrait face={face} image={portrait} />
       <i className="edit-grain" />
       <i className="edit-vignette" />
       <i className="edit-glitch" />
       <p className="edit-quote">
-        <span>“Odeio xadrez...” (2785 ELO)</span>
+        <span>
+          “Odeio xadrez...” ({elo ? elo.now : PEAK} ELO)
+          {elo && elo.delta !== 0 && <b className="edit-delta">{elo.delta > 0 ? `+${elo.delta}` : elo.delta}</b>}
+        </span>
         <small>-{winner}</small>
       </p>
       <span className="edit-subs">
@@ -293,6 +288,8 @@ export function MateEdit({
   winner,
   names,
   faces,
+  elo,
+  portrait,
   onSkip,
 }: {
   phase: EditPhase;
@@ -300,12 +297,20 @@ export function MateEdit({
   winner: Color;
   names: [string, string];
   faces: [ReactNode, ReactNode];
+  /** o Elo de quem ganhou (null: sem Elo, fica o do Fischer) */
+  elo: EditElo | null;
+  /** a imagem que o dono do servidor escolheu no lugar do desenho */
+  portrait?: { url: string; face: FaceSpot } | null;
   onSkip: () => void;
 }) {
   const race = useMemo(() => raceOf(moves, winner), [moves, winner]);
   return (
     <div className={`mate-edit is-${phase}`} role="status" aria-label={`Xeque-mate. ${names[0]} venceu em ${plural(race.moves, 'lance', 'lances')}.`} onClick={onSkip}>
-      {phase === 'race' ? <RaceChart race={race} names={names} faces={faces} /> : <Quote winner={names[0]} moves={race.moves} />}
+      {phase === 'race' ? (
+        <RaceChart race={race} names={names} faces={faces} />
+      ) : (
+        <Quote winner={names[0]} moves={race.moves} face={faces[0]} elo={elo} portrait={portrait} />
+      )}
     </div>
   );
 }
