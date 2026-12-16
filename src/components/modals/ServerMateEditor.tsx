@@ -1,7 +1,7 @@
 // Configurações do servidor → Xeque-mate: o dono escolhe a música (um trecho
-// de 8 s, recortado aqui e mandado como WAV) e as imagens das duas cenas do
-// edit (a lousa e a mesa), marcando onde fica o rosto de quem ganhou. Sem
-// nada escolhido, vale o da Sintonia.
+// de 12 s, recortado aqui e mandado como WAV) e as imagens das quatro cenas
+// do edit (a lousa, a mesa e as cenas 3 e 4), marcando onde fica o rosto de
+// quem ganhou. Sem nada escolhido, vale o da Sintonia.
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { ID, MateFace, Server } from '../../../shared/protocol.ts';
 import { uploadImage } from '../../lib/actions.ts';
@@ -9,11 +9,10 @@ import { api, apiBase, apiUpload } from '../../lib/api.ts';
 import { clipWav, decodeFile, MATE_MUSIC_MAX_BYTES } from '../../lib/mateMusic.ts';
 import { playClip, stopEditTrack } from '../../lib/sounds.ts';
 import { setState, toast, useStore } from '../../lib/store.ts';
-import { Portrait, type Scene } from '../voice/EditPortrait.tsx';
-import { EDIT_MS } from '../voice/MateEdit.tsx';
+import { EDIT_CLIP_S as CLIP, EDIT_MS } from '../../lib/editTiming.ts';
+import { Portrait, SCENES, type Scene } from '../voice/EditPortrait.tsx';
 import { Avatar, Button, Slider } from '../ui/index.tsx';
 
-const CLIP = 8;
 const mmss = (v: number) => `${Math.floor(v / 60)}:${String(Math.floor(v % 60)).padStart(2, '0')}`;
 const applied = (server: Server) => setState((s) => ({ servers: { ...s.servers, [server.id]: { ...s.servers[server.id]!, mate: server.mate } } }));
 
@@ -21,11 +20,12 @@ export function ServerMateEditor({ serverId }: { serverId: ID }) {
   return (
     <div className="form-stack mate-editor">
       <p className="field-hint">
-        No xeque-mate, a tela vira um edit: o gráfico de Elo subindo e depois duas cenas em preto e branco, com a foto de quem ganhou no rosto e a frase. Aqui você escolhe a música e as imagens desse edit para todo mundo deste servidor.
+        No xeque-mate, a tela vira um edit: o gráfico de Elo subindo e depois quatro cenas em preto e branco, com a foto de quem ganhou no rosto e a frase. Aqui você escolhe a música e as imagens desse edit para todo mundo deste servidor.
       </p>
       <MusicPart serverId={serverId} />
-      <ImagePart serverId={serverId} scene="wall" />
-      <ImagePart serverId={serverId} scene="table" />
+      {SCENES.map((scene) => (
+        <ImagePart key={scene} serverId={serverId} scene={scene} />
+      ))}
     </div>
   );
 }
@@ -38,7 +38,20 @@ function MusicPart({ serverId }: { serverId: ID }) {
   const [start, setStart] = useState(0);
   const [busy, setBusy] = useState(false);
   const [playing, setPlaying] = useState(false);
+  const [short, setShort] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // o trecho salvo é do tamanho do edit? (os de antes da 3.18.1 têm 8 s)
+  useEffect(() => {
+    setShort(false);
+    if (!current) return;
+    let alive = true;
+    fetch(`${apiBase()}${current.url}`)
+      .then((r) => r.blob())
+      .then(decodeFile)
+      .then((buf) => alive && buf && setShort(buf.duration < EDIT_MS / 1000 - 0.5))
+      .catch(() => {});
+    return () => void (alive = false);
+  }, [current?.url]);
   useEffect(
     () => () => {
       stopEditTrack();
@@ -107,11 +120,13 @@ function MusicPart({ serverId }: { serverId: ID }) {
       <p className="field-hint">
         {picked ? (
           <>
-            Escolhida: <strong>{picked.name}</strong>. Marque de onde começa (toca 8 segundos) e salve.
+            Escolhida: <strong>{picked.name}</strong>. Marque de onde começa (toca {CLIP} segundos) e salve.
           </>
         ) : current ? (
           <>
             Tocando: <strong>{current.name}</strong>
+            {/* trecho de antes da 3.18.1: 8 s, e o edit agora dura mais */}
+            {short && ' Esse trecho é mais curto que o edit e acaba antes do fim. Escolha a música de novo para pegar 12 segundos.'}
           </>
         ) : (
           'Tocando a trilha da Sintonia.'
@@ -147,13 +162,15 @@ function MusicPart({ serverId }: { serverId: ID }) {
 }
 
 // ------------------------------------------------------------- imagens ---
-const SCENES: Record<Scene, { slot: 'wall' | 'image'; title: string; drawn: string; start: MateFace }> = {
-  wall: { slot: 'wall', title: 'Cena 1: embaixo da lousa', drawn: 'O desenho da Sintonia: sentado no chão, encostado na parede, embaixo da lousa.', start: { x: 35, y: 45, r: 8 } },
-  table: { slot: 'image', title: 'Cena 2: na mesa', drawn: 'O desenho da Sintonia: de terno, na mesa, com o tabuleiro na frente.', start: { x: 50, y: 30, r: 12 } },
+const SCENE_INFO: Record<Scene, { slot: 'wall' | 'image' | 'shot3' | 'shot4'; title: string; drawn: string; back: string; start: MateFace }> = {
+  wall: { slot: 'wall', title: 'Cena 1: embaixo da lousa', drawn: 'O desenho da Sintonia: sentado no chão, encostado na parede, embaixo da lousa.', back: 'Voltar para o desenho', start: { x: 35, y: 45, r: 8 } },
+  table: { slot: 'image', title: 'Cena 2: na mesa', drawn: 'O desenho da Sintonia: de terno, na mesa, com o tabuleiro na frente. O zoom vai chegando no rosto.', back: 'Voltar para o desenho', start: { x: 50, y: 30, r: 12 } },
+  close: { slot: 'shot3', title: 'Cena 3', drawn: 'Sem imagem: a foto de quem ganhou em close, num foco de luz. A câmera passa de lado.', back: 'Tirar a imagem', start: { x: 50, y: 40, r: 12 } },
+  end: { slot: 'shot4', title: 'Cena 4: o fim', drawn: 'Sem imagem: o tabuleiro no escuro, com a foto de quem ganhou atrás. O zoom vai até o rosto e escurece.', back: 'Tirar a imagem', start: { x: 50, y: 40, r: 12 } },
 };
 
 function ImagePart({ serverId, scene }: { serverId: ID; scene: Scene }) {
-  const { slot, title, drawn, start } = SCENES[scene];
+  const { slot, title, drawn, back, start } = SCENE_INFO[scene];
   const current = useStore((s) => s.servers[serverId]?.mate?.[slot] ?? null);
   const me = useStore((s) => s.me);
   const input = useRef<HTMLInputElement>(null);
@@ -193,7 +210,7 @@ function ImagePart({ serverId, scene }: { serverId: ID; scene: Scene }) {
     try {
       applied(await api<Server>('DELETE', `/servers/${serverId}/mate/${slot}`));
       setPicked(null);
-      toast('Voltou para o desenho da Sintonia.', 'ok');
+      toast(scene === 'close' || scene === 'end' ? 'Imagem tirada.' : 'Voltou para o desenho da Sintonia.', 'ok');
     } catch (err: any) {
       toast(err.message, 'error');
     }
@@ -241,7 +258,7 @@ function ImagePart({ serverId, scene }: { serverId: ID; scene: Scene }) {
         )}
         {!picked && current && (
           <Button variant="quiet" loading={busy} onClick={reset}>
-            Voltar para o desenho
+            {back}
           </Button>
         )}
       </div>

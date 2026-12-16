@@ -31,7 +31,7 @@ import { usePresence } from '../../lib/motion.ts';
 import { QUALITY, useSettings, type NoiseMode, type StreamQuality } from '../../lib/settings.ts';
 import { play, playMateEdit, stopEditTrack, warmMateMusic } from '../../lib/sounds.ts';
 import { MATE_MUSIC_MAX_BYTES, removeMateMusic, saveMateMusic } from '../../lib/mateMusic.ts';
-import { EDIT_MS } from '../voice/MateEdit.tsx';
+import { EDIT_CLIP_S, EDIT_MS } from '../../lib/editTiming.ts';
 import { openModal, setState, toast, useStore, type SettingsSection } from '../../lib/store.ts';
 import { editOverlay, previewOverlay } from '../../lib/overlay.ts';
 import { createDenoiser, DENOISE_SAMPLE_RATE, type Denoiser } from '../../lib/voice/denoise.ts';
@@ -1135,7 +1135,7 @@ function MateMusicBlock() {
   return (
     <Block title="Música do xeque-mate">
       <p className="field-hint">
-        No xeque-mate, a tela vira um edit. Ele toca a música que o dono do servidor escolheu (ou a trilha da Sintonia, se ele não escolheu nenhuma). Você também pode pôr 8 segundos de uma música sua: ela fica só neste
+        No xeque-mate, a tela vira um edit. Ele toca a música que o dono do servidor escolheu (ou a trilha da Sintonia, se ele não escolheu nenhuma). Você também pode pôr {EDIT_CLIP_S} segundos de uma música sua: ela fica só neste
         aparelho e só você ouve.
       </p>
       <Segmented
@@ -1159,8 +1159,8 @@ function MateMusicBlock() {
           <p className="field-hint">
             Tocando: <strong>{s.mateMusicName}</strong>
           </p>
-          {length !== null && length > 9 && (
-            <Slider label="Começa em" value={Math.min(s.mateMusicStart, length - 8)} min={0} max={Math.floor(length - 8)} step={0.5} format={mmss} onChange={(v) => s.set({ mateMusicStart: v })} />
+          {length !== null && length > EDIT_CLIP_S + 1 && (
+            <Slider label="Começa em" value={Math.min(s.mateMusicStart, length - EDIT_CLIP_S)} min={0} max={Math.floor(length - EDIT_CLIP_S)} step={0.5} format={mmss} onChange={(v) => s.set({ mateMusicStart: v })} />
           )}
         </>
       )}

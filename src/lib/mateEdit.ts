@@ -15,9 +15,8 @@ import { apiBase } from './api.ts';
 import { editFx, playMateEdit, stopEditTrack } from './sounds.ts';
 import { useVoice } from './voice/engine.ts';
 
-/** Quando o gráfico corta para as fotos e quando o edit acaba (ms). */
-export const QUOTE_AT = 3900;
-export const EDIT_MS = 7800;
+import { EDIT_MS, QUOTE_AT } from './editTiming.ts';
+export { EDIT_MS, QUOTE_AT };
 
 export type EditPhase = 'race' | 'quote';
 

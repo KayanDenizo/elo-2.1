@@ -84,12 +84,12 @@ test('o dono troca a música e a imagem; quem é só membro não', async () => {
   const server = (await call('POST', '/servers', { name: 'Mate', template: 'games' }, dono.token)).json;
   const invite = (await call('POST', `/servers/${server.id}/invites`, {}, dono.token)).json;
   await call('POST', `/invites/${invite.code}/join`, {}, membro.token);
-  assert.deepEqual(server.mate, { music: null, image: null, wall: null });
+  assert.deepEqual(server.mate, { music: null, image: null, wall: null, shot3: null, shot4: null });
 
   assert.equal((await raw(`/servers/${server.id}/mate/music?name=x`, wav(8), membro.token)).status, 403);
-  assert.equal((await raw(`/servers/${server.id}/mate/music`, wav(12), dono.token)).status, 400, 'passa de 10 s');
+  assert.equal((await raw(`/servers/${server.id}/mate/music`, wav(14), dono.token)).status, 400, 'passa de 13 s');
   assert.equal((await raw(`/servers/${server.id}/mate/music`, PNG_1PX, dono.token)).status, 400);
-  const first = await raw(`/servers/${server.id}/mate/music?name=${encodeURIComponent('stress.mp3')}`, wav(8), dono.token);
+  const first = await raw(`/servers/${server.id}/mate/music?name=${encodeURIComponent('stress.mp3')}`, wav(12), dono.token);
   assert.equal(first.status, 200, JSON.stringify(first.json));
   assert.equal(first.json.mate.music.name, 'stress.mp3');
   const file = await fetch(root + first.json.mate.music.url);
@@ -113,6 +113,14 @@ test('o dono troca a música e a imagem; quem é só membro não', async () => {
   const withWall = await call('PUT', `/servers/${server.id}/mate/wall`, { upload: wallImg.id, face: wallFace }, dono.token);
   assert.deepEqual(withWall.json.mate.wall, { url: wallImg.url, face: wallFace });
   assert.deepEqual(withWall.json.mate.image, { url: img.url, face }, 'a da mesa continua');
+  // as cenas 3 e 4, cada uma com a sua imagem
+  const shotImgs = [(await raw('/uploads?w=1&h=1&name=c3', PNG_1PX, dono.token)).json, (await raw('/uploads?w=1&h=1&name=c4', PNG_1PX, dono.token)).json];
+  assert.equal((await call('PUT', `/servers/${server.id}/mate/shot3`, { upload: shotImgs[0].id, face }, membro.token)).status, 403);
+  await call('PUT', `/servers/${server.id}/mate/shot3`, { upload: shotImgs[0].id, face }, dono.token);
+  const withShots = await call('PUT', `/servers/${server.id}/mate/shot4`, { upload: shotImgs[1].id, face: wallFace }, dono.token);
+  assert.deepEqual(withShots.json.mate.shot3, { url: shotImgs[0].url, face });
+  assert.deepEqual(withShots.json.mate.shot4, { url: shotImgs[1].url, face: wallFace });
+  assert.equal(withShots.json.mate.wall.url, wallImg.url, 'a da lousa continua');
 
   // a faxina não leva o que está em uso; a música trocada fica solta e vai embora
   runGc(-1);
@@ -133,4 +141,9 @@ test('o dono troca a música e a imagem; quem é só membro não', async () => {
   assert.equal((await call('DELETE', `/servers/${server.id}/mate/outra`, undefined, dono.token)).status, 404);
   runGc(-1);
   assert.ok(!existsSync(fileOf(wallImg.url)));
+  assert.ok(existsSync(fileOf(shotImgs[0].url)) && existsSync(fileOf(shotImgs[1].url)), 'as cenas 3 e 4 ficam');
+  await call('DELETE', `/servers/${server.id}/mate/shot3`, undefined, dono.token);
+  assert.equal((await call('DELETE', `/servers/${server.id}/mate/shot4`, undefined, dono.token)).json.mate.shot4, null);
+  runGc(-1);
+  assert.ok(!existsSync(fileOf(shotImgs[0].url)) && !existsSync(fileOf(shotImgs[1].url)));
 });

@@ -346,6 +346,11 @@ const MIGRATIONS: string[] = [
   -- o selo "Primeira turma" tirado por quem cuida do serviço (ADMIN_USERS)
   ALTER TABLE users ADD COLUMN first_wave_off INTEGER NOT NULL DEFAULT 0;
   `,
+  `
+  -- mais duas cenas no edit do xeque-mate ({id, url, face}), depois da lousa e da mesa
+  ALTER TABLE servers ADD COLUMN mate_shot3 TEXT;
+  ALTER TABLE servers ADD COLUMN mate_shot4 TEXT;
+  `,
 ];
 
 /** O que uma mensagem leva além do texto. */
@@ -400,17 +405,21 @@ function parseJson<T>(json: string | null | undefined): T | null {
 /** O edit do xeque-mate como o app recebe (sem o id do arquivo). */
 function toMate(s: Row): ServerMate {
   const music = parseJson<{ url: string; name: string }>(s.mate_music);
-  const image = parseJson<{ url: string; face: MateFace }>(s.mate_image);
-  const wall = parseJson<{ url: string; face: MateFace }>(s.mate_wall);
+  const scene = (json: string | null | undefined) => {
+    const v = parseJson<{ url: string; face: MateFace }>(json);
+    return v && { url: v.url, face: v.face };
+  };
   return {
     music: music && { url: music.url, name: music.name },
-    image: image && { url: image.url, face: image.face },
-    wall: wall && { url: wall.url, face: wall.face },
+    image: scene(s.mate_image),
+    wall: scene(s.mate_wall),
+    shot3: scene(s.mate_shot3),
+    shot4: scene(s.mate_shot4),
   };
 }
 /** As partes do edit do xeque-mate que o dono troca, e a coluna de cada uma. */
-export type MateSlot = 'music' | 'image' | 'wall';
-const MATE_COLUMNS: Record<MateSlot, string> = { music: 'mate_music', image: 'mate_image', wall: 'mate_wall' };
+export type MateSlot = 'music' | 'image' | 'wall' | 'shot3' | 'shot4';
+const MATE_COLUMNS: Record<MateSlot, string> = { music: 'mate_music', image: 'mate_image', wall: 'mate_wall', shot3: 'mate_shot3', shot4: 'mate_shot4' };
 export const isMateSlot = (s: string): s is MateSlot => Object.hasOwn(MATE_COLUMNS, s);
 /** Marca de "preso ao edit do xeque-mate do servidor" no message_id do upload. */
 const mateClaim = (serverId: string) => `mate:${serverId}`;
@@ -941,7 +950,7 @@ export class Store {
   }
 
   /**
-   * Troca a música ou uma das imagens (mesa ou lousa) do edit do xeque-mate.
+   * Troca a música ou uma das imagens (lousa, mesa, cena 3 ou 4) do edit do xeque-mate.
    * O arquivo novo fica preso ao servidor (não some na faxina); o antigo fica
    * solto e a faxina leva.
    */

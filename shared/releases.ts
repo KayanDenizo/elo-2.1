@@ -32,6 +32,40 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.18.1',
+    at: Date.parse('2026-12-17T12:00:00-03:00'),
+    items: [
+      {
+        kind: 'better',
+        title: 'O edit do mate dura mais',
+        text: 'Depois da lousa e da mesa vêm mais duas cenas, e a música vai junto até o fim: quase 12 segundos.',
+      },
+      {
+        kind: 'new',
+        title: 'Imagem nas quatro cenas',
+        text: 'Em Configurações do servidor > Xeque-mate, o dono pode pôr uma imagem em cada cena e marcar onde fica o rosto.',
+      },
+      {
+        kind: 'fix',
+        title: 'Sempre o Elo de quem ganhou',
+        text: 'A frase do edit mostra o Elo de quem deu o mate, mesmo em partida que veio sem Elo.',
+      },
+    ],
+    post: `**Sintonia 3.18.1 · Um edit de xeque-mate mais comprido**
+
+**Quatro cenas**
+• Depois do gráfico, o edit passa por quatro cenas: a lousa, a mesa e mais duas novas. Em cada uma a câmera anda de um jeito.
+• A música acompanha até o fim: o edit agora tem quase 12 segundos.
+
+**As suas imagens**
+• Em **Configurações do servidor > Xeque-mate**, o dono escolhe uma imagem para cada cena e marca onde fica o rosto. Quem ganhar aparece ali, com a foto de perfil.
+• Sem imagem, as cenas 3 e 4 mostram a foto de quem ganhou num foco de luz e atrás do tabuleiro.
+• O trecho de música do servidor agora tem 12 segundos. Quem já tinha escolhido uma música pode escolher de novo para pegar o trecho maior.
+
+**Correção**
+• A frase "Odeio xadrez..." mostra sempre o Elo de quem deu o mate.`,
+  },
+  {
     version: '3.18.0',
     at: Date.parse('2026-12-16T01:25:00-03:00'),
     items: [

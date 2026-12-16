@@ -39,8 +39,9 @@ export const LIMITS = {
   /** imagem enviada no chat (depois de o app comprimir) */
   attachmentBytesMax: 8 * 1024 * 1024,
   /** o trecho de música do edit do xeque-mate (WAV feito pelo app) */
-  mateMusicBytesMax: 2 * 1024 * 1024,
-  mateMusicSeconds: 10,
+  /** o trecho do edit (12 s) em WAV de 48 kHz, estéreo, cabe com folga */
+  mateMusicBytesMax: 3 * 1024 * 1024,
+  mateMusicSeconds: 13,
   attachmentsPerMessage: 10,
   pinsPerUser: 30,
   reportDetailsMax: 500,
@@ -288,6 +289,9 @@ export interface ServerMate {
   image: { url: string; face: MateFace } | null;
   /** a cena da lousa (desde a 3.17.2; servidor antigo não manda) */
   wall?: { url: string; face: MateFace } | null;
+  /** as cenas 3 e 4 (desde a 3.18.1) */
+  shot3?: { url: string; face: MateFace } | null;
+  shot4?: { url: string; face: MateFace } | null;
 }
 
 export interface Member {

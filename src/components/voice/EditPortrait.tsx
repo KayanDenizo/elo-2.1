@@ -3,7 +3,10 @@
 //
 //   - a lousa: a pessoa sentada no chão, encostada na parede, embaixo de uma
 //     lousa, de pernas esticadas;
-//   - a mesa: de terno, olhando para a câmera, com o tabuleiro na frente.
+//   - a mesa: de terno, olhando para a câmera, com o tabuleiro na frente;
+//   - as cenas 3 e 4 (desde a 3.18.1) não têm desenho de gente: um foco de
+//     luz com o rosto em close, e o tabuleiro com o rosto atrás. Elas existem
+//     para o dono do servidor pôr as imagens dele.
 //
 // Tons chapados, borda um pouco tremida e o fundo fora de foco, como foto
 // xerocada, em vez de degradê liso. No lugar do rosto entra a foto de perfil
@@ -17,10 +20,14 @@ import { Piece } from './ChessPieces.tsx';
 
 /** Onde fica o rosto, em % do quadro: centro e raio. */
 export type FaceSpot = MateFace;
-export type Scene = 'wall' | 'table';
+/** As quatro cenas, na ordem em que passam. */
+export type Scene = 'wall' | 'table' | 'close' | 'end';
+export const SCENES: Scene[] = ['wall', 'table', 'close', 'end'];
 export const DRAWN_FACE: Record<Scene, FaceSpot> = {
   wall: { x: 33.2, y: 45, r: 6.6 },
   table: { x: 44.1, y: 27, r: 12.5 },
+  close: { x: 50, y: 37, r: 17 },
+  end: { x: 50, y: 44, r: 15 },
 };
 
 // o tabuleiro na mesa, em perspectiva: 5 fileiras visíveis, a de trás em y = 79
@@ -201,6 +208,44 @@ function Table() {
   );
 }
 
+/** Cena 3, sem imagem: só um foco de luz na parede escura, para o rosto em close. */
+function Close() {
+  return (
+    <svg className="portrait-art" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <radialGradient id="pc-spot" cx="50%" cy="40%" r="62%">
+          <stop offset="0" stopColor="#a3a19c" />
+          <stop offset="0.42" stopColor="#4d4c48" />
+          <stop offset="1" stopColor="#0b0b0b" />
+        </radialGradient>
+      </defs>
+      <rect width="100" height="100" fill="url(#pc-spot)" />
+      <ellipse cx="50" cy="104" rx="58" ry="22" fill="#060606" opacity="0.7" />
+    </svg>
+  );
+}
+
+/** Cena 4, sem imagem: o tabuleiro da mesa no escuro, com o rosto atrás dele. */
+function End() {
+  return (
+    <svg className="portrait-art" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <radialGradient id="pe-spot" cx="50%" cy="42%" r="66%">
+          <stop offset="0" stopColor="#77756f" />
+          <stop offset="0.5" stopColor="#262624" />
+          <stop offset="1" stopColor="#050505" />
+        </radialGradient>
+      </defs>
+      <rect width="100" height="100" fill="url(#pe-spot)" />
+      <rect x="-5" y="76.4" width="110" height="28.6" fill="#1b1a18" />
+      <path d="M-5 76.5 H105" stroke="#6a6964" strokeWidth="0.45" />
+      <Board />
+    </svg>
+  );
+}
+
+const DRAWN: Record<Scene, () => ReactNode> = { wall: Wall, table: Table, close: Close, end: End };
+
 /**
  * Uma cena inteira: o desenho (ou a imagem do servidor), as peças e o rosto.
  * `face` é a foto de perfil (ou o robô) de quem ganhou.
@@ -210,9 +255,9 @@ export function Portrait({ scene, face, image, className }: { scene: Scene; face
   const style = { '--fx': spot.x, '--fy': spot.y, '--fr': spot.r } as CSSProperties;
   return (
     <div className={`edit-portrait is-${scene}${image ? ' is-custom' : ''}${className ? ` ${className}` : ''}`} style={style}>
-      {image ? <img className="portrait-art" src={image.url} alt="" draggable={false} /> : scene === 'wall' ? <Wall /> : <Table />}
+      {image ? <img className="portrait-art" src={image.url} alt="" draggable={false} /> : DRAWN[scene]()}
       {!image &&
-        scene === 'table' &&
+        (scene === 'table' || scene === 'end') &&
         PIECES.map(({ piece, k, j, fallen }) => {
           const p = at(k, j, fallen ? 0.1 : -0.05);
           return (

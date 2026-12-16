@@ -7,6 +7,7 @@ import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from
 import { useShallow } from 'zustand/react/shallow';
 import { fromUci, inCheck, kingSquare, makeMove, parseFen, san, squareIndex, START_FEN, toUci, type Move } from '../../../shared/chess.ts';
 import type { BotLevel } from '../../../shared/chessBot.ts';
+import { BOT_ELO, ELO_START } from '../../../shared/elo.ts';
 import { CHESS_TIMES, type ChessGame, type ID, type MateFace, type PublicUser } from '../../../shared/protocol.ts';
 import {
   againChess,
@@ -123,7 +124,7 @@ export function Board({ game, perspective, interactive, floating = false }: { ga
   const mate = useStore((s) => (serverId ? s.servers[serverId]?.mate : undefined));
   const musicUrl = mate?.music ? `${apiBase()}${mate.music.url}` : null;
   const image = (m: { url: string; face: MateFace } | null | undefined) => (m ? { url: `${apiBase()}${m.url}`, face: m.face } : null);
-  const scenes = { wall: image(mate?.wall), table: image(mate?.image) };
+  const scenes = { wall: image(mate?.wall), table: image(mate?.image), close: image(mate?.shot3), end: image(mate?.shot4) };
   const music = useRef(musicUrl);
   music.current = musicUrl;
   useEffect(() => void warmMateMusic(musicUrl), [musicUrl]);
@@ -154,6 +155,8 @@ export function Board({ game, perspective, interactive, floating = false }: { ga
   const names = useStore(useShallow((s) => order.map((seat) => playerName(s, game.players[seat], '…')) as [string, string]));
   const users = useStore(useShallow((s) => order.map((seat) => s.users[game.players[seat]]) as [PublicUser | undefined, PublicUser | undefined]));
   const level = useBot((s) => s.level);
+  // o Elo do perfil de cada um: vale no edit quando a partida veio sem Elo
+  const profileElo = useStore(useShallow((s) => game.players.map((id) => (id === BOT_ID ? BOT_ELO[level] : (s.users[id]?.chessElo ?? ELO_START))) as [number, number]));
   const faces = order.map((seat, i) =>
     game.players[seat] === BOT_ID ? <BotFace key={i} level={level} size={64} /> : <Avatar key={i} user={users[i]} size={64} ring="#fff" />,
   ) as [ReactNode, ReactNode];
@@ -182,8 +185,8 @@ export function Board({ game, perspective, interactive, floating = false }: { ga
           winner={colorOfSeat(game, winnerSeat)}
           names={names}
           faces={faces}
-          elo={eloOf(game, winnerSeat)}
-          ratings={ratingsOf(game, winnerSeat)}
+          elo={eloOf(game, winnerSeat) ?? { now: profileElo[winnerSeat], delta: 0 }}
+          ratings={ratingsOf(game, winnerSeat) ?? { from: [profileElo[winnerSeat], profileElo[1 - winnerSeat]!], to: [profileElo[winnerSeat], profileElo[1 - winnerSeat]!] }}
           scenes={scenes}
           onSkip={skip}
         />

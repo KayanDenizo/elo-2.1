@@ -4,25 +4,23 @@
 //   1. o gráfico de Elo: uma linha para cada lado, do Elo de antes ao de
 //      depois da partida, mais as linhas dos "rivais" atrás; no mate, quem
 //      ganhou dispara e quem perdeu cai;
-//   2. as "fotos" em preto e branco (EditPortrait.tsx), com a foto de quem
-//      ganhou no rosto: primeiro sentado no chão embaixo da lousa, depois na
-//      mesa, com o zoom chegando no rosto; a frase com o Elo de quem ganhou
-//      brilhando e a legenda embaixo.
+//   2. quatro "fotos" em preto e branco (EditPortrait.tsx), com a foto de
+//      quem ganhou no rosto: sentado no chão embaixo da lousa, na mesa com o
+//      zoom chegando no rosto, e as cenas 3 e 4 (imagens do dono do servidor,
+//      ou um close e o tabuleiro); a frase com o Elo de quem ganhou brilhando
+//      e a legenda embaixo.
 //
-// O ritmo é o da trilha em lib/sounds.ts (editTrack) e o visual está em
-// styles/mate-edit.css. Clique em qualquer ponto pula.
+// O ritmo está em lib/editTiming.ts (o mesmo da trilha em lib/sounds.ts) e o
+// visual em styles/mate-edit.css. Clique em qualquer ponto pula.
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { fromUci, inCheck, makeMove, parseFen, START_FEN, type Color } from '../../../shared/chess.ts';
 import { plural } from '../../lib/format.ts';
 import type { EditPhase } from '../../lib/mateEdit.ts';
-import { Portrait, type FaceSpot } from './EditPortrait.tsx';
+import { Portrait, SCENES, type FaceSpot, type Scene } from './EditPortrait.tsx';
 
 export type EditImage = { url: string; face: FaceSpot } | null;
-/** As imagens que o dono do servidor escolheu no lugar dos desenhos. */
-export interface EditScenes {
-  wall: EditImage;
-  table: EditImage;
-}
+/** As imagens que o dono do servidor escolheu no lugar dos desenhos, cena a cena. */
+export type EditScenes = Record<Scene, EditImage>;
 /** O Elo de [quem ganhou, quem perdeu], antes e depois da partida. */
 export interface EditRatings {
   from: [number, number];
@@ -32,7 +30,7 @@ export interface EditRatings {
 /** Quando o gráfico aparece, quando corta para a frase e quando acaba (ms). */
 export const RACE_AT = 650;
 export { EDIT_MS, QUOTE_AT, type EditPhase } from '../../lib/mateEdit.ts';
-/** Sem Elo (partida de antes do Elo): o gráfico e a frase usam o pico do Fischer. */
+/** Sem Elo nenhum (nem a partida nem o perfil têm): o gráfico usa o pico do Fischer. */
 const PEAK = 2785;
 
 // ------------------------------------------------------------ o gráfico ---
@@ -317,14 +315,15 @@ export interface EditElo {
 function Quote({ winner, moves, face, elo, scenes }: { winner: string; moves: number; face: ReactNode; elo: EditElo | null; scenes: EditScenes }) {
   return (
     <div className="edit-photo">
-      <Portrait scene="wall" face={face} image={scenes.wall} className="is-shot-1" />
-      <Portrait scene="table" face={face} image={scenes.table} className="is-shot-2" />
+      {SCENES.map((scene, i) => (
+        <Portrait key={scene} scene={scene} face={face} image={scenes[scene]} className={`is-shot-${i + 1}`} />
+      ))}
       <i className="edit-grain" />
       <i className="edit-vignette" />
       <i className="edit-glitch" />
       <p className="edit-quote">
         <span>
-          “Odeio xadrez...” ({elo ? elo.now : PEAK} ELO)
+          “Odeio xadrez...”{elo && ` (${elo.now} ELO)`}
           {elo && elo.delta !== 0 && <b className="edit-delta">{elo.delta > 0 ? `+${elo.delta}` : elo.delta}</b>}
         </span>
         <small>-{winner}</small>
@@ -332,7 +331,8 @@ function Quote({ winner, moves, face, elo, scenes }: { winner: string; moves: nu
       <span className="edit-subs">
         <b className="is-1">Xeque...</b>
         <b className="is-2">...e mate.</b>
-        <b className="is-3">{plural(moves, 'lance', 'lances')}. Fim de jogo.</b>
+        <b className="is-3">{plural(moves, 'lance', 'lances')}.</b>
+        <b className="is-4">Fim de jogo.</b>
       </span>
       <i className="edit-fade" />
     </div>
@@ -360,7 +360,7 @@ export function MateEdit({
   winner: Color;
   names: [string, string];
   faces: [ReactNode, ReactNode];
-  /** o Elo de quem ganhou (null: sem Elo, fica o do Fischer) */
+  /** o Elo de quem ganhou, depois da partida (null: não tem Elo nenhum, a frase fica sem número) */
   elo: EditElo | null;
   /** o Elo dos dois, para o gráfico (null: sem Elo, o gráfico vai até 2785) */
   ratings: EditRatings | null;

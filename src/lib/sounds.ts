@@ -3,6 +3,7 @@
 // Entrar e sair da sala é um portal: um "vuuum" de ruído filtrado subindo
 // (ou descendo) com um tom que treme por baixo.
 import type { VoiceEffect } from '../../shared/protocol.ts';
+import { EDIT_MS, SHOT_MS, SHOTS } from './editTiming.ts';
 import { loadMateMusic } from './mateMusic.ts';
 import { settings } from './settings.ts';
 
@@ -291,24 +292,26 @@ function fadeOut(c: AudioContext, g: GainNode) {
   setTimeout(() => g.disconnect(), 250);
 }
 
-const HZ = { F1: 43.65, A1: 55, F3: 174.61, A3: 220, C4: 261.63, D4: 293.66, E4: 329.63, G4: 392, A4: 440, C5: 523.25, D5: 587.33, E5: 659.25, G5: 783.99, A5: 880, C6: 1046.5, D6: 1174.66, E6: 1318.51 };
+const HZ = { E1: 41.2, F1: 43.65, G1: 49, A1: 55, C2: 65.41, F3: 174.61, G3: 196, Gs3: 207.65, A3: 220, B3: 246.94, C4: 261.63, D4: 293.66, E4: 329.63, G4: 392, A4: 440, B4: 493.88, C5: 523.25, D5: 587.33, E5: 659.25, G5: 783.99, A5: 880, C6: 1046.5, D6: 1174.66, E6: 1318.51 };
 
 /**
- * A trilha original do edit (7,8 s, casada com components/voice/MateEdit.tsx):
+ * A trilha original do edit (11,7 s, casada com components/voice/MateEdit.tsx;
+ * o ritmo está em lib/editTiming.ts):
  *   0,65 s  o gráfico: batida a 150 bpm e notas subindo junto com as linhas;
  *   3,9 s   o corte: pancada grave e prato;
- *   3,9 s+  a frase: lo-fi triste (acordes, piano, chiado de disco), troca de
- *           acorde no segundo corte de câmera (5,85 s) e some no fim.
+ *   3,9 s+  as cenas: lo-fi triste (acordes, piano, chiado de disco), um
+ *           acorde para cada cena (Lá menor, Fá, Dó, Mi), e some no fim.
  */
 /** Volume do edit: a trilha da Sintonia e a música do servidor ou da pessoa (que já vem alta, masterizada). */
 const EDIT_VOLUME = 0.5;
 const SONG_VOLUME = 0.35;
 
 function editTrack(c: AudioContext, t: number) {
+  const end = EDIT_MS / 1000;
   const out = c.createGain();
   out.gain.setValueAtTime(EDIT_VOLUME, t);
-  out.gain.setValueAtTime(EDIT_VOLUME, t + 7.25);
-  out.gain.linearRampToValueAtTime(0, t + 7.8);
+  out.gain.setValueAtTime(EDIT_VOLUME, t + end - 0.55);
+  out.gain.linearRampToValueAtTime(0, t + end);
   out.connect(c.destination);
   editStop = () => fadeOut(c, out);
 
@@ -459,10 +462,20 @@ function editTrack(c: AudioContext, t: number) {
     o.start(at);
     o.stop(at + dur + 0.05);
   };
-  pad(B, 1.95, [HZ.A3, HZ.C4, HZ.E4]);
-  pad(B + 1.95, 1.9, [HZ.F3, HZ.A3, HZ.C4, HZ.E4]);
-  sub(B, 1.95, HZ.A1);
-  sub(B + 1.95, 1.85, HZ.F1);
+  // um acorde (e um grave) para cada cena; a última fica um pouco mais curta para sumir junto
+  const shot = SHOT_MS / 1000;
+  const chords: [number[], number][] = [
+    [[HZ.A3, HZ.C4, HZ.E4], HZ.A1],
+    [[HZ.F3, HZ.A3, HZ.C4, HZ.E4], HZ.F1],
+    [[HZ.G3, HZ.C4, HZ.E4], HZ.C2],
+    [[HZ.Gs3, HZ.B3, HZ.E4], HZ.E1],
+  ];
+  chords.forEach(([notes, bass], i) => {
+    const last = i === chords.length - 1;
+    pad(B + i * shot, last ? shot - 0.05 : shot, notes);
+    sub(B + i * shot, last ? shot - 0.1 : shot, bass);
+    if (i > 0) kick(B + i * shot, 0.28); // cada corte de câmera
+  });
   const melody: [number, number][] = [
     [0.05, HZ.E5],
     [0.5, HZ.D5],
@@ -472,11 +485,18 @@ function editTrack(c: AudioContext, t: number) {
     [2.4, HZ.E5],
     [2.85, HZ.D5],
     [3.3, HZ.C5],
+    [3.95, HZ.E5],
+    [4.4, HZ.G5],
+    [4.85, HZ.E5],
+    [5.3, HZ.D5],
+    [5.9, HZ.B4],
+    [6.35, HZ.C5],
+    [6.8, HZ.D5],
+    [7.25, HZ.E5],
   ];
-  for (const [dt, f] of melody) piano(B + dt, f, 0.075, dt > 3 ? 1.4 : 1.2);
-  kick(B + 1.95, 0.28); // o segundo corte de câmera
+  for (const [dt, f] of melody) piano(B + dt, f, 0.075, dt > 7 ? 1.6 : 1.2);
   // o chiado do disco
-  const len = Math.floor(c.sampleRate * 3.9);
+  const len = Math.floor(c.sampleRate * SHOTS * shot);
   const buf = c.createBuffer(1, len, c.sampleRate);
   const d = buf.getChannelData(0);
   for (let i = 0; i < len; i++) d[i] = (Math.random() < 0.0007 ? Math.random() * 2 - 1 : 0) + (Math.random() * 2 - 1) * 0.012;
@@ -535,10 +555,15 @@ export function warmMateMusic(serverUrl?: string | null): Promise<AudioBuffer | 
   return job;
 }
 
-/** Toca 7,8 s da música, de `start`; `late` pula o que já passou. */
+/**
+ * Toca a música durante o edit inteiro, de `start`; `late` pula o que já
+ * passou. Trecho mais curto que o edit (o de 8 s, de antes da 3.18.1) some
+ * devagar onde acaba.
+ */
 function customTrack(c: AudioContext, buf: AudioBuffer, start: number, late: number) {
   const t = c.currentTime + 0.01;
-  const left = 7.8 - late;
+  const from = Math.min(Math.max(0, start + late), Math.max(0, buf.duration - 0.5));
+  const left = Math.min(EDIT_MS / 1000 - late, buf.duration - from);
   if (left <= 0.3) return;
   const src = c.createBufferSource();
   src.buffer = buf;
@@ -548,12 +573,11 @@ function customTrack(c: AudioContext, buf: AudioBuffer, start: number, late: num
   g.gain.setValueAtTime(SONG_VOLUME, t + Math.max(0.1, left - 0.55));
   g.gain.linearRampToValueAtTime(0, t + left);
   src.connect(g).connect(c.destination);
-  const from = Math.min(Math.max(0, start + late), Math.max(0, buf.duration - 0.5));
   src.start(t, from, left + 0.05);
   editStop = () => fadeOut(c, g);
 }
 
-/** Ouve 8 s de uma música de `start` em diante (escolhendo o trecho). */
+/** Ouve a música de `start` em diante, pelo tempo do edit (escolhendo o trecho). */
 export function playClip(buf: AudioBuffer, start: number) {
   stopEditTrack();
   customTrack(context(), buf, start, 0);

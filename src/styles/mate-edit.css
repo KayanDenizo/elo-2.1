@@ -278,7 +278,8 @@
   inset: 0;
   background: #000;
 }
-/* as duas cenas, uma em cima da outra: a lousa até o corte, depois a mesa */
+/* as quatro cenas, uma em cima da outra: cada uma entra no seu corte (1,95 s
+   cada, lib/editTiming.ts) e cobre a de antes */
 .edit-portrait {
   position: absolute;
   inset: 0;
@@ -287,10 +288,21 @@
   filter: grayscale(1) contrast(1.12);
 }
 .edit-portrait.is-shot-1 {
-  animation: edit-shot-1 3.9s linear both;
+  animation: edit-shot-1 1.95s linear both;
+}
+.edit-portrait.is-shot-2,
+.edit-portrait.is-shot-3,
+.edit-portrait.is-shot-4 {
+  opacity: 0;
 }
 .edit-portrait.is-shot-2 {
-  animation: edit-shot-2 3.9s linear both;
+  animation: edit-shot-2 1.95s linear 1.95s forwards;
+}
+.edit-portrait.is-shot-3 {
+  animation: edit-shot-3 1.95s linear 3.9s forwards;
+}
+.edit-portrait.is-shot-4 {
+  animation: edit-shot-4 1.95s linear 5.85s forwards;
 }
 .portrait-art {
   position: absolute;
@@ -335,48 +347,69 @@
   width: 100%;
   height: 100%;
 }
-/* a lousa: entra desfocada e chega devagar; some no corte */
+/* 1. a lousa: entra desfocada e chega devagar */
 @keyframes edit-shot-1 {
   0% {
     transform: scale(1.02);
     filter: grayscale(1) contrast(1.3) blur(8px);
   }
-  8% {
+  17% {
     filter: grayscale(1) contrast(1.3) blur(0);
   }
-  44% {
+  92% {
     filter: grayscale(1) contrast(1.3) blur(0);
   }
-  47.9% {
-    transform: scale(1.1);
-    filter: grayscale(1) contrast(1.3) blur(5px);
-    opacity: 1;
-  }
-  48%,
   100% {
     transform: scale(1.1);
-    opacity: 0;
+    filter: grayscale(1) contrast(1.3) blur(5px);
   }
 }
-/* a mesa: entra no corte, desfocada e mais clara, e o zoom vai até o rosto */
+/* 2. a mesa: entra desfocada e mais clara, e o zoom vai até o rosto */
 @keyframes edit-shot-2 {
-  0%,
-  47.9% {
-    opacity: 0;
-    transform: translate(calc((50 - var(--fx)) * 0.4%), calc((40 - var(--fy)) * 0.4%)) scale(1.12);
-  }
-  48% {
+  0% {
     opacity: 1;
     transform: translate(calc((50 - var(--fx)) * 0.4%), calc((40 - var(--fy)) * 0.4%)) scale(1.12);
     filter: grayscale(1) contrast(1.22) brightness(1.15) blur(8px);
   }
-  56% {
+  16% {
     filter: grayscale(1) contrast(1.2) blur(0);
   }
   100% {
     opacity: 1;
     transform: translate(calc((50 - var(--fx)) * 1%), calc((40 - var(--fy)) * 1%)) scale(1.55);
     filter: grayscale(1) contrast(1.2) blur(0);
+  }
+}
+/* 3. num clarão, a câmera passa de lado, um pouco torta */
+@keyframes edit-shot-3 {
+  0% {
+    opacity: 1;
+    transform: translateX(-5%) scale(1.22) rotate(-1.2deg);
+    filter: grayscale(1) contrast(1.25) brightness(1.6) blur(6px);
+  }
+  12% {
+    filter: grayscale(1) contrast(1.25) brightness(1) blur(0);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(5%) scale(1.28) rotate(0.8deg);
+    filter: grayscale(1) contrast(1.25) blur(0);
+  }
+}
+/* 4. o fim: abre no clarão e o zoom fecha no rosto */
+@keyframes edit-shot-4 {
+  0% {
+    opacity: 1;
+    transform: scale(1.04);
+    filter: grayscale(1) contrast(1.3) brightness(1.7) blur(6px);
+  }
+  12% {
+    filter: grayscale(1) contrast(1.3) brightness(1) blur(0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(calc((50 - var(--fx)) * 0.8%), calc((45 - var(--fy)) * 0.8%)) scale(1.45);
+    filter: grayscale(1) contrast(1.35) blur(0);
   }
 }
 .edit-grain {
@@ -429,7 +462,7 @@
     transform: none;
   }
 }
-/* "Odeio xadrez..." (2785 ELO) / -Nome: branco, inclinado, brilhando */
+/* "Odeio xadrez..." (1240 ELO) / -Nome: branco, inclinado, brilhando */
 .edit-quote {
   position: absolute;
   left: 0;
@@ -451,7 +484,7 @@
     -0.35cqw 0 rgba(255, 50, 90, 0.5),
     0.35cqw 0 rgba(60, 200, 255, 0.5);
   animation:
-    edit-quote 3.9s linear both,
+    edit-quote 7.8s linear both,
     edit-jitter 0.24s steps(2) infinite;
 }
 .edit-quote small {
@@ -477,30 +510,31 @@
   background: radial-gradient(ellipse 60% 50% at 50% 50%, rgba(0, 0, 0, 0.55), transparent 75%);
 }
 @keyframes edit-quote {
+  /* na lousa (a primeira cena) a frase fica escrita em cima; depois, embaixo */
   0%,
-  5% {
+  2.5% {
     top: 12cqh;
     opacity: 0;
     filter: blur(1.5cqw);
   }
-  14% {
+  7% {
     opacity: 1;
     filter: blur(0);
   }
-  44% {
+  22% {
     filter: blur(0);
   }
-  47.9% {
+  24.9% {
     top: 12cqh;
     filter: blur(0.9cqw);
   }
-  48% {
+  25% {
     top: 58cqh;
   }
-  56% {
+  28% {
     filter: blur(0);
   }
-  93% {
+  96.5% {
     opacity: 1;
   }
   100% {
@@ -532,23 +566,27 @@
   letter-spacing: 0.1em;
   opacity: 0;
 }
+/* uma legenda para cada cena */
 .edit-subs .is-1 {
-  animation: edit-sub-1 3.9s steps(1, end) both;
+  animation: edit-sub-1 7.8s steps(1, end) both;
 }
 .edit-subs .is-2 {
-  animation: edit-sub-2 3.9s steps(1, end) both;
+  animation: edit-sub-2 7.8s steps(1, end) both;
 }
 .edit-subs .is-3 {
-  animation: edit-sub-3 3.9s steps(1, end) both;
+  animation: edit-sub-3 7.8s steps(1, end) both;
+}
+.edit-subs .is-4 {
+  animation: edit-sub-4 7.8s steps(1, end) both;
 }
 @keyframes edit-sub-1 {
   0% {
     opacity: 0;
   }
-  6% {
+  3% {
     opacity: 1;
   }
-  34% {
+  25% {
     opacity: 0;
   }
 }
@@ -556,10 +594,10 @@
   0% {
     opacity: 0;
   }
-  34% {
+  25% {
     opacity: 1;
   }
-  62% {
+  50% {
     opacity: 0;
   }
 }
@@ -567,7 +605,18 @@
   0% {
     opacity: 0;
   }
-  62% {
+  50% {
+    opacity: 1;
+  }
+  75% {
+    opacity: 0;
+  }
+}
+@keyframes edit-sub-4 {
+  0% {
+    opacity: 0;
+  }
+  75% {
     opacity: 1;
   }
 }
@@ -576,11 +625,11 @@
   inset: 0;
   background: #000;
   opacity: 0;
-  animation: edit-fade 3.9s linear both;
+  animation: edit-fade 7.8s linear both;
 }
 @keyframes edit-fade {
   0%,
-  92% {
+  96% {
     opacity: 0;
   }
   100% {
@@ -589,7 +638,7 @@
 }
 
 /* ------------------------------------------------- sem movimento --- */
-/* gráfico já pronto, frase parada e a última legenda; sem cortes nem zoom */
+/* gráfico já pronto, só a mesa, a frase parada e a última legenda; sem cortes nem zoom */
 .reduce-motion .mate-edit *,
 .reduce-motion .chess-board.is-edit .chess-grid {
   animation: none !important;
@@ -598,16 +647,20 @@
   filter: grayscale(1) blur(3px) brightness(0.55);
 }
 .reduce-motion .edit-portrait.is-shot-1,
+.reduce-motion .edit-portrait.is-shot-3,
+.reduce-motion .edit-portrait.is-shot-4,
 .reduce-motion .race-scan,
 .reduce-motion .edit-glitch,
 .reduce-motion .edit-grain,
 .reduce-motion .edit-fade,
 .reduce-motion .race-cap,
 .reduce-motion .edit-subs .is-1,
-.reduce-motion .edit-subs .is-2 {
+.reduce-motion .edit-subs .is-2,
+.reduce-motion .edit-subs .is-3 {
   display: none;
 }
-.reduce-motion .edit-subs .is-3 {
+.reduce-motion .edit-subs .is-4,
+.reduce-motion .edit-portrait.is-shot-2 {
   opacity: 1;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -619,16 +672,20 @@
     filter: grayscale(1) blur(3px) brightness(0.55);
   }
   .edit-portrait.is-shot-1,
+  .edit-portrait.is-shot-3,
+  .edit-portrait.is-shot-4,
   .race-scan,
   .edit-glitch,
   .edit-grain,
   .edit-fade,
   .race-cap,
   .edit-subs .is-1,
-  .edit-subs .is-2 {
+  .edit-subs .is-2,
+  .edit-subs .is-3 {
     display: none;
   }
-  .edit-subs .is-3 {
+  .edit-subs .is-4,
+  .edit-portrait.is-shot-2 {
     opacity: 1;
   }
 }

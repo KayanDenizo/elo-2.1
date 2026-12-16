@@ -599,7 +599,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
   });
 
   // ------------------------------------------ edit do xeque-mate do servidor ---
-  /** O trecho de música (WAV que o app recorta, até 10 s). Bytes crus, como as imagens. */
+  /** O trecho de música (WAV que o app recorta, até LIMITS.mateMusicSeconds). Bytes crus, como as imagens. */
   app.post(
     '/servers/:id/mate/music',
     bodyLimit({
@@ -625,11 +625,11 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     },
   );
 
-  /** Uma imagem (enviada antes em /uploads) e onde fica o rosto nela: a da mesa (image) ou a da lousa (wall). */
-  app.put('/servers/:id/mate/:slot{image|wall}', async (c) => {
+  /** Uma imagem (enviada antes em /uploads) e onde fica o rosto nela: a lousa (wall), a mesa (image) ou as cenas 3 e 4. */
+  app.put('/servers/:id/mate/:slot{image|wall|shot3|shot4}', async (c) => {
     const me = c.get('user');
     const id = c.req.param('id');
-    const slot = c.req.param('slot') as 'image' | 'wall';
+    const slot = c.req.param('slot') as 'image' | 'wall' | 'shot3' | 'shot4';
     requireMember(id, me.id, 'manageServer');
     const { upload, face } = await body(c, schemas.mateImage);
     const row = store.unusedUpload(upload, me.id);
