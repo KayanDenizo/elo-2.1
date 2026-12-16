@@ -423,7 +423,9 @@ html.is-resizing * {
 }
 /* o dial na vertical: uma régua fina na borda esquerda, que rola junto com os
    canais, e a agulha (TuningNeedle.tsx) parada no canal aberto */
-.sidebar-scroll.has-dial {
+.sidebar-scroll.has-dial,
+.ss-nav.has-dial,
+.home-dial.has-dial {
   position: relative;
   padding-left: 13px;
   background: repeating-linear-gradient(180deg, var(--hair-2) 0 1px, transparent 1px 6px) 3px 0 / 5px 100% no-repeat local;

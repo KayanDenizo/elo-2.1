@@ -43,17 +43,21 @@ function stadium(w: number, h: number) {
 /**
  * `zoom` aproxima a câmera (a tela de entrada tem mais espaço que o início).
  * `station` segura a agulha numa estação; sem ela, o rádio procura sozinho.
+ * `interactive` deixa mexer nele: arrastar gira o rádio (e ele volta devagar),
+ * a rodinha do mouse gira o botão de sintonia e um clique pula de estação.
  */
 export function RadioScene({
   className = '',
   animate = true,
   zoom = 1,
   station = null,
+  interactive = false,
 }: {
   className?: string;
   animate?: boolean;
   zoom?: number;
   station?: number | null;
+  interactive?: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const held = useRef(station);
@@ -352,6 +356,55 @@ export function RadioScene({
     };
     window.addEventListener('pointermove', onMove);
 
+    // ----------------------------------------------------------- na mão
+    // giro que a pessoa deu (somado à pose de sempre) e a velocidade dele
+    const spin = { y: 0, x: 0, vy: 0, vx: 0, grab: false, moved: 0, px: 0, py: 0 };
+    const onDown = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      spin.grab = true;
+      spin.moved = 0;
+      spin.px = e.clientX;
+      spin.py = e.clientY;
+      spin.vy = spin.vx = 0;
+      el.setPointerCapture(e.pointerId);
+      el.classList.add('is-grabbing');
+    };
+    const onDrag = (e: PointerEvent) => {
+      if (!spin.grab) return;
+      const dx = e.clientX - spin.px;
+      const dy = e.clientY - spin.py;
+      spin.px = e.clientX;
+      spin.py = e.clientY;
+      spin.moved += Math.abs(dx) + Math.abs(dy);
+      spin.vy = dx * 0.011;
+      spin.vx = dy * 0.006;
+      spin.y += spin.vy;
+      spin.x = Math.max(-0.55, Math.min(0.55, spin.x + spin.vx));
+      if (reduce) still();
+    };
+    const onUp = () => {
+      if (!spin.grab) return;
+      spin.grab = false;
+      el.classList.remove('is-grabbing');
+      if (spin.moved < 5) hop();
+    };
+    // rodinha: o botão de sintonia. Perto de uma estação, a agulha "cai" nela.
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const step = Math.max(-0.12, Math.min(0.12, (e.deltaY + e.deltaX) * 0.0009));
+      let want = Math.max(-1, Math.min(1, target + step));
+      const near = STATIONS.reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a));
+      if (Math.abs(near - want) < 0.03) want = near;
+      tune(want);
+    };
+    if (interactive) {
+      el.addEventListener('pointerdown', onDown);
+      el.addEventListener('pointermove', onDrag);
+      el.addEventListener('pointerup', onUp);
+      el.addEventListener('pointercancel', onUp);
+      el.addEventListener('wheel', onWheel, { passive: false });
+    }
+
     // ----------------------------------------------------------- movimento
     const timer = new THREE.Timer();
     let raf = 0;
@@ -363,9 +416,23 @@ export function RadioScene({
     let wavePower = 1;
     let last = 0;
 
+    const onStation = (f: number) => STATIONS.some((s) => Math.abs(s - f) < 0.001);
+    /** a pessoa mexeu no botão: a procura sozinha espera um pouco */
+    const tune = (want: number) => {
+      target = want;
+      locked = false;
+      nextAt = timer.getElapsed() + 7;
+      if (reduce) {
+        frac = want;
+        still();
+      }
+    };
+    /** clique: a próxima estação para a direita (da última, volta para a primeira) */
+    const hop = () => tune(STATIONS.find((s) => s > target + 0.001) ?? STATIONS[0]);
+
     const pose = (t: number) => {
-      radio.rotation.y = -0.4 + Math.sin(t * 0.2) * 0.12 + pointer.x * 0.22;
-      radio.rotation.x = 0.1 + pointer.y * 0.1;
+      radio.rotation.y = -0.4 + Math.sin(t * 0.2) * 0.12 + pointer.x * 0.22 + spin.y;
+      radio.rotation.x = 0.1 + pointer.y * 0.1 + spin.x;
       radio.position.y = -1.0 + Math.sin(t * 0.6) * 0.05;
     };
 
@@ -376,6 +443,16 @@ export function RadioScene({
       last = t;
       pointer.x += (pointer.tx - pointer.x) * 0.04;
       pointer.y += (pointer.ty - pointer.y) * 0.04;
+      // solto, o giro perde força e o rádio volta de frente (pela volta mais curta)
+      if (!spin.grab) {
+        spin.y += spin.vy;
+        spin.vy *= Math.exp(-dt * 3.2);
+        if (Math.abs(spin.vy) < 0.004) {
+          const rest = Math.round(spin.y / (Math.PI * 2)) * Math.PI * 2;
+          spin.y += (rest - spin.y) * (1 - Math.exp(-dt * 2.2));
+        }
+        spin.x += (0 - spin.x) * (1 - Math.exp(-dt * 2.6));
+      }
 
       const hold = held.current;
       if (hold !== null) {
@@ -392,7 +469,8 @@ export function RadioScene({
         locked = false;
       }
       frac += (target - frac) * (1 - Math.exp(-dt * (hold !== null ? 7 : 2.4)));
-      if (!locked && Math.abs(target - frac) < 0.004) {
+      // só "pega" sinal parando numa estação; entre elas fica o chiado (ondas fracas)
+      if (!locked && Math.abs(target - frac) < 0.004 && onStation(target)) {
         locked = true;
         flash = 1;
       }
@@ -446,6 +524,11 @@ export function RadioScene({
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('sintonia:theme', onTheme);
+      el.removeEventListener('pointerdown', onDown);
+      el.removeEventListener('pointermove', onDrag);
+      el.removeEventListener('pointerup', onUp);
+      el.removeEventListener('pointercancel', onUp);
+      el.removeEventListener('wheel', onWheel);
       ro.disconnect();
       for (const d of disposables) d.dispose();
       ridges.dispose();
@@ -454,7 +537,7 @@ export function RadioScene({
       renderer.dispose();
       renderer.domElement.remove();
     };
-  }, [animate, zoom]);
+  }, [animate, zoom, interactive]);
 
-  return <div ref={host} className={`radio-scene ${className}`} aria-hidden="true" />;
+  return <div ref={host} className={`radio-scene${interactive ? ' is-interactive' : ''} ${className}`} aria-hidden="true" />;
 }

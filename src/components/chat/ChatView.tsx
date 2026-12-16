@@ -1,4 +1,4 @@
-import { ArrowBendUpLeft, ArrowDown, Flag, Hash, LockSimple, Megaphone, PaperPlaneRight, PencilSimple, PushPin, Trash, UsersThree } from '@phosphor-icons/react';
+import { ArrowBendUpLeft, ArrowDown, ArrowElbowDownLeft, Flag, Hash, LockSimple, Megaphone, PencilSimple, PushPin, Trash, UsersThree } from '@phosphor-icons/react';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { LIMITS, type Gif, type ID } from '../../../shared/protocol.ts';
@@ -889,7 +889,7 @@ export function Composer({
         <PickerButtons open={picker} canGif={canGif} boxRef={pickerBtns} onToggle={(t) => setPicker((p) => (p === t ? null : t))} />
         {/* sem tirar o foco do campo: o teclado do celular continua aberto para a próxima */}
         <button className={`composer-send${uploading ? ' is-waiting' : ''}`} onMouseDown={(e) => e.preventDefault()} onClick={submit} disabled={!canSend} aria-label="Enviar" tabIndex={canSend ? 0 : -1}>
-          <PaperPlaneRight size={18} weight="fill" />
+          <ArrowElbowDownLeft size={17} weight="bold" />
         </button>
       </div>
       {!compact && (

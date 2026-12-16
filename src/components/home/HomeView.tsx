@@ -7,6 +7,7 @@ import { useSettings } from '../../lib/settings.ts';
 import { openModal, openServer, useStore } from '../../lib/store.ts';
 import { RadioScene } from '../auth/LazyRadioScene.tsx';
 import { HeadNews } from '../shell/WhatsNew.tsx';
+import { TuningNeedle } from '../shell/TuningNeedle.tsx';
 import { BotFace } from '../voice/BotFace.tsx';
 import { Avatar, Button, ServerIcon } from '../ui/index.tsx';
 
@@ -19,11 +20,16 @@ export function HomeView() {
 
   return (
     <div className="home">
-      <header className="home-hero">
-        {scene3d && <RadioScene className="home-scene" animate={!reduceMotion} station={station} />}
+      <header className={`home-hero${scene3d ? ' has-radio' : ''}`}>
         <span className="home-news">
           <HeadNews />
         </span>
+        {scene3d && (
+          <figure className="home-radio">
+            <RadioScene className="home-scene" animate={!reduceMotion} station={station} zoom={1.3} interactive />
+            <figcaption className="home-radio-hint">arraste para girar · rodinha sintoniza</figcaption>
+          </figure>
+        )}
         <Clock />
         <p className="home-sub">{order.length === 0 ? 'Crie o servidor do seu grupo, ou entre no de alguém com um convite.' : <WhoIsOn />}</p>
         <div className="home-actions">
@@ -44,11 +50,15 @@ export function HomeView() {
           <h2 className="legend">
             Seus servidores <span className="legend-count">{order.length}</span>
           </h2>
-          <ul onPointerLeave={() => setStation(null)} onBlur={() => setStation(null)}>
-            {order.map((id, i) => (
-              <ServerRow key={id} id={id} onTune={() => setStation(i)} />
-            ))}
-          </ul>
+          {/* a lista é o mostrador: a agulha corre pela régua até o servidor sob o mouse */}
+          <div className="home-dial has-dial">
+            <TuningNeedle selector=".home-server.is-tuned" />
+            <ul onPointerLeave={() => setStation(null)} onBlur={() => setStation(null)}>
+              {order.map((id, i) => (
+                <ServerRow key={id} id={id} tuned={station === i} onTune={() => setStation(i)} />
+              ))}
+            </ul>
+          </div>
         </section>
       )}
     </div>
@@ -134,7 +144,7 @@ function WhoIsOn() {
   );
 }
 
-function ServerRow({ id, onTune }: { id: ID; onTune: () => void }) {
+function ServerRow({ id, tuned, onTune }: { id: ID; tuned: boolean; onTune: () => void }) {
   const server = useStore((s) => s.servers[id]);
   // Seletores separados: um objeto com array dentro seria "novo" a cada leitura
   // e o React entraria em loop de renderização.
@@ -145,7 +155,7 @@ function ServerRow({ id, onTune }: { id: ID; onTune: () => void }) {
   if (!server) return null;
   return (
     <li>
-      <button className="home-server" onClick={() => openServer(id)} onPointerEnter={onTune} onFocus={onTune}>
+      <button className={`home-server${tuned ? ' is-tuned' : ''}`} onClick={() => openServer(id)} onPointerEnter={onTune} onFocus={onTune}>
         <ServerIcon server={server} size={44} />
         <strong>{server.name}</strong>
         {inVoice.length > 0 && (

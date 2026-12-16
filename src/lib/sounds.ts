@@ -23,6 +23,7 @@ function context() {
 function blip(c: AudioContext, at: number, freq: number, dur: number, gain = 0.12, type: OscillatorType = 'sine') {
   const osc = c.createOscillator();
   const g = c.createGain();
+  g.gain.value = 0;
   osc.type = type;
   osc.frequency.setValueAtTime(freq, at);
   g.gain.setValueAtTime(0, at);
@@ -96,34 +97,108 @@ function noise(c: AudioContext, dur: number) {
 
 function env(c: AudioContext, at: number, attack: number, dur: number, peak: number) {
   const g = c.createGain();
+  // começa calado: o padrão do ganho é 1, e se o primeiro evento cair uma amostra
+  // depois do começo do som, essa amostra sairia inteira (um estalo alto)
+  g.gain.value = 0;
   g.gain.setValueAtTime(0, at);
   g.gain.linearRampToValueAtTime(peak, at + attack);
   g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
   return g;
 }
 
-/** Mutar/desmutar com cara de rádio: o clique do botão, duas notas (descendo ao mutar,
- *  subindo ao voltar) e, ao mutar, o chiado curto de rádio desligando. */
+/**
+ * Mutar e desmutar são sintonizar e perder a estação.
+ *
+ * Desmutar (`on`): a chave do rádio estala, entra o chiado e o assobio de batimento
+ * (aquele que desce de agudo para grave quando a agulha chega na estação). Ele
+ * some no "zero", o chiado limpa e fica um instante do zumbido baixo da portadora.
+ * Mutar: o contrário. O zumbido escorrega, o assobio sobe, o chiado cresce e a
+ * chave corta tudo de uma vez, sem cauda.
+ */
 function radioSwitch(c: AudioContext, t: number, on: boolean) {
-  const click = noise(c, 0.02);
-  const hp = c.createBiquadFilter();
-  hp.type = 'highpass';
-  hp.frequency.value = 2500;
-  click.connect(hp).connect(env(c, t, 0.001, 0.018, 0.16)).connect(c.destination);
-  click.start(t);
-  click.stop(t + 0.02);
-  const [a, b] = on ? [523, 784] : [659, 440];
-  blip(c, t + 0.025, a, 0.06, 0.07, 'sine');
-  blip(c, t + 0.085, b, on ? 0.11 : 0.09, 0.07, 'sine');
-  if (on) return;
-  const hiss = noise(c, 0.09);
+  const key = (at: number, peak: number) => {
+    // o estalo da chave: um clique agudo e o corpo grave do plástico
+    const click = noise(c, 0.018);
+    const hp = c.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 3200;
+    click.connect(hp).connect(env(c, at, 0.0008, 0.014, peak)).connect(c.destination);
+    click.start(at);
+    click.stop(at + 0.02);
+    const body = c.createOscillator();
+    body.type = 'triangle';
+    body.frequency.setValueAtTime(190, at);
+    body.frequency.exponentialRampToValueAtTime(95, at + 0.035);
+    body.connect(env(c, at, 0.001, 0.04, peak * 0.5)).connect(c.destination);
+    body.start(at);
+    body.stop(at + 0.05);
+  };
+  const dur = 0.17;
+  const t0 = on ? t + 0.018 : t; // desmutar: a chave vem antes; mutar: depois
+  // chiado de rádio entre estações, só na faixa da voz (de rádio de pilha)
+  const hiss = noise(c, dur + 0.02);
   const bp = c.createBiquadFilter();
   bp.type = 'bandpass';
-  bp.frequency.value = 1800;
-  bp.Q.value = 0.8;
-  hiss.connect(bp).connect(env(c, t + 0.16, 0.005, 0.08, 0.035)).connect(c.destination);
-  hiss.start(t + 0.16);
-  hiss.stop(t + 0.25);
+  bp.Q.value = 0.9;
+  bp.frequency.setValueAtTime(on ? 2600 : 1100, t0);
+  bp.frequency.exponentialRampToValueAtTime(on ? 1100 : 2600, t0 + dur);
+  const hg = c.createGain();
+  hg.gain.value = 0;
+  if (on) {
+    hg.gain.setValueAtTime(0.0001, t0);
+    hg.gain.linearRampToValueAtTime(0.05, t0 + 0.012);
+    hg.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  } else {
+    hg.gain.setValueAtTime(0.0001, t0);
+    hg.gain.exponentialRampToValueAtTime(0.04, t0 + dur - 0.004);
+    hg.gain.linearRampToValueAtTime(0, t0 + dur);
+  }
+  hiss.connect(bp).connect(hg).connect(c.destination);
+  hiss.start(t0);
+  hiss.stop(t0 + dur + 0.02);
+  // o assobio de batimento, mais o tremido de quem ainda não pegou o sinal
+  const whistle = c.createOscillator();
+  whistle.type = 'sine';
+  const [f0, f1] = on ? [2300, 140] : [140, 2300];
+  whistle.frequency.setValueAtTime(f0, t0);
+  whistle.frequency.exponentialRampToValueAtTime(f1, t0 + dur * 0.85);
+  const wobble = c.createOscillator();
+  wobble.frequency.value = 23;
+  const depth = c.createGain();
+  depth.gain.value = 35;
+  wobble.connect(depth).connect(whistle.frequency);
+  const wg = c.createGain();
+  wg.gain.value = 0;
+  wg.gain.setValueAtTime(0.0001, t0);
+  wg.gain.linearRampToValueAtTime(0.022, t0 + dur * (on ? 0.15 : 0.5));
+  wg.gain.exponentialRampToValueAtTime(0.0001, t0 + dur * (on ? 0.85 : 1));
+  whistle.connect(wg).connect(c.destination);
+  whistle.start(t0);
+  wobble.start(t0);
+  whistle.stop(t0 + dur + 0.02);
+  wobble.stop(t0 + dur + 0.02);
+  // a portadora: um zumbido grave e curto, que fica (desmutar) ou some (mutar)
+  const hum = c.createOscillator();
+  hum.type = 'triangle';
+  hum.frequency.value = 120;
+  const hu = c.createGain();
+  hu.gain.value = 0;
+  if (on) {
+    hu.gain.setValueAtTime(0.0001, t0 + dur * 0.6);
+    hu.gain.linearRampToValueAtTime(0.045, t0 + dur * 0.8);
+    hu.gain.exponentialRampToValueAtTime(0.0001, t0 + dur + 0.12);
+    hum.start(t0 + dur * 0.6);
+    hum.stop(t0 + dur + 0.14);
+  } else {
+    hu.gain.setValueAtTime(0.04, t0);
+    hu.gain.exponentialRampToValueAtTime(0.0001, t0 + dur * 0.5);
+    hum.frequency.setValueAtTime(120, t0);
+    hum.frequency.exponentialRampToValueAtTime(80, t0 + dur * 0.5);
+    hum.start(t0);
+    hum.stop(t0 + dur * 0.5 + 0.02);
+  }
+  hum.connect(hu).connect(c.destination);
+  key(on ? t : t0 + dur + 0.004, on ? 0.13 : 0.11);
 }
 
 /** Sandevistan: o tempo "freia" (tom despencando), brilho metálico e uma batida. */

@@ -20,7 +20,7 @@
   position: relative;
   display: block;
   width: 100%;
-  height: 112px;
+  height: 88px;
   overflow: hidden;
   border-radius: var(--r-lg) var(--r-lg) 0 0;
   background: color-mix(in oklab, var(--accent) 30%, var(--ink-0));
@@ -33,35 +33,35 @@
 }
 .pcard-dial {
   position: absolute;
-  inset: 0 22px;
+  inset: 0 18px;
 }
 .pcard-dial-nums {
   position: absolute;
-  inset: 16px 0 auto;
+  inset: 11px 0 auto;
   height: 12px;
 }
 .pcard-dial-nums i {
   position: absolute;
   translate: -50% 0;
   font-style: normal;
-  font-size: 9.5px;
+  font-size: 9px;
   line-height: 12px;
   font-variant-numeric: tabular-nums;
   color: color-mix(in oklab, var(--paper-1) 62%, transparent);
 }
 .pcard-dial-ticks {
   position: absolute;
-  inset: 32px 0 auto;
+  inset: 25px 0 auto;
   width: 100%;
-  height: 14px;
+  height: 12px;
   stroke: color-mix(in oklab, var(--paper-1) 42%, transparent);
   stroke-width: 1px;
 }
 /* a agulha: a única luz do mostrador */
 .pcard-dial-needle {
   position: absolute;
-  top: 10px;
-  height: 46px;
+  top: 7px;
+  height: 38px;
   left: calc(var(--at) * 100%);
   width: 2px;
   margin-left: -1px;
@@ -72,14 +72,14 @@
 /* a janelinha de leitura, no canto */
 .pcard-freq {
   position: absolute;
-  right: 14px;
-  bottom: 12px;
-  padding: 3px 7px;
+  right: 12px;
+  bottom: 10px;
+  padding: 2px 6px;
   border-radius: var(--r-xs);
   background: color-mix(in srgb, var(--ink-0) 78%, transparent);
   box-shadow: inset 0 0 0 1px var(--hair);
   color: color-mix(in oklab, var(--needle) 80%, var(--paper-1));
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.04em;
   font-variant-numeric: tabular-nums;
@@ -100,22 +100,22 @@
   display: flex;
   align-items: flex-end;
   gap: 10px;
-  margin-top: -44px;
-  padding: 0 20px;
+  margin-top: -36px;
+  padding: 0 16px;
 }
 .pcard-face {
   position: relative;
   flex: none;
   display: block;
   border-radius: 50%;
-  box-shadow: 0 0 0 5px var(--ink-1);
+  box-shadow: 0 0 0 4px var(--ink-1);
 }
 .pcard-face .avatar-initials {
-  font-size: 32px;
+  font-size: 26px;
 }
 .pcard-tag {
-  margin: 0 0 6px auto;
-  padding: 3px 8px;
+  margin: 0 0 4px auto;
+  padding: 2px 7px;
   border-radius: var(--r-xs);
   box-shadow: inset 0 0 0 1px var(--hair-3);
   color: var(--paper-2);
@@ -147,7 +147,7 @@
 }
 /* sem banner ainda: o convite fica à vista, no canto do mostrador */
 .pcard-edit.is-hint {
-  inset: auto auto 12px 122px;
+  inset: auto auto 10px 98px;
   padding: 4px 9px;
   border-radius: var(--r-xs);
   font-size: var(--t-xs);
@@ -159,7 +159,7 @@
 
 /* --------------------------------------------------------- nome e @ -- */
 .pcard-id {
-  padding: 12px 20px 0;
+  padding: 8px 16px 0;
 }
 .pcard-name {
   font-weight: 800;
@@ -174,7 +174,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 2px 10px;
-  margin-top: 6px;
+  margin-top: 4px;
   font-size: var(--t-sm);
   color: var(--paper-2);
 }
@@ -235,20 +235,20 @@
 
 /* ------------------------------------------------------- recado e "sobre" -- */
 .pcard-note {
-  margin: 14px 20px 0;
-  padding: 9px 12px;
+  margin: 12px 16px 0;
+  padding: 7px 10px;
   border-radius: var(--r-sm);
   background: var(--ink-0);
   box-shadow: inset 0 0 0 1px var(--hair);
-  font-size: 14.5px;
+  font-size: 13.5px;
   font-weight: 550;
   line-height: 1.4;
   overflow-wrap: anywhere;
   text-wrap: pretty;
 }
 .pcard-bio {
-  margin: 12px 20px 0;
-  font-size: var(--t-md);
+  margin: 10px 16px 0;
+  font-size: var(--t-sm);
   line-height: 1.5;
   color: var(--paper-2);
   white-space: pre-wrap;
@@ -258,15 +258,15 @@
 
 /* ---------------------------------------------------------- a ficha -- */
 .pcard-lines {
-  margin: 16px 20px 0;
+  margin: 12px 16px 0;
   border-top: 1px solid var(--hair-2);
 }
 .pcard-line {
   display: grid;
-  grid-template-columns: 92px minmax(0, 1fr);
+  grid-template-columns: 80px minmax(0, 1fr);
   align-items: start;
   gap: 10px;
-  padding: 9px 0;
+  padding: 6px 0;
   font-size: var(--t-sm);
   line-height: 22px;
 }
@@ -329,8 +329,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin: 0 -20px;
-  padding: 10px 20px;
+  margin: 0 -16px;
+  padding: 8px 16px;
   background: color-mix(in oklab, var(--phosphor) 8%, var(--ink-0));
   box-shadow:
     inset 0 1px 0 var(--hair),
@@ -351,25 +351,25 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 16px 20px 18px;
+  padding: 12px 16px 14px;
 }
 .pcard-lines + .pcard-actions {
-  margin: 0 20px;
-  padding: 14px 0 18px;
+  margin: 0 16px;
+  padding: 12px 0 14px;
   border-top: 1px solid var(--hair);
 }
 .pcard-actions .icon-btn {
   margin-left: auto;
 }
 .pcard > :last-child:not(.pcard-actions) {
-  margin-bottom: 18px;
+  margin-bottom: 14px;
 }
 
 /* ------------------------------------------------- solto ao lado de quem -- */
 .postcard {
   position: fixed;
   z-index: 100;
-  width: min(400px, calc(100vw - 24px));
+  width: min(340px, calc(100vw - 24px));
   border-radius: var(--r-lg);
   outline: none;
   box-shadow: var(--lift);

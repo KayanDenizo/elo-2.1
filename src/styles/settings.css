@@ -567,28 +567,68 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  container-type: inline-size;
 }
+/* o rádio-relógio à esquerda e o rádio de verdade, de mexer, à direita */
 .home-hero {
   position: relative;
-  padding: 56px 48px 40px;
-  min-height: 340px;
-  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-flow: dense;
+  align-items: center;
+  column-gap: 16px;
+  max-width: 1180px;
+  padding: 52px 48px 36px;
+}
+.home-hero.has-radio {
+  grid-template-columns: minmax(0, 1.1fr) minmax(260px, 1fr);
+}
+.home-hero > :not(.home-radio, .home-news) {
+  grid-column: 1;
+}
+/* os botões passam por baixo da hora e do rádio, numa linha só; a hora e a
+   frase ficam juntas, no meio da altura do rádio */
+.home-hero.has-radio > .home-actions {
+  grid-column: 1 / -1;
+}
+.home-hero.has-radio > .home-clock {
+  align-self: end;
+}
+.home-hero.has-radio > .home-sub {
+  align-self: start;
+}
+.home-radio {
+  position: relative;
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: stretch;
+  min-height: 270px;
+  margin: -48px -24px -8px 0;
 }
 .home-scene {
   position: absolute;
-  top: -40px;
-  right: -80px;
-  width: 560px;
-  height: 380px;
-  opacity: 0.85;
-  pointer-events: none;
+  inset: 0 0 18px;
 }
-/* janela estreita: o rádio ficaria em cima dos botões, então sai de cena */
-@container (max-width: 860px) {
-  .home-scene {
-    display: none;
-  }
+.radio-scene.is-interactive {
+  cursor: grab;
+  touch-action: pan-y;
+}
+.radio-scene.is-interactive.is-grabbing {
+  cursor: grabbing;
+}
+/* como se usa, escrito embaixo, no estilo das legendas do painel */
+.home-radio-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  translate: -50% 0;
+  font-size: var(--t-xs);
+  color: var(--paper-4);
+  white-space: nowrap;
+  pointer-events: none;
+  transition: color var(--d-fast) var(--ease);
+}
+.home-radio:hover .home-radio-hint {
+  color: var(--paper-2);
 }
 /* o visor do rádio-relógio: a hora fina e larga, os dois-pontos na cor da agulha */
 .home-clock {
@@ -646,6 +686,9 @@
 .home-servers h2 {
   padding-bottom: 6px;
 }
+.home-dial {
+  margin-left: -13px;
+}
 .home-servers ul {
   list-style: none;
 }
@@ -656,26 +699,34 @@
   display: flex;
   align-items: center;
   gap: 16px;
-  width: 100%;
-  padding: 12px 0;
+  width: calc(100% + 12px);
+  margin-right: -12px;
+  padding: 12px 12px 12px 0;
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
   text-align: left;
+  transition: background var(--d-fast) var(--ease);
 }
-/* sintonizar: o nome abre na largura, sem sair do lugar */
+/* sintonizado (mouse ou teclado em cima): a agulha chega na régua, a faixa
+   acende de leve e o número de quem está no ar ganha a cor da agulha */
+.home-server.is-tuned {
+  background: linear-gradient(90deg, color-mix(in oklab, var(--ink-3) 70%, transparent), transparent 85%);
+}
 .home-server strong {
   flex: 1;
   min-width: 0;
   font-size: var(--t-xl);
   font-weight: 700;
-  font-variation-settings: 'wdth' 96;
+  font-variation-settings: 'wdth' 100;
   letter-spacing: -0.015em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  transition: font-variation-settings 320ms var(--ease-out);
 }
-.home-server:hover strong,
-.home-server:focus-visible strong {
-  font-variation-settings: 'wdth' 125;
+.home-server .server-icon {
+  transition: box-shadow var(--d-fast) var(--ease);
+}
+.home-server.is-tuned .server-icon {
+  box-shadow: inset 0 0 0 1px var(--hair-2), 0 0 0 2px var(--ink-2), 0 0 0 3px var(--brand);
 }
 .home-server-voice {
   display: flex;
@@ -696,6 +747,10 @@
 .home-server-count b {
   font-weight: 700;
   color: var(--paper-1);
+  transition: color var(--d-fast) var(--ease);
+}
+.home-server.is-tuned .home-server-count b {
+  color: var(--brand);
 }
 .avatar-stack {
   display: flex;

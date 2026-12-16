@@ -66,7 +66,7 @@ export function ProfileCard({
       </span>
     </>
   );
-  const face = <Avatar user={user} size={84} ring="var(--ink-1)" animate />;
+  const face = <Avatar user={user} size={68} ring="var(--ink-1)" animate />;
   const wave = hasFirstWave(user);
   return (
     <article className={`pcard${banner ? ' has-banner' : ''}${status === 'offline' ? ' is-offline' : ''}`} style={{ '--accent': user.accent } as CSSProperties}>
@@ -187,7 +187,7 @@ function CopyHandle({ username }: { username: string }) {
   );
 }
 
-const SIZES = [34, 31, 28, 25, 22, 20];
+const SIZES = [26, 24, 22, 20, 19, 18];
 
 /** O nome ocupa a largura que tem: curto fica grande, comprido diminui ou quebra em duas linhas. */
 function FitName({ children }: { children: string }) {

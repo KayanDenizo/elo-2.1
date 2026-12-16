@@ -1,5 +1,5 @@
 import type { ChannelType } from '../../../shared/protocol.ts';
-import { Copy, Hash, ListChecks, ImageSquare, SpeakerHigh, Trash } from '@phosphor-icons/react';
+import { Copy, Hash, ListChecks, ImageSquare, SpeakerHigh, Trash, SlidersHorizontal, Tag, UsersThree, Prohibit, CrownSimple } from '@phosphor-icons/react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { ACCENTS, LIMITS, type ID, type Member, type Invite, type InvitePreview, type ServerBan } from '../../../shared/protocol.ts';
@@ -35,6 +35,7 @@ import { ServerMateEditor } from './ServerMateEditor.tsx';
 import { canI, isAbove, topFor } from '../../lib/perms.ts';
 import { Crown } from '@phosphor-icons/react';
 import { isTouch } from '../../lib/device.ts';
+import { TuningNeedle } from '../shell/TuningNeedle.tsx';
 
 export function Modals() {
   const current = useStore((s) => s.modal);
@@ -495,12 +496,12 @@ function ServerSettings({ onClose, serverId, initialTab, roleId }: { onClose: ()
   );
   const tabs = (
     [
-      { value: 'overview', label: 'Visão geral' },
-      { value: 'roles', label: 'Cargos' },
-      { value: 'members', label: 'Membros' },
-      { value: 'bans', label: 'Banidos' },
-      { value: 'mate', label: 'Xeque-mate' },
-    ] as { value: SettingsTab; label: string }[]
+      { value: 'overview', label: 'Visão geral', icon: <SlidersHorizontal size={17} /> },
+      { value: 'roles', label: 'Cargos', icon: <Tag size={17} /> },
+      { value: 'members', label: 'Membros', icon: <UsersThree size={17} /> },
+      { value: 'bans', label: 'Banidos', icon: <Prohibit size={17} /> },
+      { value: 'mate', label: 'Xeque-mate', icon: <CrownSimple size={17} /> },
+    ] as { value: SettingsTab; label: string; icon: React.ReactNode }[]
   ).filter((t) => can[t.value]);
   const [picked, setTab] = useState<SettingsTab>(initialTab ?? 'overview');
   const tab = tabs.some((t) => t.value === picked) ? picked : (tabs[0]?.value ?? 'overview');
@@ -528,7 +529,7 @@ function ServerSettings({ onClose, serverId, initialTab, roleId }: { onClose: ()
       title={server.name}
       sub="configurações do servidor"
       onClose={onClose}
-      width={tab === 'roles' ? 880 : 600}
+      width={960}
       className={`is-server${tab === 'roles' ? ' is-roles' : ''}`}
       footer={
         tab === 'overview' && can.overview ? (
@@ -562,7 +563,24 @@ function ServerSettings({ onClose, serverId, initialTab, roleId }: { onClose: ()
         ) : undefined
       }
     >
-      {tabs.length > 1 && <Segmented label="Seção" value={tab} onChange={setTab} options={tabs} />}
+      {/* tamanho fixo: as seções ficam numa coluna e só o lado direito troca */}
+      <nav className="ss-nav has-dial" role="tablist" aria-label="Seção">
+        <TuningNeedle selector=".settings-link.is-active" />
+        {tabs.map((t) => (
+          <button
+            key={t.value}
+            role="tab"
+            aria-selected={tab === t.value}
+            title={t.label}
+            className={`settings-link${tab === t.value ? ' is-active' : ''}`}
+            onClick={() => setTab(t.value)}
+          >
+            {t.icon}
+            <span>{t.label}</span>
+          </button>
+        ))}
+      </nav>
+      <section className={`ss-pane${tab === 'roles' ? ' is-flush' : ''}`} key={tab} role="tabpanel">
       {tab === 'roles' ? (
         <RolesEditor serverId={serverId} initialRole={roleId} />
       ) : tab === 'overview' ? (
@@ -587,6 +605,7 @@ function ServerSettings({ onClose, serverId, initialTab, roleId }: { onClose: ()
       ) : (
         <BanList serverId={serverId} />
       )}
+      </section>
     </Modal>
   );
 }

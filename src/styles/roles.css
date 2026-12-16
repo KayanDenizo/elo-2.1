@@ -744,6 +744,76 @@ button.md-mention:hover {
 }
 
 /* ======================================================================
+   Configurações do servidor: tamanho fixo, seções numa coluna à esquerda
+   (com a régua e a agulha, como a lista de canais) e só o lado direito troca.
+   ====================================================================== */
+.modal.is-server {
+  width: 960px;
+  max-width: calc(100vw - 48px);
+  height: min(680px, calc(100vh - 48px));
+}
+.modal.is-server .modal-head {
+  padding-bottom: 16px;
+}
+.modal.is-server .modal-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 212px minmax(0, 1fr);
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  border-top: 1px solid var(--hair);
+}
+.ss-nav {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px 10px 14px 12px;
+  background: var(--ink-1);
+  box-shadow: inset -1px 0 0 var(--hair);
+  overflow-y: auto;
+}
+.ss-nav.has-dial {
+  padding-left: 22px;
+}
+.ss-nav .settings-link.is-active::after {
+  display: none;
+}
+.ss-pane {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 24px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  animation: fade 160ms linear;
+}
+.ss-pane.is-flush {
+  padding: 0;
+  overflow: hidden;
+}
+.ss-pane .roles {
+  height: 100%;
+  margin: 0;
+  border-top: 0;
+}
+/* janela estreita: a coluna fica só com os ícones (o nome aparece na dica) */
+@media (max-width: 900px) {
+  .modal.is-server .modal-body {
+    grid-template-columns: 62px minmax(0, 1fr);
+  }
+  .ss-nav .settings-link {
+    justify-content: center;
+    padding: 0;
+  }
+  .ss-nav .settings-link span {
+    display: none;
+  }
+}
+
+/* ======================================================================
    Aba "Cargos"
    ====================================================================== */
 .modal.is-roles .modal-body {

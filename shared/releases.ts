@@ -58,7 +58,17 @@ export const RELEASES: Release[] = [
       {
         kind: 'better',
         title: 'Cara nova',
-        text: 'O painel virou grafite, uma agulha corre até o canal aberto e o Início é um rádio-relógio, com os servidores em lista embaixo.',
+        text: 'O painel virou grafite, uma agulha corre até o canal aberto e o Início é um rádio-relógio, com um rádio de verdade para girar e sintonizar.',
+      },
+      {
+        kind: 'better',
+        title: 'Configurações do servidor paradas',
+        text: 'A janela não muda mais de tamanho a cada aba: as seções ficam numa coluna, como nas suas configurações.',
+      },
+      {
+        kind: 'better',
+        title: 'Som de mutar e desmutar',
+        text: 'Desmutar é sintonizar a estação; mutar é perder o sinal e desligar a chave.',
       },
       {
         kind: 'fix',
@@ -69,27 +79,25 @@ export const RELEASES: Release[] = [
     post: `**Sintonia 4.0 · No celular, e de cara nova**
 
 **No celular**
-• Abra a Sintonia pelo navegador do celular e ponha na **tela de início**: ela vira um app, em tela cheia. A conta é a mesma.
-• Uma tela por vez. **Arraste para a direita** para voltar, **para a esquerda** numa mensagem para responder, e **segure o dedo** em mensagem, canal ou pessoa para ver as opções.
-• Voz, câmera (com botão para virar), ligação no privado, jogos e assistir transmissão funcionam. Só transmitir a tela continua sendo coisa de PC.
-• Na conversa de voz, a tela fica acesa para o microfone não cair.
+• Abra a Sintonia no navegador do celular e ponha na **tela de início**: vira um app, com a mesma conta.
+• **Arraste para a direita** para voltar, **para a esquerda** numa mensagem para responder, e **segure o dedo** em qualquer coisa para ver as opções.
+• Voz, câmera, ligação, jogos e assistir transmissão funcionam. Só transmitir a tela continua sendo coisa de PC.
 
 **Aviso com tudo fechado**
-• Mensagem no privado, alguém te chamando num canal e ligação chegam como notificação. Ligue em Configurações, Notificações.
-• Se você está com a Sintonia na frente no PC, o celular fica quieto. Em Não perturbe e na pausa, também.
+• Privado, alguém te chamando e ligação chegam como notificação. Ligue em Configurações, Notificações. Com a Sintonia aberta no PC, o celular fica quieto.
 
 **Cada pessoa é uma estação**
-• O perfil abre do lado de quem você clicou, sem escurecer a tela. No alto fica um **mostrador de rádio na cor da pessoa**, com a agulha parada na **frequência que é só dela** (ou o banner, se ela pôs um).
-• Embaixo, a ficha: cargos, servidores em comum e desde quando ela está no ar. Clique no @ para copiar. O resto fica nos três pontinhos.
+• O perfil abre do lado, sem escurecer a tela. No alto, um **mostrador de rádio na cor da pessoa**, com a agulha na **frequência que é só dela** (ou o banner). Embaixo, cargos, servidores em comum e desde quando ela está no ar.
 
 **Cara nova**
-• O painel inteiro virou **grafite**, sem enfeite: a cor aparece só onde importa.
-• Na lista de canais corre uma régua, e **a agulha desliza até o canal aberto**, como girar o dial.
-• O **Início é um rádio-relógio**: a hora grande, o dia e quem está no ar. Os servidores ficam em lista embaixo.
+• O painel virou **grafite**. Na lista de canais corre uma régua, e **a agulha desliza até o canal aberto**.
+• O **Início é um rádio-relógio**, com **um rádio de verdade** do lado: arraste para girar, rodinha para sintonizar, clique para pular de estação.
+• **Configurações do servidor** com tamanho fixo: a janela não pula mais a cada aba.
+• **Enviar** virou a tecla de transmitir, que acende quando tem o que mandar.
+• **Mutar** é perder o sinal e desligar a chave; **desmutar** é pegar a estação.
 
 **No computador**
-• A janela encolhe até o tamanho de um celular: cabe num canto, ao lado do jogo.
-• Saíram os títulos em letra maiúscula miúda, e menus e janelas desenrolam.
+• A janela encolhe até o tamanho de um celular, para caber ao lado do jogo.
 
 **Consertado**
 • No tema claro, as iniciais e o painel de pedra, papel e tesoura quase sumiam. Agora dá para ler.`,

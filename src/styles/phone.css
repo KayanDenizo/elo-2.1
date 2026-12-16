@@ -171,24 +171,30 @@
 }
 
 /* ---------------------------------------------------- Início apertado ---- */
-/* o rádio fica ao lado dos botões, e não atrás deles */
+/* o rádio fica ao lado da hora, menor, e os botões passam por baixo dos dois */
 .home {
   container: home / inline-size;
 }
-@container home (max-width: 700px) {
+@container home (max-width: 900px) {
   .home-hero {
-    padding: 40px 32px 32px;
-    min-height: 320px;
+    padding: 36px 32px 28px;
+  }
+  .home-hero.has-radio {
+    grid-template-columns: minmax(0, 1fr) minmax(150px, 0.8fr);
+  }
+  .home-radio {
+    grid-row: 1;
+    min-height: 170px;
+    margin: -28px -20px -8px 0;
   }
   .home-scene {
-    top: 70px;
-    right: -84px;
-    width: 400px;
-    height: 272px;
+    inset: 0;
   }
-  .home-actions {
-    flex-direction: column;
-    align-items: flex-start;
+  .home-hero.has-radio > .home-sub {
+    grid-column: 1 / -1;
+  }
+  .home-radio-hint {
+    display: none;
   }
   .home-servers {
     padding-left: 32px;
@@ -1037,9 +1043,39 @@
 .phone .member-admin li > .btn:first-of-type {
   margin-left: 34px;
 }
-/* configurações do servidor: a folha fica do mesmo tamanho ao trocar de aba */
+/* configurações do servidor: a folha fica do mesmo tamanho ao trocar de aba,
+   e as seções viram uma fileira no alto */
 .phone .modal.is-server {
   height: 100%;
+}
+.phone .modal.is-server .modal-body {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.phone .ss-nav,
+.phone .ss-nav.has-dial {
+  flex-direction: row;
+  padding: 8px 12px;
+  background: none;
+  box-shadow: inset 0 -1px 0 var(--hair);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.phone .ss-nav .needle {
+  display: none;
+}
+.phone .ss-nav .settings-link {
+  width: auto;
+  flex: none;
+  justify-content: flex-start;
+  padding: 0 10px;
+}
+.phone .ss-nav .settings-link span {
+  display: inline;
+}
+.phone .ss-pane {
+  padding: 16px 16px 24px;
 }
 .phone .crop-stage {
   margin: 0 auto;
