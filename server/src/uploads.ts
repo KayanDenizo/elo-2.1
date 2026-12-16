@@ -36,6 +36,15 @@ export function detectImage(b: Uint8Array): ImageKind | null {
   return null;
 }
 
+/** Recado de voz gravado pelo app: WebM/Opus (Chrome, Edge, Android), Ogg ou MP4/AAC (iPhone). */
+export function detectAudio(b: Uint8Array): ImageKind | null {
+  if (b.length < 12) return null;
+  if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return { mime: 'audio/webm', ext: 'webm' };
+  if (b[0] === 0x4f && b[1] === 0x67 && b[2] === 0x67 && b[3] === 0x53) return { mime: 'audio/ogg', ext: 'ogg' };
+  if (b[4] === 0x66 && b[5] === 0x74 && b[6] === 0x79 && b[7] === 0x70) return { mime: 'audio/mp4', ext: 'm4a' };
+  return null;
+}
+
 /**
  * Quantos segundos tem um WAV PCM (o trecho de música que o app monta para o
  * edit do xeque-mate). null = não é um WAV que dá para tocar.
@@ -105,7 +114,7 @@ export class Uploads {
     this.used = Math.max(0, this.used - a.size);
   }
 
-  save(uploaderId: string, bytes: Uint8Array, kind: ImageKind, meta: { width: number; height: number; name: string }): Attachment {
+  save(uploaderId: string, bytes: Uint8Array, kind: ImageKind, meta: { width: number; height: number; name: string; seconds?: number; peaks?: string }): Attachment {
     const file = `${randomBytes(16).toString('hex')}.${kind.ext}`;
     writeFileSync(join(this.dir, file), bytes);
     this.used += bytes.length;
@@ -118,6 +127,8 @@ export class Uploads {
       width: meta.width,
       height: meta.height,
       name: meta.name,
+      seconds: meta.seconds ?? null,
+      peaks: meta.peaks ?? null,
     });
   }
 

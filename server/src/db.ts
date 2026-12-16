@@ -444,6 +444,13 @@ const MIGRATIONS: string[] = [
   END;
   INSERT INTO dm_messages_fts (dm_messages_fts) VALUES ('rebuild');
   `,
+
+  // v17 (4.0): recado de voz. O arquivo de áudio é um anexo como as imagens,
+  // com a duração e a forma da onda (que o app calcula ao gravar).
+  `
+  ALTER TABLE attachments ADD COLUMN seconds REAL;
+  ALTER TABLE attachments ADD COLUMN peaks TEXT;
+  `,
 ];
 
 /** Um aparelho que pediu para ser avisado com a Sintonia fechada. */
@@ -688,6 +695,9 @@ export interface AttachmentRow {
   height: number;
   name: string;
   created_at: number;
+  /** recado de voz */
+  seconds: number | null;
+  peaks: string | null;
 }
 
 const toPushSub = (r: Row): PushSub => ({ endpoint: String(r.endpoint), p256dh: String(r.p256dh), auth: String(r.auth), quiet: Boolean(r.quiet) });
@@ -699,6 +709,8 @@ export const toAttachment = (r: AttachmentRow): Attachment => ({
   width: r.width,
   height: r.height,
   name: r.name,
+  ...(r.seconds != null ? { seconds: r.seconds } : {}),
+  ...(r.peaks ? { peaks: r.peaks } : {}),
 });
 
 /** Membro com os cargos e o papel "de antes" (o app antigo ainda usa). */
@@ -1662,7 +1674,7 @@ export class Store {
    */
   search(
     scope: { table: 'messages' | 'dm_messages'; ids: string[] },
-    opt: { q: string; from?: string | null; has?: 'image' | 'link' | 'gif' | null; before?: string | null; limit: number },
+    opt: { q: string; from?: string | null; has?: 'image' | 'link' | 'gif' | 'voice' | null; before?: string | null; limit: number },
   ): { messages: Message[]; total: number; hasMore: boolean } {
     if (!scope.ids.length) return { messages: [], total: 0, hasMore: false };
     const column = scope.table === 'messages' ? 'channel_id' : 'thread_id';
@@ -1677,7 +1689,8 @@ export class Store {
       where.push('m.author_id = ?');
       args.push(opt.from);
     }
-    if (opt.has === 'image') where.push('EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = m.id)');
+    if (opt.has === 'image') where.push(`EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = m.id AND a.mime LIKE 'image/%')`);
+    if (opt.has === 'voice') where.push(`EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = m.id AND a.mime LIKE 'audio/%')`);
     if (opt.has === 'link') where.push(`(m.content LIKE '%http://%' OR m.content LIKE '%https://%')`);
     if (opt.has === 'gif') where.push(`json_extract(m.extra, '$.gif') IS NOT NULL`);
     // registro de ligação não é conversa
@@ -1731,7 +1744,8 @@ export class Store {
     if (!ids.length) return messages;
     const rows = this.all(
       `SELECT m.id, m.author_id, substr(m.content, 1, ${LIMITS.replySnippet}) AS content, m.extra,
-              EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = m.id) AS image
+              EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = m.id AND a.mime LIKE 'image/%') AS image,
+              EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = m.id AND a.mime LIKE 'audio/%') AS voice
        FROM ${table} m WHERE m.id IN (${ids.map(() => '?').join(',')})`,
       ...ids,
     );
@@ -1740,7 +1754,7 @@ export class Store {
       const r = m.reply && by.get(m.reply.id);
       if (!r) continue;
       const extra = parseExtra(r.extra);
-      const kind = extra.gif ? 'gif' : extra.call ? 'call' : !r.content && r.image ? 'image' : undefined;
+      const kind = extra.gif ? 'gif' : extra.call ? 'call' : r.content ? undefined : r.voice ? 'voice' : r.image ? 'image' : undefined;
       m.reply = { ...m.reply!, authorId: r.author_id, text: extra.gif ? '' : r.content, ...(kind ? { kind } : {}) };
     }
     return messages;
@@ -1892,7 +1906,7 @@ export class Store {
   // ------------------------------------------------------------ imagens ---
   createAttachment(row: Omit<AttachmentRow, 'message_id' | 'created_at'>): Attachment {
     this.run(
-      'INSERT INTO attachments (id, uploader_id, file, mime, size, width, height, name, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+      'INSERT INTO attachments (id, uploader_id, file, mime, size, width, height, name, created_at, seconds, peaks) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
       row.id,
       row.uploader_id,
       row.file,
@@ -1902,6 +1916,8 @@ export class Store {
       row.height,
       row.name,
       Date.now(),
+      row.seconds ?? null,
+      row.peaks ?? null,
     );
     return toAttachment(this.get<AttachmentRow>('SELECT * FROM attachments WHERE id = ?', row.id)!);
   }

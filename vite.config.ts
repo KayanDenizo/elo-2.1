@@ -14,7 +14,8 @@ const CSP = [
   // imagens do chat vêm do servidor da Sintonia (outra origem no app instalado,
   // e o endereço do servidor é configurável) + capas do Spotify
   "img-src 'self' data: blob: http: https:",
-  "media-src 'self' blob: mediastream:",
+  // recados de voz vêm do servidor da Sintonia (outra origem no app instalado)
+  "media-src 'self' blob: mediastream: http: https:",
   "font-src 'self' data:",
   "connect-src 'self' http: https: ws: wss:",
   "worker-src 'self' blob:",

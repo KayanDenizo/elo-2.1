@@ -1,0 +1,194 @@
+/* ============================================================================
+   Recado de voz. Gravando: a faixa toma o lugar do campo, com a lâmpada de
+   "no ar" acesa, o nível do microfone como os LEDs de um VU e o tempo em mono.
+   Na mensagem: tocar, a forma da onda (clica para pular) e a velocidade.
+   ========================================================================= */
+.composer-mic {
+  flex: none;
+  align-self: flex-end;
+  margin: 0 -2px 2px 0;
+}
+
+/* ------------------------------------------------------------- gravando --- */
+.composer-box.vn-rec {
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 6px 6px 6px;
+  box-shadow:
+    inset 0 0 0 1px var(--signal-line),
+    0 0 0 3px var(--signal-wash);
+}
+.vn-rec-x {
+  flex: none;
+}
+.vn-rec-x:hover {
+  color: var(--signal-text);
+}
+.vn-rec-lamp {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--signal);
+  box-shadow: 0 0 0 3px var(--signal-wash);
+  animation: vn-lamp 1.1s steps(2, jump-none) infinite;
+}
+.vn-rec.is-asking .vn-rec-lamp,
+.vn-rec.is-sending .vn-rec-lamp {
+  animation: none;
+  background: var(--paper-4);
+  box-shadow: none;
+}
+@keyframes vn-lamp {
+  50% {
+    opacity: 0.35;
+  }
+}
+.vn-rec-label {
+  flex: none;
+  font-size: var(--t-sm);
+  font-weight: 650;
+  color: var(--paper-1);
+}
+.vn-rec-bars {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  overflow: hidden;
+}
+.vn-rec-bars i {
+  flex: none;
+  width: 3px;
+  height: calc(var(--h) * 100%);
+  min-height: 2px;
+  border-radius: 1px;
+  background: var(--paper-3);
+  transition: height 80ms linear;
+}
+.vn-rec-bars i:last-child {
+  background: var(--signal);
+}
+.vn-rec-time {
+  flex: none;
+  font-size: var(--t-xs);
+  color: var(--paper-1);
+}
+.vn-rec-time small {
+  font-size: inherit;
+  color: var(--paper-4);
+}
+.vn-rec-time.is-near {
+  color: var(--signal-text);
+}
+.composer-box.vn-rec .composer-send {
+  margin-bottom: 0;
+}
+/* faixa estreita (celular, chat da sala): só a lâmpada, o nível e o tempo */
+.composer-box.vn-rec {
+  container-type: inline-size;
+}
+@container (max-width: 440px) {
+  .vn-rec-label,
+  .vn-rec-time small {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------- na mensagem ---- */
+.vn {
+  width: min(360px, 100%);
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px 7px 7px;
+  border-radius: var(--r-md);
+  background: var(--ink-2);
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+.vn-play {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--brand-ink);
+  background: var(--brand);
+  transition: background var(--d-fast) var(--ease);
+}
+.vn-play:hover {
+  background: var(--brand-2);
+}
+.vn-play:active {
+  translate: 0 1px;
+}
+.vn-wave {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  cursor: pointer;
+  outline: none;
+  border-radius: 3px;
+}
+.vn-wave:focus-visible {
+  box-shadow: 0 0 0 2px var(--brand-line);
+}
+.vn-wave i {
+  flex: 1;
+  min-width: 1px;
+  max-width: 4px;
+  height: calc(var(--h) * 100%);
+  border-radius: 1px;
+  background: var(--paper-4);
+}
+.vn-wave i.is-past {
+  background: var(--brand);
+}
+.vn-time {
+  flex: none;
+  min-width: 34px;
+  font-size: var(--t-xs);
+  color: var(--paper-2);
+  text-align: right;
+}
+.vn-rate {
+  flex: none;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: var(--r-sm);
+  font-size: var(--t-micro);
+  color: var(--paper-2);
+  box-shadow: inset 0 0 0 1px var(--hair-2);
+}
+.vn-rate:hover {
+  color: var(--paper-1);
+  background: var(--ink-3);
+}
+.vn.is-broken {
+  opacity: 0.6;
+}
+.phone .vn {
+  width: 100%;
+}
+.touch .composer-mic {
+  width: 40px;
+  height: 40px;
+  margin: 0 0 3px 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .vn-rec-lamp {
+    animation: none;
+  }
+  .vn-rec-bars i {
+    transition: none;
+  }
+}

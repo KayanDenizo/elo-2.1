@@ -26,7 +26,7 @@ import { body, clientKey, fail, HttpError, type Env } from './http.ts';
 import type { Hub } from './hub.ts';
 import { validSub } from './push.ts';
 import { expel, mountSafety, removeMessage } from './safety.ts';
-import { detectImage, wavSeconds, type Uploads } from './uploads.ts';
+import { detectAudio, detectImage, wavSeconds, type Uploads } from './uploads.ts';
 import { CatalogError, catalogAvailable, catalogTrack, searchCatalog } from './spotify.ts';
 
 // ----------------------------------------------------------- validação ----
@@ -1210,6 +1210,32 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     },
   );
 
+  // ------------------------------------------------------ recado de voz ---
+  app.post(
+    '/uploads/voice',
+    bodyLimit({
+      maxSize: LIMITS.voiceBytesMax,
+      onError: (c) => c.json({ error: 'too_big', message: 'Recado grande demais.' } satisfies ApiError, 413),
+    }),
+    async (c) => {
+      const me = c.get('user');
+      if (!allow(`voice-note:${me.id}`, 10, 0.2)) fail(429, 'slow_down', 'Calma! Muitos recados de uma vez.');
+      const bytes = new Uint8Array(await c.req.arrayBuffer());
+      const kind = detectAudio(bytes);
+      if (!kind) fail(400, 'not_audio', 'Esse recado não veio num formato de áudio que dá para tocar.');
+      const seconds = Number(c.req.query('secs'));
+      if (!Number.isFinite(seconds) || seconds < 0.3) fail(400, 'too_short', 'Recado curto demais.');
+      if (seconds > LIMITS.voiceSeconds + 1) fail(400, 'too_long', `O recado passa de ${LIMITS.voiceSeconds / 60} minutos.`);
+      // a forma da onda: só base64, no máximo uma barrinha por byte
+      const raw = (c.req.query('peaks') || '').replace(/[^A-Za-z0-9+/=_-]/g, '');
+      const peaks = Buffer.from(raw, 'base64').subarray(0, LIMITS.voicePeaks).toString('base64');
+      if (!uploads.fitsUser(me, bytes.length)) fail(413, 'user_full', 'Seus arquivos já ocupam o espaço que cabe por pessoa. Apague mensagens antigas com imagem ou áudio.');
+      if (!uploads.fits(bytes.length)) fail(413, 'full', 'O servidor está sem espaço para arquivos agora.');
+      const attachment = uploads.save(me.id, bytes, kind!, { width: 1, height: 1, name: 'recado de voz', seconds: Math.round(seconds * 10) / 10, peaks });
+      return c.json(attachment, 201);
+    },
+  );
+
   // ---------------------------------------------- conversas privadas (DM) ---
   function requireDm(id: string, userId: string) {
     const t = store.dmThreadFor(id, userId);
@@ -1401,7 +1427,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     if (!allow(`search:${meId}`, 12, 2)) fail(429, 'slow_down', 'Calma! Muitas buscas de uma vez.');
     const q = (c.req.query('q') ?? '').slice(0, 200);
     const kind = c.req.query('has');
-    const has: 'image' | 'link' | 'gif' | null = kind === 'image' || kind === 'link' || kind === 'gif' ? kind : null;
+    const has: 'image' | 'link' | 'gif' | 'voice' | null = kind === 'image' || kind === 'link' || kind === 'gif' || kind === 'voice' ? kind : null;
     const opt = {
       q,
       from: c.req.query('from') || null,

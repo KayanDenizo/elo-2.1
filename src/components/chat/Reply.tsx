@@ -1,6 +1,6 @@
 // Responder: a citação em cima da resposta (clicar leva até a original) e a
 // faixa em cima do campo enquanto a resposta é escrita.
-import { ArrowBendUpLeft, Bell, BellSlash, GifIcon, Image, X } from '@phosphor-icons/react';
+import { ArrowBendUpLeft, Bell, BellSlash, GifIcon, Image, Microphone, X } from '@phosphor-icons/react';
 import type { ID, ReplyRef } from '../../../shared/protocol.ts';
 import { decodeRoleMentions } from '../../../shared/perms.ts';
 import { goToMessage, replyRef } from '../../lib/actions.ts';
@@ -38,6 +38,13 @@ function Snippet({ reply, serverId }: { reply: ReplyRef; serverId?: ID }) {
     return (
       <span className="reply-text is-kind">
         <GifIcon size={17} weight="bold" /> GIF
+      </span>
+    );
+  }
+  if (reply.kind === 'voice') {
+    return (
+      <span className="reply-text is-kind">
+        <Microphone size={14} weight="bold" /> Recado de voz
       </span>
     );
   }

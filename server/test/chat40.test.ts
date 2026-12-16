@@ -159,3 +159,37 @@ test('busca: sem acento, pedaço de palavra, filtros e só o que a pessoa enxerg
   assert.equal(r.json.total, 1);
   assert.equal((await find(`/dms/${dm.id}`, { q: 'amanha' }, fora.token)).status, 404);
 });
+
+test('recado de voz: formatos de áudio, duração, forma da onda e a resposta', async () => {
+  const { dona, ana, text } = await group();
+  const up = (bytes: Uint8Array, query: string, token = ana.token) =>
+    fetch(`${base}/uploads/voice?${query}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream' }, body: bytes as unknown as BodyInit }).then(
+      async (r) => ({ status: r.status, json: (await r.json()) as any }),
+    );
+  const webm = new Uint8Array(400).fill(7);
+  webm.set([0x1a, 0x45, 0xdf, 0xa3]);
+  const peaks = Buffer.from(Array.from({ length: 60 }, (_, i) => i * 4)).toString('base64');
+  let r = await up(webm, `secs=12.34&peaks=${encodeURIComponent(peaks)}`);
+  assert.equal(r.status, 201);
+  assert.equal(r.json.mime, 'audio/webm');
+  assert.equal(r.json.seconds, 12.3);
+  assert.equal(Buffer.from(r.json.peaks, 'base64').length, LIMITS.voicePeaks, 'no máximo uma barrinha por byte');
+  const note = r.json;
+
+  // MP4 do iPhone também vale; imagem, texto e duração fora do limite não
+  const mp4 = new Uint8Array(400);
+  mp4.set([0, 0, 0, 0x20, 0x66, 0x74, 0x79, 0x70]);
+  assert.equal((await up(mp4, 'secs=3')).json.mime, 'audio/mp4');
+  assert.equal((await up(new TextEncoder().encode('isso não é áudio nenhum'), 'secs=3')).status, 400);
+  assert.equal((await up(webm, `secs=${LIMITS.voiceSeconds + 5}`)).status, 400);
+  assert.equal((await up(webm, 'secs=0')).status, 400);
+
+  // vira mensagem como as imagens, e quem responde vê "recado de voz"
+  const msg = (await call('POST', `/channels/${text.id}/messages`, { content: '', attachments: [note.id] }, ana.token)).json;
+  assert.equal(msg.attachments[0].seconds, 12.3);
+  const reply = (await call('POST', `/channels/${text.id}/messages`, { content: 'que voz linda', replyTo: msg.id }, dona.token)).json;
+  assert.equal(reply.reply.kind, 'voice');
+  // e a busca acha pelo filtro
+  const found = (await call('GET', `/servers/${text.serverId}/search?has=voice`, undefined, dona.token)).json;
+  assert.deepEqual(found.messages.map((m: any) => m.id), [msg.id]);
+});

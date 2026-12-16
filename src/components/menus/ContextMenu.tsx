@@ -127,7 +127,7 @@ function MenuSubject({ menu }: { menu: ContextMenuState }) {
     if (m) {
       face = <Avatar user={s.users[m.authorId]} size={34} ring="var(--ink-1)" />;
       title = nameOf(s, m.authorId, s.channels[m.channelId]?.serverId);
-      sub = m.gif ? 'GIF' : m.content.replace(/\s+/g, ' ').slice(0, 120) || (m.attachments?.length ? 'imagem' : '');
+      sub = m.gif ? 'GIF' : m.content.replace(/\s+/g, ' ').slice(0, 120) || (m.attachments?.some((a) => a.mime.startsWith('audio/')) ? 'recado de voz' : m.attachments?.length ? 'imagem' : '');
     }
   } else if (menu.kind === 'channel') {
     const ch = s.channels[menu.id];

@@ -7,5 +7,7 @@ export function notePreview(m: Pick<Message, 'content' | 'gif' | 'attachments'>,
   if (m.gif) return '🎞️ GIF';
   // surpresa é surpresa: o que está escondido no chat não aparece na tela bloqueada
   const text = decodeRoleMentions(m.content, roles).replace(/\|\|[\s\S]+?\|\|/g, '▒▒▒▒');
+  const voice = m.attachments.find((a) => a.mime.startsWith('audio/'));
+  if (!text && voice) return `🎤 recado de voz${voice.seconds ? ` (${Math.floor(voice.seconds / 60)}:${String(Math.round(voice.seconds % 60)).padStart(2, '0')})` : ''}`;
   return text.slice(0, 180) || (m.attachments.length ? '📷 imagem' : '');
 }

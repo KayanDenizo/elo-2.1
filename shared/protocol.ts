@@ -38,6 +38,11 @@ export const LIMITS = {
   voicePerChannel: 8,
   /** imagem enviada no chat (depois de o app comprimir) */
   attachmentBytesMax: 8 * 1024 * 1024,
+  /** recado de voz: até 3 minutos (Opus a 32 kbps dá uns 700 KB) */
+  voiceSeconds: 180,
+  voiceBytesMax: 3 * 1024 * 1024,
+  /** barrinhas da forma do recado de voz */
+  voicePeaks: 48,
   /** o trecho de música do edit do xeque-mate (WAV feito pelo app) */
   /** o trecho do edit (12 s) em WAV de 48 kHz, estéreo, cabe com folga */
   mateMusicBytesMax: 3 * 1024 * 1024,
@@ -359,6 +364,10 @@ export interface Attachment {
   width: number;
   height: number;
   name: string;
+  /** recado de voz: quanto dura */
+  seconds?: number;
+  /** recado de voz: a forma da onda, uma barrinha por byte (0–255), em base64 */
+  peaks?: string;
 }
 
 /**
@@ -388,7 +397,7 @@ export interface ReplyRef {
   authorId: ID | null;
   text: string;
   /** quando não tem texto para mostrar */
-  kind?: 'gif' | 'image' | 'call';
+  kind?: 'gif' | 'image' | 'call' | 'voice';
   /** quem escreveu a original foi avisado */
   ping?: boolean;
 }

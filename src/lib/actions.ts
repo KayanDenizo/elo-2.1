@@ -434,7 +434,8 @@ export async function goToMessage(channelId: ID, id: ID) {
 
 /** O começo de uma mensagem, como aparece em cima da resposta. */
 export function replyRef(m: ChatMessage): ReplyRef {
-  const kind = m.gif ? 'gif' : m.call ? 'call' : !m.content && m.attachments.length ? 'image' : undefined;
+  const voice = m.attachments.some((a) => a.mime.startsWith('audio/'));
+  const kind = m.gif ? 'gif' : m.call ? 'call' : m.content ? undefined : voice ? 'voice' : m.attachments.length ? 'image' : undefined;
   return { id: m.id, authorId: m.authorId, text: m.gif ? '' : m.content.slice(0, LIMITS.replySnippet), ...(kind ? { kind } : {}) };
 }
 

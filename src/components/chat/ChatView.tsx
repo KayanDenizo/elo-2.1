@@ -18,6 +18,8 @@ import { renderMarkdown } from './markdown.tsx';
 import { MessageInvites } from './InviteCard.tsx';
 import { MessageReactions, openReactionPicker } from './Reactions.tsx';
 import { toggleSearch, useSearchHere } from './Search.tsx';
+import { VoiceNoteButton, VoiceNotePlayer, VoiceRecorderBar } from './VoiceNote.tsx';
+import { useRecorder } from '../../lib/voiceNote.ts';
 import { quickReactions, toggleReaction } from '../../lib/reactions.ts';
 import { isJumbo } from '../../lib/emoji.ts';
 import { CallLogLine } from '../dm/Call.tsx';
@@ -444,7 +446,12 @@ const MessageItem = memo(function MessageItem({ message: m, head, fresh, found }
             </div>
           )
         )}
-        <MessageImages attachments={m.attachments ?? []} />
+        <MessageImages attachments={(m.attachments ?? []).filter((a) => !a.mime.startsWith('audio/'))} />
+        {(m.attachments ?? [])
+          .filter((a) => a.mime.startsWith('audio/'))
+          .map((a) => (
+            <VoiceNotePlayer key={a.id} a={a} />
+          ))}
         {!editing && !m.gif && !m.call && !m.roll && m.content && <MessageInvites content={m.content} />}
         <MessageReactions message={m} canReact={canReact && !m.pending} serverId={serverId} />
       </div>
@@ -859,6 +866,7 @@ export function Composer({
 
   const remaining = LIMITS.messageMax - text.length;
   const canSend = Boolean(text.trim()) || readyImages > 0;
+  const recording = useRecorder((s) => s.channelId === channelId && s.phase !== 'idle');
 
   if (!canWrite) {
     return (
@@ -891,6 +899,9 @@ export function Composer({
       {!images.length && <CommandHint text={text} />}
       {reach && <ReachStrip reach={reach} />}
       <ReplyBar channelId={channelId} serverId={serverId} />
+      {recording ? (
+        <VoiceRecorderBar channelId={channelId} />
+      ) : (
       <div className={`composer-box${canSend ? ' has-text' : ''}`}>
         {canAttach && <AttachButton onPick={() => pickImages().then((files) => addImages(channelId, files))} />}
         <textarea
@@ -918,11 +929,13 @@ export function Composer({
         />
         {remaining < 200 && <span className={`composer-count mono${remaining < 0 ? ' is-over' : ''}`}>{remaining}</span>}
         <PickerButtons open={picker} canGif={canGif} boxRef={pickerBtns} onToggle={(t) => setPicker((p) => (p === t ? null : t))} />
+        {canAttach && !canSend && !images.length && <VoiceNoteButton channelId={channelId} />}
         {/* sem tirar o foco do campo: o teclado do celular continua aberto para a próxima */}
         <button className={`composer-send${uploading ? ' is-waiting' : ''}`} onMouseDown={(e) => e.preventDefault()} onClick={submit} disabled={!canSend} aria-label="Enviar" tabIndex={canSend ? 0 : -1}>
           <ArrowElbowDownLeft size={17} weight="bold" />
         </button>
       </div>
+      )}
       {!compact && (
       <p className="composer-hint">
         <b>Enter</b> envia · <b>Shift+Enter</b> quebra linha · <b>↑</b> edita a última · <b>@</b> marca alguém · <b>/</b> comandos · <code>**negrito**</code> <code>||spoiler||</code> <code># título</code>
