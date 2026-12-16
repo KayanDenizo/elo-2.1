@@ -147,7 +147,7 @@
 }
 /* sem banner ainda: o convite fica à vista, no canto do mostrador */
 .pcard-edit.is-hint {
-  inset: auto auto 12px 14px;
+  inset: auto auto 12px 122px;
   padding: 4px 9px;
   border-radius: var(--r-xs);
   font-size: var(--t-xs);

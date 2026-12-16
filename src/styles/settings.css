@@ -567,6 +567,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  container-type: inline-size;
 }
 .home-hero {
   position: relative;
@@ -582,6 +583,12 @@
   height: 380px;
   opacity: 0.85;
   pointer-events: none;
+}
+/* janela estreita: o rádio ficaria em cima dos botões, então sai de cena */
+@container (max-width: 860px) {
+  .home-scene {
+    display: none;
+  }
 }
 /* o visor do rádio-relógio: a hora fina e larga, os dois-pontos na cor da agulha */
 .home-clock {
