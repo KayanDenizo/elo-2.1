@@ -359,7 +359,26 @@
   border-top: 1px solid var(--hair);
 }
 .pcard-actions .icon-btn {
+  flex: none;
   margin-left: auto;
+}
+/* ficha estreita (celular pequeno): os botões encolhem e perdem o ícone,
+   para os três pontinhos não saírem da tela */
+.pcard-actions > .btn {
+  min-width: 0;
+}
+.pcard-actions .btn-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@container (max-width: 340px) {
+  .pcard-actions {
+    gap: 6px;
+  }
+  .pcard-actions .btn-icon {
+    display: none;
+  }
 }
 .pcard > :last-child:not(.pcard-actions) {
   margin-bottom: 14px;

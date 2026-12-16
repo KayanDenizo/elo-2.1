@@ -26,7 +26,7 @@ export function HomeView() {
         </span>
         {scene3d && (
           <figure className="home-radio">
-            <RadioScene className="home-scene" animate={!reduceMotion} station={station} zoom={1.3} interactive />
+            <RadioScene className="home-scene" animate={!reduceMotion} station={station} zoom={1.22} interactive />
             <figcaption className="home-radio-hint">arraste para girar · rodinha sintoniza</figcaption>
           </figure>
         )}
