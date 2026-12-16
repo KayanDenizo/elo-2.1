@@ -9,6 +9,7 @@ import { useStore } from '../../lib/store.ts';
 import { Button, Field, Segmented } from '../ui/index.tsx';
 import { PrivacyLink, TermsLink } from '../safety/TermsGate.tsx';
 import { RadioScene } from './LazyRadioScene.tsx';
+import { hasPendingInvite } from '../../lib/inviteOpen.ts';
 
 type Mode = 'login' | 'register' | 'recover';
 
@@ -118,6 +119,9 @@ export function AuthScreen() {
             <h2>{TITLE[mode].title}</h2>
             <p>{TITLE[mode].lead}</p>
           </div>
+          {mode !== 'recover' && hasPendingInvite() && (
+            <p className="auth-invite">Te chamaram para um servidor. Entre ou crie sua conta e o convite abre em seguida.</p>
+          )}
 
           <Field
             label={mode === 'register' ? 'Nome de usuário' : 'Usuário'}

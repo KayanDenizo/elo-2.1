@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isAnimatedImage } from '../../shared/animated.ts';
-import { ACCENTS, BANNER_RATIO, LIMITS, PAUSE_MS, PORTAL_COLORS, TERMS_VERSION, VOICE_EFFECTS, type ApiError, type Mentions, type Message, type ProfileMedia } from '../../shared/protocol.ts';
+import { ACCENTS, BANNER_RATIO, LIMITS, PAUSE_MS, PORTAL_COLORS, SERVER_SOUND_SLOTS, TERMS_VERSION, VOICE_EFFECTS, type ApiError, type Mentions, type Message, type ProfileMedia, type ServerSoundSlot } from '../../shared/protocol.ts';
 import { isGifUrl } from '../../shared/gifs.ts';
 import { CLEAR_MAX } from '../../shared/commands.ts';
 import { runCommand } from './commands.ts';
@@ -120,6 +120,11 @@ const schemas = {
     icon: imageData.nullable().optional(),
     template: z.enum(['blank', 'games', 'study']).default('blank'),
   }),
+  boardSound: z.object({
+    name: z.string().trim().min(1, 'Dê um nome ao som.').max(LIMITS.soundNameMax).optional(),
+    emoji: z.string().trim().max(16).optional(),
+  }),
+  entrySound: z.object({ soundId: z.string().min(1).max(64).nullable() }),
   mateImage: z.object({
     upload: z.string().min(1).max(64),
     /** centro e raio do rosto, em % do quadro */
@@ -650,6 +655,112 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
       return c.json(server);
     },
   );
+
+  // ------------------------------------------------- sons do servidor ---
+  // Os sons chegam como WAV mono que o app recorta (até LIMITS.soundSeconds),
+  // em bytes crus, como a música do xeque-mate.
+  const soundLimit = bodyLimit({
+    maxSize: LIMITS.soundBytesMax,
+    onError: (c) => c.json({ error: 'too_big', message: 'Som grande demais.' } satisfies ApiError, 413),
+  });
+  /** Confere o WAV e guarda no disco. */
+  async function saveSound(c: Context<Env>, me: UserRow, name: string) {
+    if (!allow(`sound:${me.id}`, 20, 0.2)) fail(429, 'slow_down', 'Calma! Muitos sons de uma vez.');
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    const secs = wavSeconds(bytes);
+    if (secs === null) fail(400, 'not_audio', 'Esse áudio não veio no formato certo. Escolha o som de novo.');
+    if (secs! > LIMITS.soundSeconds + 0.3) fail(400, 'too_long', `O som passa de ${LIMITS.soundSeconds} segundos.`);
+    if (!uploads.fitsUser(me, bytes.length)) fail(413, 'user_full', 'Seus arquivos já ocupam o espaço que cabe por pessoa.');
+    if (!uploads.fits(bytes.length)) fail(413, 'full', 'O servidor está sem espaço para arquivos agora.');
+    const file = uploads.save(me.id, bytes, { mime: 'audio/wav', ext: 'wav' }, { width: 1, height: 1, name });
+    return { file, secs: Math.round(secs! * 100) / 100 };
+  }
+  const soundName = (raw: string | undefined, fallback: string) =>
+    (raw || fallback)
+      .replace(/[\u0000-\u001f]/g, '')
+      .trim()
+      .slice(0, LIMITS.soundNameMax) || fallback;
+  const soundEmoji = (raw: string | undefined) => (raw || '').replace(/[\u0000-\u001f\s]/g, '').slice(0, 16);
+
+  /** Troca um som da sala: entrar, sair, mutar, desmutar, ou a entrada/saída de um efeito. */
+  app.post('/servers/:id/sounds/:slot', soundLimit, async (c) => {
+    const me = c.get('user');
+    const id = c.req.param('id');
+    const slot = c.req.param('slot') as ServerSoundSlot;
+    if (!SERVER_SOUND_SLOTS.includes(slot)) fail(404, 'not_found', 'Não existe.');
+    requireMember(id, me.id, 'manageSounds');
+    const name = soundName(c.req.query('name'), 'som');
+    const { file } = await saveSound(c, me, name);
+    const server = store.setServerSound(id, slot, { id: file.id, url: file.url, name });
+    hub.toServer(id, { t: 'server.update', server });
+    return c.json(server);
+  });
+
+  /** Volta um som da sala para o da Sintonia. */
+  app.delete('/servers/:id/sounds/:slot', (c) => {
+    const me = c.get('user');
+    const id = c.req.param('id');
+    const slot = c.req.param('slot') as ServerSoundSlot;
+    if (!SERVER_SOUND_SLOTS.includes(slot)) fail(404, 'not_found', 'Não existe.');
+    requireMember(id, me.id, 'manageSounds');
+    const server = store.setServerSound(id, slot, null);
+    hub.toServer(id, { t: 'server.update', server });
+    return c.json(server);
+  });
+
+  /** Um efeito sonoro novo (nome e emoji vão no endereço, o WAV no corpo). */
+  app.post('/servers/:id/soundboard', soundLimit, async (c) => {
+    const me = c.get('user');
+    const id = c.req.param('id');
+    requireMember(id, me.id, 'manageSounds');
+    if (store.soundboardOf(id).length >= LIMITS.soundboardMax) fail(403, 'limit', `Já tem ${LIMITS.soundboardMax} efeitos, o máximo. Tire algum para pôr outro.`);
+    const name = soundName(c.req.query('name'), 'efeito');
+    const { file, secs } = await saveSound(c, me, name);
+    store.addBoardSound(id, me.id, { name, emoji: soundEmoji(c.req.query('emoji')), uploadId: file.id, url: file.url, seconds: secs });
+    const server = store.updateServer(id, {});
+    hub.toServer(id, { t: 'server.update', server });
+    return c.json(server, 201);
+  });
+
+  app.patch('/servers/:id/soundboard/:soundId', async (c) => {
+    const me = c.get('user');
+    const id = c.req.param('id');
+    requireMember(id, me.id, 'manageSounds');
+    const patch = await body(c, schemas.boardSound);
+    if (!store.boardSound(id, c.req.param('soundId'))) fail(404, 'not_found', 'Esse som não existe mais.');
+    store.renameBoardSound(id, c.req.param('soundId'), {
+      name: patch.name === undefined ? undefined : soundName(patch.name, 'efeito'),
+      emoji: patch.emoji === undefined ? undefined : soundEmoji(patch.emoji),
+    });
+    const server = store.updateServer(id, {});
+    hub.toServer(id, { t: 'server.update', server });
+    return c.json(server);
+  });
+
+  app.delete('/servers/:id/soundboard/:soundId', (c) => {
+    const me = c.get('user');
+    const id = c.req.param('id');
+    requireMember(id, me.id, 'manageSounds');
+    for (const userId of store.deleteBoardSound(id, c.req.param('soundId'))) {
+      const member = store.member(id, userId);
+      if (member) hub.toServer(id, { t: 'member.update', member });
+    }
+    const server = store.updateServer(id, {});
+    hub.toServer(id, { t: 'server.update', server });
+    return c.json(server);
+  });
+
+  /** O efeito que toca quando eu entro numa sala deste servidor (null = o da sala). */
+  app.put('/servers/:id/entry-sound', async (c) => {
+    const me = c.get('user');
+    const id = c.req.param('id');
+    requireMember(id, me.id);
+    const { soundId } = await body(c, schemas.entrySound);
+    if (soundId && !store.boardSound(id, soundId)) fail(404, 'not_found', 'Esse som não existe mais.');
+    const member = store.setEntrySound(id, me.id, soundId)!;
+    hub.toServer(id, { t: 'member.update', member });
+    return c.json(member);
+  });
 
   /** Uma imagem (enviada antes em /uploads) e onde fica o rosto nela: a lousa (wall), a mesa (image) ou as cenas 3 e 4. */
   app.put('/servers/:id/mate/:slot{image|wall|shot3|shot4}', async (c) => {

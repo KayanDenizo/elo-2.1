@@ -583,6 +583,22 @@ export class Hub {
     }
   }
 
+  // --------------------------------------------------- efeitos sonoros ---
+  /** Toca um efeito para quem está na mesma sala (inclusive quem tocou: é assim que ele ouve). */
+  private playBoardSound(s: Session, soundId: unknown) {
+    const at = this.voice.get(s.id);
+    if (!at?.serverId || typeof soundId !== 'string') return;
+    const fail = (message: string) => this.send(s.ws, { t: 'error', message });
+    if (!hasPerm(this.store.permsOf(at.serverId, s.userId), 'soundboard')) return fail('Seu cargo não deixa tocar efeitos sonoros.');
+    if (!this.store.boardSound(at.serverId, soundId)) return fail('Esse som não existe mais.');
+    // um a cada pouco, com uma pequena folga para apertar dois seguidos
+    if (!allow(`soundboard:${s.userId}`, 3, 0.4)) return fail('Calma! Espere um pouquinho entre um som e outro.');
+    const payload = JSON.stringify({ t: 'soundboard.play', channelId: at.channelId, soundId, userId: s.userId } satisfies ServerEvent);
+    for (const other of this.sessions.values()) {
+      if (other.ws.readyState === WebSocket.OPEN && this.voice.get(other.id)?.channelId === at.channelId) other.ws.send(payload);
+    }
+  }
+
   /** Quem está na sala, na ordem em que entrou. */
   private roomUsers(channelId: ID): ID[] {
     return [...this.voice.values()].filter((v) => v.channelId === channelId).sort((a, b) => a.joinedAt - b.joinedAt).map((v) => v.userId);
@@ -816,6 +832,9 @@ export class Hub {
 
       case 'snake.enter':
         return this.enterSnake(s);
+
+      case 'soundboard.play':
+        return this.playBoardSound(s, op.soundId);
 
       case 'snake.start': {
         const at = this.voice.get(s.id);

@@ -27,13 +27,17 @@ export const PERM = {
   connect: 1 << 12,
   moveMembers: 1 << 13,
   manageNicks: 1 << 14,
+  /** tocar efeitos sonoros na sala (desde a 4.0) */
+  soundboard: 1 << 15,
+  /** adicionar e tirar efeitos sonoros e trocar os sons da sala (desde a 4.0) */
+  manageSounds: 1 << 16,
 } as const;
 
 export type PermKey = keyof typeof PERM;
 export const ALL_PERMS = Object.values(PERM).reduce((a, b) => a | b, 0);
 
 /** O que "todos" já pode num servidor novo: o de sempre de um grupo de amigos. */
-export const DEFAULT_BASE_PERMS = PERM.invite | PERM.send | PERM.attach | PERM.mentionAll | PERM.connect;
+export const DEFAULT_BASE_PERMS = PERM.invite | PERM.send | PERM.attach | PERM.mentionAll | PERM.connect | PERM.soundboard;
 
 /** Permissões que o app antigo (até a 3.10) entendia como "admin". */
 export const LEGACY_ADMIN =
@@ -69,6 +73,8 @@ export const PERM_GROUPS: { title: string; perms: { key: PermKey; label: string;
     perms: [
       { key: 'connect', label: 'Entrar nas salas', hint: 'Entra nas salas de voz.' },
       { key: 'moveMembers', label: 'Mover pessoas', hint: 'Arrasta quem está numa sala para outra.' },
+      { key: 'soundboard', label: 'Tocar efeitos sonoros', hint: 'Toca os efeitos sonoros do servidor para todo mundo da sala.' },
+      { key: 'manageSounds', label: 'Cuidar dos sons', hint: 'Adiciona e tira efeitos sonoros e troca os sons de entrar, sair e mutar do servidor.' },
     ],
   },
 ];

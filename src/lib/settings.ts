@@ -63,6 +63,12 @@ export interface Settings {
 
   soundJoinLeave: boolean;
   soundMessages: boolean;
+  /** ouvir os efeitos sonoros que tocam na sala (desde a 4.0) */
+  soundboard: boolean;
+  /** 0..1 — volume dos efeitos sonoros */
+  soundboardVolume: number;
+  /** tocar os sons de entrar, sair e mutar que o servidor escolheu (senão, os da Sintonia) */
+  serverSounds: boolean;
   /** toque de quando ligam para mim no privado */
   soundCalls: boolean;
   /** a trilha do edit do xeque-mate: a do servidor (ou da Sintonia, se ele não tem), a da Sintonia ou uma música da pessoa (lib/mateMusic.ts) */
@@ -151,6 +157,9 @@ const DEFAULTS: Settings = {
 
   soundJoinLeave: true,
   soundMessages: true,
+  soundboard: true,
+  soundboardVolume: 0.6,
+  serverSounds: true,
   soundCalls: true,
   mateMusic: 'auto',
   mateMusicName: null,

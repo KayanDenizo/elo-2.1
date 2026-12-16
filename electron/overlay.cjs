@@ -11,8 +11,11 @@
 //
 // Mover: Shift+" (a tecla à esquerda do 1) com ela na tela por cima de um jogo
 // em tela cheia (nos dois modos), ou o botão em Configurações. Ela passa a pegar clique, dá para arrastar, e o
-// mesmo atalho (ou "Pronto") fixa de novo. A posição fica salva nas
-// configurações como fração da tela, presa à borda mais próxima.
+// mesmo atalho (ou "Pronto", ou Enter) fixa de novo. Como muito jogo prende o
+// mouse no meio da tela, as setas também movem enquanto ela está no modo de
+// mover (Ctrl + seta anda mais). Em Configurações dá para arrastar num desenho
+// da tela, sem jogo nenhum aberto. A posição fica salva nas configurações como
+// fração da tela, presa à borda mais próxima.
 //
 // Limite honesto: jogo em tela cheia EXCLUSIVA (o modo antigo do DirectX)
 // desenha por cima de tudo, e nenhuma janela aparece por cima dele. O Discord
@@ -29,6 +32,15 @@ const MARGIN = 18;
 const PREVIEW_MS = 8000;
 /** Shift + a tecla à esquerda do 1 (` no teclado americano, ' " no ABNT2). */
 const EDIT_SHORTCUT = 'Shift+`';
+/** Só no modo de mover: setas andam (Ctrl anda mais) e Enter fixa. */
+const NUDGE = 16;
+const NUDGE_BIG = 96;
+const EDIT_KEYS = [
+  ['Up', 0, -1],
+  ['Down', 0, 1],
+  ['Left', -1, 0],
+  ['Right', 1, 0],
+];
 
 /** Posição vinda da página: só números de 0 a 1 e dois sim/não. */
 function sanitizePos(pos) {
@@ -58,6 +70,8 @@ class GameOverlay {
     this.dragFrom = null;
     this.visible = false;
     this.shortcut = false;
+    /** As setas e o Enter estão com a sobreposição (só no modo de mover). */
+    this.editKeys = false;
     /** Canto para onde o conteúdo encosta (vem da posição salva ou do canto escolhido). */
     this.align = 'tl';
     this.watcher = new ForegroundWatcher(app, (info) => {
@@ -217,8 +231,43 @@ class GameOverlay {
     this.tellMain(pos);
   }
 
+  /** Anda com a janela pelas setas, sem sair da tela, e guarda onde parou. */
+  nudge(dx, dy) {
+    const win = this.win;
+    if (!this.editing || !win || win.isDestroyed()) return;
+    const b = win.getBounds();
+    const area = this.areaFor(win);
+    const x = Math.min(Math.max(b.x + dx, area.x), area.x + area.width - b.width);
+    const y = Math.min(Math.max(b.y + dy, area.y), area.y + area.height - b.height);
+    win.setBounds({ x: Math.round(x), y: Math.round(y), width: b.width, height: b.height });
+    this.savePosition(win);
+    this.sendConfig();
+  }
+
+  /** As setas e o Enter só são da sobreposição enquanto ela está no modo de mover. */
+  syncEditKeys() {
+    const want = !this.stopped && this.editing;
+    if (want === this.editKeys) return;
+    const keys = [...EDIT_KEYS.flatMap(([k]) => [k, `CommandOrControl+${k}`]), 'Enter'];
+    if (want) {
+      for (const [key, dx, dy] of EDIT_KEYS) {
+        try {
+          globalShortcut.register(key, () => this.nudge(dx * NUDGE, dy * NUDGE));
+          globalShortcut.register(`CommandOrControl+${key}`, () => this.nudge(dx * NUDGE_BIG, dy * NUDGE_BIG));
+        } catch {}
+      }
+      try {
+        globalShortcut.register('Enter', () => this.setEditing(false));
+      } catch {}
+    } else {
+      for (const key of keys) if (globalShortcut.isRegistered(key)) globalShortcut.unregister(key);
+    }
+    this.editKeys = want;
+  }
+
   /** Shift+" só fica com a sobreposição enquanto ela está por cima de um jogo (ou mexendo). */
   syncShortcut() {
+    this.syncEditKeys();
     const want = !this.stopped && (this.editing || (this.visible && (Boolean(this.fg.fs) || this.previewing)));
     if (want === this.shortcut) return;
     if (want) {

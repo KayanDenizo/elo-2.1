@@ -684,3 +684,52 @@
   font-variation-settings: 'wdth' 80;
   color: var(--paper-3);
 }
+
+/* ------------------------------------------- convite colado no chat ---- */
+.invite-card {
+  width: min(420px, 100%);
+  margin-top: 6px;
+  padding: 10px 12px 12px;
+  border-radius: var(--r-md);
+  background: var(--ink-1);
+  box-shadow: inset 0 0 0 1px var(--hair), inset 3px 0 0 var(--brand);
+}
+.invite-card-kicker {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--paper-3);
+}
+.invite-card-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.invite-card-text {
+  flex: 1;
+  min-width: 0;
+}
+.invite-card-text strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--paper-1);
+  font-size: var(--t-md);
+}
+.invite-card-text small {
+  color: var(--paper-3);
+  font-size: var(--t-sm);
+}
+.invite-card-void {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: repeating-linear-gradient(90deg, var(--hair-2) 0 1px, transparent 1px 6px), var(--ink-2);
+}
+.invite-card.is-gone {
+  box-shadow: inset 0 0 0 1px var(--hair), inset 3px 0 0 var(--ink-5);
+}
+.invite-card.is-loading .invite-card-text strong {
+  color: var(--paper-3);
+}

@@ -18,6 +18,9 @@ import { config } from './config.ts';
 import { Store } from './db.ts';
 import { Hub } from './hub.ts';
 import { privacyPage, termsPage } from './legal.ts';
+import { inviteGonePage, invitePage } from './invitePage.ts';
+import { allow } from './auth.ts';
+import { clientKey } from './http.ts';
 import type { CallTimes } from './calls.ts';
 import type { ChessTimes } from './chess.ts';
 import type { PushOptions } from './push.ts';
@@ -47,6 +50,32 @@ export function createEloServer(
   // Regras de uso e política de privacidade: páginas abertas, sem login.
   app.get('/termos', (c) => c.html(termsPage()));
   app.get('/privacidade', (c) => c.html(privacyPage()));
+
+  // O link de convite (/convite/K7Q2X9MB): a página com o servidor e os botões
+  // de entrar. Aberta sem login; quem não existe ou venceu ganha uma página de aviso.
+  app.get('/convite/:code', (c) => {
+    if (!allow(`invite-page:${clientKey(c)}`, 30, 0.5)) return c.html(inviteGonePage('Muitos convites abertos de uma vez. Espere um pouco.'), 429);
+    const code = c.req.param('code').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+    const inv = store.invite(code);
+    const gone = !inv
+      ? 'Esse convite não existe.'
+      : inv.expiresAt && inv.expiresAt < Date.now()
+        ? 'Esse convite expirou.'
+        : inv.maxUses && inv.uses >= inv.maxUses
+          ? 'Esse convite já foi usado o máximo de vezes.'
+          : null;
+    const s = inv && store.serverRow(inv.serverId);
+    if (gone || !s) return c.html(inviteGonePage(gone ?? 'Esse convite não existe.'), 404);
+    const presence = hub.snapshotFor(s.id, '').presence;
+    return c.html(
+      invitePage({
+        code: inv!.code,
+        server: { name: s.name, accent: s.accent, icon: s.icon ?? null },
+        members: store.memberCount(s.id),
+        online: Object.values(presence).filter((p) => p !== 'offline').length,
+      }),
+    );
+  });
 
   // Imagens do chat. O nome é aleatório e nunca muda: cache eterno. nosniff +
   // CSP fechado = o navegador nunca trata isso como página ou script.

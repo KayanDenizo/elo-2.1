@@ -58,6 +58,36 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 }
 
+// Link de convite: sintonia://convite/K7Q2X9MB abre o app com o convite.
+// No Windows o link chega como argumento (na primeira vez, ou na instância
+// que já estava aberta, pelo second-instance); no Mac, pelo open-url.
+// Na edição da Store quem registraria o sintonia:// é o pacote; ela fica sem.
+const INVITE_SCHEME = 'sintonia';
+if (app.isPackaged && !process.windowsStore) app.setAsDefaultProtocolClient(INVITE_SCHEME);
+/** Convite esperando a página carregar. */
+let pendingInvite = null;
+function inviteFrom(args) {
+  for (const a of args || []) {
+    const m = /^sintonia:\/\/convite\/([A-Za-z0-9-]{8,9})\/?$/i.exec(String(a));
+    if (m) return m[1].replace(/-/g, '').toUpperCase();
+  }
+  return null;
+}
+function openInvite(code) {
+  if (!code) return;
+  const win = mainWindow;
+  if (!win || win.isDestroyed() || win.webContents.isLoading()) {
+    pendingInvite = code;
+    return;
+  }
+  win.webContents.send('elo:open-invite', code);
+}
+pendingInvite = inviteFrom(process.argv);
+app.on('open-url', (event, url) => {
+  event.preventDefault();
+  openInvite(inviteFrom([url]));
+});
+
 /** @type {BrowserWindow | null} */
 let mainWindow = null;
 const appAudio = new AppAudioCapture(app);
@@ -128,6 +158,11 @@ function createWindow() {
   });
 
   win.loadURL(DEV_URL || 'elo://app/index.html');
+  win.webContents.on('did-finish-load', () => {
+    if (!pendingInvite) return;
+    win.webContents.send('elo:open-invite', pendingInvite);
+    pendingInvite = null;
+  });
 
   // Autoteste visual: ELO_CAPTURE=arquivo.png tira um print depois de carregar.
   if (process.env.ELO_CAPTURE) {
@@ -336,10 +371,11 @@ app.whenReady().then(() => {
   });
 });
 
-app.on('second-instance', () => {
+app.on('second-instance', (_event, argv) => {
   if (!mainWindow) return;
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.focus();
+  openInvite(inviteFrom(argv));
 });
 
 app.on('before-quit', () => {

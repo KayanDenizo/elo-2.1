@@ -677,6 +677,88 @@ export function playMateEdit(serverUrl?: string | null) {
   });
 }
 
+// ------------------------------------------- sons enviados (servidor) ---
+const fileBufs = new Map<string, AudioBuffer>();
+const fileJobs = new Map<string, Promise<AudioBuffer | null>>();
+
+/** Baixa e decodifica um som do servidor (guarda os últimos 48). */
+export function loadSoundFile(url: string): Promise<AudioBuffer | null> {
+  const done = fileBufs.get(url);
+  if (done) return Promise.resolve(done);
+  let job = fileJobs.get(url);
+  if (!job) {
+    job = fetch(url)
+      .then((r) => (r.ok ? r.arrayBuffer() : null))
+      .then((bytes) => (bytes ? context().decodeAudioData(bytes) : null))
+      .catch(() => null)
+      .then((buf) => {
+        fileJobs.delete(url);
+        if (buf) {
+          fileBufs.set(url, buf);
+          if (fileBufs.size > 48) fileBufs.delete(fileBufs.keys().next().value!);
+        }
+        return buf;
+      });
+    fileJobs.set(url, job);
+  }
+  return job;
+}
+
+/** Quantos sons enviados estão tocando agora (para dar para parar todos). */
+const playingFiles = new Set<AudioBufferSourceNode>();
+
+/**
+ * Toca um som enviado. Se ainda não baixou e demorar mais que `patience` ms,
+ * desiste (um "entrou" que chega 3 s depois só confunde): 'late'. 'fail' = não
+ * deu para baixar ou abrir.
+ */
+export async function playSoundFile(url: string, volume = 1, patience = 1500): Promise<'ok' | 'late' | 'fail'> {
+  const asked = performance.now();
+  const buf = await loadSoundFile(url);
+  if (!buf) return 'fail';
+  if (performance.now() - asked > patience) return 'late';
+  const c = context();
+  const src = c.createBufferSource();
+  src.buffer = buf;
+  const g = c.createGain();
+  g.gain.value = Math.max(0, Math.min(1, volume));
+  src.connect(g).connect(c.destination);
+  src.onended = () => playingFiles.delete(src);
+  playingFiles.add(src);
+  src.start(c.currentTime + 0.01);
+  return 'ok';
+}
+
+/** Para todos os efeitos sonoros que estão tocando. */
+export function stopSoundFiles() {
+  for (const src of playingFiles) {
+    try {
+      src.stop();
+    } catch {}
+  }
+  playingFiles.clear();
+}
+
+/** Toca um AudioBuffer já aberto (a prévia antes de enviar). */
+export function playBuffer(buf: AudioBuffer, start = 0, secs?: number) {
+  stopSoundFiles();
+  const c = context();
+  const src = c.createBufferSource();
+  src.buffer = buf;
+  src.connect(c.destination);
+  src.onended = () => playingFiles.delete(src);
+  playingFiles.add(src);
+  src.start(c.currentTime + 0.01, start, secs);
+}
+
+/** Os sons de sala ligados nas configurações? */
+export function soundAllowed(sound: Sound) {
+  const s = settings();
+  if ((sound === 'join' || sound === 'leave' || sound === 'selfJoin' || sound === 'selfLeave') && !s.soundJoinLeave) return false;
+  if ((sound === 'message' || sound === 'mention') && !s.soundMessages) return false;
+  return true;
+}
+
 export function play(sound: Sound, effect: VoiceEffect = 'portal') {
   const s = settings();
   if ((sound === 'join' || sound === 'leave' || sound === 'selfJoin' || sound === 'selfLeave') && !s.soundJoinLeave) return;

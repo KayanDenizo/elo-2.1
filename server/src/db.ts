@@ -32,6 +32,9 @@ import type {
   ServerBan,
   ServerMate,
   ServerRole,
+  ServerSounds,
+  ServerSoundSlot,
+  BoardSound,
   SuspendedUser,
   Task,
   VoiceEffect,
@@ -371,6 +374,28 @@ const MIGRATIONS: string[] = [
     value TEXT NOT NULL
   );
   `,
+
+  // v14 (4.0): os sons do servidor. sounds = {slot: {id, url, name}} (entrar,
+  // sair, mutar…); soundboard = os efeitos sonoros que a sala toca; e o efeito
+  // que cada membro escolheu para tocar quando entra numa sala.
+  `
+  ALTER TABLE servers ADD COLUMN sounds TEXT;
+  CREATE TABLE soundboard (
+    id         TEXT PRIMARY KEY,
+    server_id  TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    name       TEXT NOT NULL,
+    emoji      TEXT NOT NULL DEFAULT '',
+    upload_id  TEXT NOT NULL,
+    url        TEXT NOT NULL,
+    seconds    REAL NOT NULL,
+    created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX soundboard_server ON soundboard(server_id, created_at);
+  ALTER TABLE members ADD COLUMN entry_sound TEXT;
+  -- quem já tinha servidor: todo mundo pode tocar os efeitos (como num servidor novo)
+  UPDATE servers SET base_perms = base_perms | ${PERM.soundboard};
+  `,
 ];
 
 /** Um aparelho que pediu para ser avisado com a Sintonia fechada. */
@@ -446,6 +471,17 @@ function toMate(s: Row): ServerMate {
     shot4: scene(s.mate_shot4),
   };
 }
+/** Os sons da sala do servidor como o app recebe (sem o id do arquivo). */
+function toSounds(s: Row): ServerSounds {
+  const all = parseJson<Record<string, { url: string; name: string }>>(s.sounds) ?? {};
+  const out: ServerSounds = {};
+  for (const [slot, v] of Object.entries(all)) if (v) out[slot as ServerSoundSlot] = { url: v.url, name: v.name };
+  return out;
+}
+const toBoardSound = (r: Row): BoardSound => ({ id: r.id, name: r.name, emoji: r.emoji, url: r.url, seconds: r.seconds, by: r.created_by ?? null });
+/** Marca de "preso aos sons do servidor" no message_id do upload. */
+const soundClaim = (serverId: string) => `sound:${serverId}`;
+
 /** As partes do edit do xeque-mate que o dono troca, e a coluna de cada uma. */
 export type MateSlot = 'music' | 'image' | 'wall' | 'shot3' | 'shot4';
 const MATE_COLUMNS: Record<MateSlot, string> = { music: 'mate_music', image: 'mate_image', wall: 'mate_wall', shot3: 'mate_shot3', shot4: 'mate_shot4' };
@@ -612,6 +648,7 @@ const toMember = (r: Row, ctx: PermContext, roleIds: string[]): Member => ({
   joinedAt: r.joined_at,
   roles: roleIds,
   ...(r.nick ? { nick: r.nick as string } : {}),
+  ...(r.entry_sound ? { entrySound: r.entry_sound as string } : {}),
 });
 
 const toInvite = (r: Row): Invite => ({
@@ -1004,6 +1041,8 @@ export class Store {
       roles: ctx.roles,
       basePerms: ctx.basePerms,
       mate: toMate(s),
+      sounds: toSounds(s),
+      soundboard: this.soundboardOf(serverId),
     };
   }
 
@@ -1027,7 +1066,85 @@ export class Store {
     if (patch.icon !== undefined) (sets.push('icon = ?'), vals.push(patch.icon));
     if (sets.length) this.run(`UPDATE servers SET ${sets.join(', ')} WHERE id = ?`, ...vals, id);
     const s = this.serverRow(id)!;
-    return { id: s.id, name: s.name, ownerId: s.owner_id, accent: s.accent, icon: s.icon ?? null, createdAt: s.created_at, mate: toMate(s) };
+    return {
+      id: s.id,
+      name: s.name,
+      ownerId: s.owner_id,
+      accent: s.accent,
+      icon: s.icon ?? null,
+      createdAt: s.created_at,
+      mate: toMate(s),
+      sounds: toSounds(s),
+      soundboard: this.soundboardOf(id),
+    };
+  }
+
+  // --------------------------------------------------- sons do servidor ---
+  /** Troca um som da sala (entrar, sair, mutar…). null = volta para o da Sintonia. */
+  setServerSound(serverId: string, slot: ServerSoundSlot, value: { id: string; url: string; name: string } | null) {
+    this.tx(() => {
+      const all = parseJson<Record<string, { id: string; url: string; name: string }>>(this.serverRow(serverId)?.sounds) ?? {};
+      const old = all[slot];
+      if (old && old.id !== value?.id) this.run('UPDATE attachments SET message_id = NULL WHERE id = ?', old.id);
+      if (value) {
+        this.run('UPDATE attachments SET message_id = ? WHERE id = ?', soundClaim(serverId), value.id);
+        all[slot] = value;
+      } else delete all[slot];
+      this.run('UPDATE servers SET sounds = ? WHERE id = ?', JSON.stringify(all), serverId);
+    });
+    return this.updateServer(serverId, {});
+  }
+
+  soundboardOf(serverId: string): BoardSound[] {
+    return this.all('SELECT * FROM soundboard WHERE server_id = ? ORDER BY created_at', serverId).map(toBoardSound);
+  }
+
+  boardSound(serverId: string, id: string): BoardSound | null {
+    const r = this.get('SELECT * FROM soundboard WHERE id = ? AND server_id = ?', id, serverId);
+    return r ? toBoardSound(r) : null;
+  }
+
+  addBoardSound(serverId: string, by: string, sound: { name: string; emoji: string; uploadId: string; url: string; seconds: number }) {
+    const id = newId();
+    this.tx(() => {
+      this.run(
+        'INSERT INTO soundboard (id, server_id, name, emoji, upload_id, url, seconds, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        id,
+        serverId,
+        sound.name,
+        sound.emoji,
+        sound.uploadId,
+        sound.url,
+        sound.seconds,
+        by,
+        Date.now(),
+      );
+      this.run('UPDATE attachments SET message_id = ? WHERE id = ?', soundClaim(serverId), sound.uploadId);
+    });
+    return this.boardSound(serverId, id)!;
+  }
+
+  renameBoardSound(serverId: string, id: string, patch: { name?: string; emoji?: string }) {
+    if (patch.name !== undefined) this.run('UPDATE soundboard SET name = ? WHERE id = ? AND server_id = ?', patch.name, id, serverId);
+    if (patch.emoji !== undefined) this.run('UPDATE soundboard SET emoji = ? WHERE id = ? AND server_id = ?', patch.emoji, id, serverId);
+  }
+
+  /** Tira o efeito; quem tinha ele como som de entrada volta para o da sala. Devolve quem perdeu. */
+  deleteBoardSound(serverId: string, id: string): string[] {
+    return this.tx(() => {
+      const r = this.get<{ upload_id: string }>('SELECT upload_id FROM soundboard WHERE id = ? AND server_id = ?', id, serverId);
+      if (!r) return [];
+      this.run('DELETE FROM soundboard WHERE id = ?', id);
+      this.run('UPDATE attachments SET message_id = NULL WHERE id = ?', r.upload_id);
+      const users = this.all<{ user_id: string }>('SELECT user_id FROM members WHERE server_id = ? AND entry_sound = ?', serverId, id).map((m) => m.user_id);
+      this.run('UPDATE members SET entry_sound = NULL WHERE server_id = ? AND entry_sound = ?', serverId, id);
+      return users;
+    });
+  }
+
+  setEntrySound(serverId: string, userId: string, soundId: string | null) {
+    this.run('UPDATE members SET entry_sound = ? WHERE server_id = ? AND user_id = ?', soundId, serverId, userId);
+    return this.member(serverId, userId);
   }
 
   /**
@@ -1698,6 +1815,8 @@ export class Store {
               AND message_id NOT LIKE 'profile:%'
               -- música e imagem do edit do xeque-mate de um servidor que existe
               AND NOT (message_id LIKE 'mate:%' AND substr(message_id, 6) IN (SELECT id FROM servers))
+              -- sons e efeitos sonoros de um servidor que existe
+              AND NOT (message_id LIKE 'sound:%' AND substr(message_id, 7) IN (SELECT id FROM servers))
               -- foto/banner antigo de perfil denunciado: fica até a denúncia ser avaliada
               AND NOT (message_id LIKE 'old-profile:%'
                        AND uploader_id IN (SELECT object_id FROM reports WHERE status = 'open' AND kind = 'user'))

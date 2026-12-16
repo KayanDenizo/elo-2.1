@@ -15,6 +15,7 @@ import { Avatar, IconButton } from '../ui/index.tsx';
 import { AttachButton, DropOverlay, MessageImages, PendingTray, addImages, takeReadyImages, useImageDrop, usePendingImages } from './Attachments.tsx';
 import { pickImages } from '../../lib/image.ts';
 import { renderMarkdown } from './markdown.tsx';
+import { MessageInvites } from './InviteCard.tsx';
 import { isJumbo } from '../../lib/emoji.ts';
 import { CallLogLine } from '../dm/Call.tsx';
 import { ReplyBar, ReplyQuote, startReply } from './Reply.tsx';
@@ -428,6 +429,7 @@ const MessageItem = memo(function MessageItem({ message: m, head, fresh, found }
           )
         )}
         <MessageImages attachments={m.attachments ?? []} />
+        {!editing && !m.gif && !m.call && !m.roll && m.content && <MessageInvites content={m.content} />}
       </div>
       {!editing && !m.pending && (
         <div className="msg-tools">

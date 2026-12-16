@@ -1,7 +1,7 @@
 // Esc numa conversa sai dela: volta para a sala de voz em que eu estou, ou para
 // o Início. Primeiro fecha o que estiver aberto por cima (janela, menu, seletor
 // de GIF, resposta pela metade): só um Esc "à toa" sai. O rascunho fica guardado.
-import { get, goHome, openChannel, openDm, setReplying, setVoiceChat } from './store.ts';
+import { get, goHome, openChannel, openDm, setRadioPanel, setReplying, setVoiceChat } from './store.ts';
 
 /** Balões abertos agora (useDismiss conta os dele aqui). */
 export const layers = { open: 0 };
@@ -29,9 +29,15 @@ export function escapeChat(e: KeyboardEvent): boolean {
     setReplying(here, null);
     return true;
   }
-  // no chat da sala, sair é fechar a coluna dele
-  if (document.activeElement?.closest('.vchat')) {
+  // na sala de voz, o Esc fecha a coluna aberta do lado (o chat primeiro, depois
+  // a rádio), esteja o cursor nela ou não
+  const inRoom = s.channels[here]?.type === 'voice';
+  if (s.voiceChatOpen && (inRoom || document.activeElement?.closest('.vchat'))) {
     setVoiceChat(false);
+    return true;
+  }
+  if (s.radioOpen && inRoom) {
+    setRadioPanel(false);
     return true;
   }
   if (s.view.kind !== 'dm' && s.channels[here]?.type !== 'text') return false;

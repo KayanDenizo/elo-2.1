@@ -5,6 +5,20 @@
 import { Fragment, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import type { ID, Mentions, PublicUser } from '../../../shared/protocol.ts';
 import { nameOf, openMenu, openModal, useStore } from '../../lib/store.ts';
+import { findInviteCodes } from '../../../shared/invite.ts';
+import { publicOrigin } from '../../lib/api.ts';
+
+/** Link de convite desta Sintonia: abre o "Entrar com convite" aqui mesmo, sem ir para o navegador. */
+function openInviteHere(e: MouseEvent<HTMLAnchorElement>, href: string) {
+  if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  let code: string | undefined;
+  try {
+    code = findInviteCodes(href, new URL(publicOrigin()).host)[0];
+  } catch {}
+  if (!code) return;
+  e.preventDefault();
+  openModal({ kind: 'join-server', code });
+}
 
 const INLINE =
   /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(~~[^~\n]+~~)|(\|\|[^|\n]+\|\|)|(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?])|(<@&[A-Za-z0-9_-]{1,64}>)|((?<![\w@])@(?:todos|online)(?![\w]|\.\w))|((?<![\w@])@[a-z0-9_.]{3,24})/gi;
@@ -116,7 +130,7 @@ function inline(text: string, opts: MdOptions, keyBase: string): ReactNode[] {
     else if (m[5]) out.push(<Spoiler key={key}>{inline(tok.slice(2, -2), opts, key)}</Spoiler>);
     else if (m[6])
       out.push(
-        <a key={key} href={tok} target="_blank" rel="noreferrer noopener">
+        <a key={key} href={tok} target="_blank" rel="noreferrer noopener" onClick={tok.includes('/convite/') ? (e) => openInviteHere(e, tok) : undefined}>
           {tok}
         </a>,
       );

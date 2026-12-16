@@ -1,5 +1,5 @@
 import type { ChannelType } from '../../../shared/protocol.ts';
-import { Copy, Hash, ListChecks, ImageSquare, SpeakerHigh, Trash, SlidersHorizontal, Tag, UsersThree, Prohibit, CrownSimple } from '@phosphor-icons/react';
+import { Copy, Hash, ListChecks, ImageSquare, SpeakerHigh, Trash, SlidersHorizontal, Tag, UsersThree, Prohibit, CrownSimple, Waveform } from '@phosphor-icons/react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { ACCENTS, LIMITS, type ID, type Member, type Invite, type InvitePreview, type ServerBan } from '../../../shared/protocol.ts';
@@ -21,7 +21,7 @@ import { fmtDate, plural } from '../../lib/format.ts';
 import { imageToAvatar, pickImage } from '../../lib/image.ts';
 import { LeavingContext, usePresence } from '../../lib/motion.ts';
 import { listBans, unbanMember } from '../../lib/safety.ts';
-import { nameOf, openModal, toast, useStore, type Modal as ModalState } from '../../lib/store.ts';
+import { nameOf, openModal, openServer, toast, useStore, type Modal as ModalState } from '../../lib/store.ts';
 import { ProfileModal } from '../profile/ProfileModal.tsx';
 import { CropModal } from '../profile/CropModal.tsx';
 import { BanModal, DeleteAccountModal, NewRecoveryModal, RecoveryModal, ReportModal } from '../safety/SafetyModals.tsx';
@@ -29,9 +29,12 @@ import { WhatsNewModal } from '../shell/WhatsNew.tsx';
 import { ChessRoom } from '../voice/ChessRoom.tsx';
 import { GoLiveModal } from '../voice/GoLiveModal.tsx';
 import { Avatar, Button, Field, Modal, Segmented, ServerIcon } from '../ui/index.tsx';
+import { cleanInviteCode, inviteLink } from '../../../shared/invite.ts';
+import { publicOrigin } from '../../lib/api.ts';
 import { ChannelAccess } from './ChannelAccess.tsx';
 import { MemberRoleChips, RolesEditor } from './RolesEditor.tsx';
 import { ServerMateEditor } from './ServerMateEditor.tsx';
+import { ServerSoundsEditor } from './ServerSoundsEditor.tsx';
 import { canI, isAbove, topFor } from '../../lib/perms.ts';
 import { Crown } from '@phosphor-icons/react';
 import { isTouch } from '../../lib/device.ts';
@@ -266,11 +269,7 @@ function JoinServer({ onClose, initial }: { onClose: () => void; initial?: strin
   const [preview, setPreview] = useState<InvitePreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const clean = code
-    .toUpperCase()
-    .replace(/^.*\//, '')
-    .replace(/[^A-Z0-9]/g, '')
-    .slice(0, 8);
+  const clean = cleanInviteCode(code);
 
   useEffect(() => {
     setPreview(null);
@@ -286,6 +285,10 @@ function JoinServer({ onClose, initial }: { onClose: () => void; initial?: strin
   }, [clean]);
 
   const join = async () => {
+    if (preview?.alreadyMember) {
+      openServer(preview.server.id);
+      return onClose();
+    }
     setBusy(true);
     try {
       await joinInvite(clean);
@@ -307,8 +310,8 @@ function JoinServer({ onClose, initial }: { onClose: () => void; initial?: strin
           <Button variant="quiet" onClick={onClose}>
             Cancelar
           </Button>
-          <Button variant="primary" onClick={join} loading={busy} disabled={!preview || preview.alreadyMember}>
-            {preview?.alreadyMember ? 'Você já está nele' : 'Entrar'}
+          <Button variant="primary" onClick={join} loading={busy} disabled={!preview}>
+            {preview?.alreadyMember ? 'Você já está nele · abrir' : 'Entrar'}
           </Button>
         </>
       }
@@ -317,7 +320,7 @@ function JoinServer({ onClose, initial }: { onClose: () => void; initial?: strin
         className="input code-input mono"
         value={code}
         onChange={(e) => setCode(e.target.value)}
-        onKeyDown={(e) => e.key === 'Enter' && preview && !preview.alreadyMember && join()}
+        onKeyDown={(e) => e.key === 'Enter' && preview && join()}
         placeholder="K7Q2X9MB"
         spellCheck={false}
         aria-label="Código do convite"
@@ -333,7 +336,7 @@ function JoinServer({ onClose, initial }: { onClose: () => void; initial?: strin
           </div>
         </div>
       )}
-      {!preview && !error && <p className="field-hint">Cole o código ou o convite inteiro que te mandaram.</p>}
+      {!preview && !error && <p className="field-hint">Cole o link ou o código do convite que te mandaram.</p>}
     </Modal>
   );
 }
@@ -357,25 +360,35 @@ function InviteModal({ onClose, serverId }: { onClose: () => void; serverId: ID 
   }, [serverId, expiry]);
 
   const pretty = invite ? `${invite.code.slice(0, 4)}-${invite.code.slice(4)}` : '····-····';
-  const message = invite ? `Entra no "${server?.name}" na Sintonia — código do convite: ${invite.code}` : '';
+  const link = invite ? inviteLink(publicOrigin(), invite.code) : '';
+  const shown = link.replace(/^https?:\/\//, '');
 
   const copy = async () => {
     if (!invite) return;
-    await navigator.clipboard.writeText(message).catch(() => {});
+    await navigator.clipboard.writeText(link).catch(() => {});
     setCopied(true);
     setTimeout(() => setCopied(false), 1600);
   };
 
   return (
-    <Modal title={`Chamar a galera para ${server?.name ?? ''}`} onClose={onClose} width={480}>
-      <div className="invite-code">
-        <span className="mono">{pretty}</span>
+    <Modal title={`Chamar a galera para ${server?.name ?? ''}`} onClose={onClose} width={500}>
+      <span className="label field-label">Link do convite</span>
+      <div className="invite-code is-link">
+        <input
+          className="mono"
+          readOnly
+          value={invite ? shown : 'gerando…'}
+          aria-label="Link do convite"
+          onFocus={(e) => e.currentTarget.select()}
+          spellCheck={false}
+        />
         <Button variant="primary" onClick={copy} icon={<Copy size={16} weight="bold" />} disabled={!invite}>
           {copied ? 'Copiado' : 'Copiar'}
         </Button>
       </div>
       <p className="field-hint">
-        Manda por WhatsApp, SMS, grito no corredor. A pessoa abre a Sintonia, clica em <b>Entrar com convite</b> e cola.
+        Manda no WhatsApp, no chat, onde for. Quem clicar vê o servidor e entra com um clique, pelo app ou pelo navegador. Se preferir, o código é{' '}
+        <b className="mono">{pretty}</b>.
       </p>
       <div className="field">
         <span className="label field-label">Vale por</span>
@@ -481,7 +494,7 @@ function ChannelModal({ onClose, serverId, type, channelId }: { onClose: () => v
 }
 
 // ------------------------------------------------ configurações servidor -
-type SettingsTab = 'overview' | 'roles' | 'members' | 'bans' | 'mate';
+type SettingsTab = 'overview' | 'roles' | 'members' | 'bans' | 'sounds' | 'mate';
 
 function ServerSettings({ onClose, serverId, initialTab, roleId }: { onClose: () => void; serverId: ID; initialTab?: SettingsTab; roleId?: ID }) {
   const server = useStore((s) => s.servers[serverId]);
@@ -491,6 +504,7 @@ function ServerSettings({ onClose, serverId, initialTab, roleId }: { onClose: ()
       roles: canI(s, serverId, 'manageRoles'),
       members: canI(s, serverId, 'manageRoles') || canI(s, serverId, 'kick') || canI(s, serverId, 'ban'),
       bans: canI(s, serverId, 'ban'),
+      sounds: canI(s, serverId, 'manageSounds'),
       mate: canI(s, serverId, 'manageServer'),
     })),
   );
@@ -500,6 +514,7 @@ function ServerSettings({ onClose, serverId, initialTab, roleId }: { onClose: ()
       { value: 'roles', label: 'Cargos', icon: <Tag size={17} /> },
       { value: 'members', label: 'Membros', icon: <UsersThree size={17} /> },
       { value: 'bans', label: 'Banidos', icon: <Prohibit size={17} /> },
+      { value: 'sounds', label: 'Sons', icon: <Waveform size={17} /> },
       { value: 'mate', label: 'Xeque-mate', icon: <CrownSimple size={17} /> },
     ] as { value: SettingsTab; label: string; icon: React.ReactNode }[]
   ).filter((t) => can[t.value]);
@@ -600,6 +615,8 @@ function ServerSettings({ onClose, serverId, initialTab, roleId }: { onClose: ()
         </div>
       ) : tab === 'mate' ? (
         <ServerMateEditor serverId={serverId} />
+      ) : tab === 'sounds' ? (
+        <ServerSoundsEditor serverId={serverId} />
       ) : tab === 'members' ? (
         <MemberAdmin serverId={serverId} />
       ) : (

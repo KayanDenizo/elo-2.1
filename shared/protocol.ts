@@ -42,6 +42,12 @@ export const LIMITS = {
   /** o trecho do edit (12 s) em WAV de 48 kHz, estéreo, cabe com folga */
   mateMusicBytesMax: 3 * 1024 * 1024,
   mateMusicSeconds: 13,
+  /** um som do servidor (entrar, sair, mutar…) ou dos efeitos sonoros: WAV mono feito pelo app */
+  soundBytesMax: 1024 * 1024,
+  soundSeconds: 5,
+  /** quantos efeitos sonoros cabem num servidor */
+  soundboardMax: 40,
+  soundNameMax: 32,
   attachmentsPerMessage: 10,
   pinsPerUser: 30,
   reportDetailsMax: 500,
@@ -99,6 +105,37 @@ export type ReportKind = 'message' | 'user' | 'server';
  */
 export const VOICE_EFFECTS = ['portal', 'sandevistan', 'roadrunner', 'vergil'] as const;
 export type VoiceEffect = (typeof VOICE_EFFECTS)[number];
+
+/**
+ * Os sons da sala que o servidor pode trocar pelos dele: entrar, sair, mutar,
+ * desmutar e a entrada e a saída de cada efeito (quem usa Sandevistan entra
+ * com o som de Sandevistan do servidor). Sem som escolhido, toca o da Sintonia.
+ */
+export const SERVER_SOUND_SLOTS = [
+  'join',
+  'leave',
+  'mute',
+  'unmute',
+  'sandevistanJoin',
+  'sandevistanLeave',
+  'roadrunnerJoin',
+  'roadrunnerLeave',
+  'vergilJoin',
+  'vergilLeave',
+] as const;
+export type ServerSoundSlot = (typeof SERVER_SOUND_SLOTS)[number];
+export type ServerSounds = Partial<Record<ServerSoundSlot, { url: string; name: string }>>;
+
+/** Um efeito sonoro do servidor: quem está na sala toca e todo mundo da sala ouve. */
+export interface BoardSound {
+  id: ID;
+  name: string;
+  emoji: string;
+  /** relativa ao servidor (/uploads/…) */
+  url: string;
+  seconds: number;
+  by: ID | null;
+}
 
 /** Cores de destaque que a pessoa pode escolher. Quentes e frias, nada neon. */
 export const ACCENTS = [
@@ -274,6 +311,10 @@ export interface Server {
   basePerms?: number;
   /** a música e a imagem que o dono escolheu para o edit do xeque-mate */
   mate?: ServerMate;
+  /** os sons da sala trocados pelo servidor (desde a 4.0) */
+  sounds?: ServerSounds;
+  /** os efeitos sonoros do servidor (desde a 4.0) */
+  soundboard?: BoardSound[];
 }
 
 /** Onde fica o rosto na imagem do edit, em % do quadro: centro e raio. */
@@ -303,6 +344,8 @@ export interface Member {
   roles?: ID[];
   /** apelido só deste servidor (aparece no lugar do nome) */
   nick?: string;
+  /** o efeito sonoro que toca quando a pessoa entra numa sala deste servidor */
+  entrySound?: ID;
 }
 
 /** Imagem enviada no chat. `url` é relativa ao servidor (/uploads/…). */
@@ -702,7 +745,9 @@ export type ClientOp =
   /** o traço que ainda está sendo feito: só passa adiante, não fica guardado */
   | { op: 'board.live'; stroke: Omit<Stroke, 'by'> }
   | { op: 'board.erase'; ids: ID[] }
-  | { op: 'board.clear' };
+  | { op: 'board.clear' }
+  /** toca um efeito sonoro para todo mundo da sala */
+  | { op: 'soundboard.play'; soundId: ID };
 
 /** Mensagens de sinalização WebRTC — o servidor só repassa. */
 export type RtcSignal =
@@ -767,6 +812,7 @@ export type ServerEvent =
   | { t: 'server.delete'; serverId: ID }
   | { t: 'member.add'; member: Member; user: PublicUser }
   | { t: 'member.update'; member: Member }
+  | { t: 'soundboard.play'; channelId: ID; soundId: ID; userId: ID }
   | { t: 'member.remove'; serverId: ID; userId: ID }
   | { t: 'user.update'; user: PublicUser }
   | { t: 'presence'; userId: ID; status: PresenceStatus }

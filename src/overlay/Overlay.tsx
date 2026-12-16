@@ -64,7 +64,7 @@ export function OverlayApp() {
         // Modo de mover: a caixa toda arrasta; os botões não.
         <div className="ov-edit">
           <span>
-            Arraste para mover · <kbd>Shift</kbd> + <kbd>"</kbd> fixa
+            Arraste ou use as <kbd>setas</kbd> · <kbd>Enter</kbd> fixa
           </span>
           <span className="ov-edit-actions">
             {config.custom && (

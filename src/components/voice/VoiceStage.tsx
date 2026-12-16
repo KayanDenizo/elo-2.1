@@ -16,6 +16,7 @@ import {
   SpeakerSlash,
   VideoCamera,
   VideoCameraSlash,
+  Waveform,
 } from '@phosphor-icons/react';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useShallow } from 'zustand/react/shallow';
@@ -39,6 +40,7 @@ import { SnakeArena, useSnakeStage } from './Snake.tsx';
 import { BoardTable, useBoardStage } from './Board.tsx';
 import { boardSupported, openBoard, useBoard } from '../../lib/board.ts';
 import { GamesPanel, toggleGames, useGames, usePlaying } from './Games.tsx';
+import { SoundboardPanel, SoundFlash, toggleSoundboard, useHasSoundboard, useSoundboard } from './Soundboard.tsx';
 import { RpsSpectator, RpsStage } from './Rps.tsx';
 import { VoiceChatPanel } from './VoiceChat.tsx';
 import { BackButton } from '../shell/BackButton.tsx';
@@ -168,6 +170,7 @@ export function VoiceStage({ channelId }: { channelId: ID }) {
       <ChessWatch channelId={channelId} />
       <RpsStage />
       <GamesPanel channelId={channelId} />
+      <SoundboardPanel />
       <Dock />
       <JoinPortal key={channelId} channelId={channelId} />
       </div>
@@ -305,6 +308,7 @@ export function ParticipantTile({ state: v, isMe, leaving = false }: { state: Vo
       }}
     >
       <TileFx effect={effect} phase={phase} />
+      <SoundFlash userId={v.userId} />
       {showVideo ? (
         <Video stream={stream} mirror={isMe && !backCamera} />
       ) : (
@@ -410,6 +414,8 @@ export function Dock({ call = false }: { call?: boolean }) {
   const boardShown = useBoard((s) => !s.hidden) && board && !focus;
   const muteKey = useComboLabel('mute');
   const deafKey = useComboLabel('deafen');
+  const hasSounds = useHasSoundboard();
+  const soundsOpen = useSoundboard((s) => s.open);
   return (
     <div className="dock" role="toolbar" aria-label="Controles da voz">
       <DockBtn label={muted ? 'Ligar microfone' : 'Silenciar'} off={muted} onClick={() => voice.setMuted(!muted)} hint={micError ?? muteKey}>
@@ -444,6 +450,13 @@ export function Dock({ call = false }: { call?: boolean }) {
         <span data-games-toggle className="dock-toggle">
           <DockBtn label={gamesOpen ? 'Fechar jogos' : playing ? 'Jogos · partida rolando' : 'Jogos'} on={gamesOpen || playing} onClick={toggleGames}>
             <GameController size={22} weight={gamesOpen || playing ? 'fill' : 'bold'} />
+          </DockBtn>
+        </span>
+      )}
+      {hasSounds && !call && (
+        <span data-soundboard-toggle className="dock-toggle">
+          <DockBtn label={soundsOpen ? 'Fechar efeitos sonoros' : 'Efeitos sonoros'} on={soundsOpen} onClick={toggleSoundboard}>
+            <Waveform size={22} weight={soundsOpen ? 'fill' : 'bold'} />
           </DockBtn>
         </span>
       )}

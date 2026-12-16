@@ -586,6 +586,9 @@ function undoRoles(s: Store) {
   s.db.exec('DROP TABLE board_strokes');
   s.db.exec('DROP TABLE push_subs');
   s.db.exec('DROP TABLE secrets');
+  s.db.exec('DROP TABLE soundboard');
+  s.db.exec('ALTER TABLE servers DROP COLUMN sounds');
+  s.db.exec('ALTER TABLE members DROP COLUMN entry_sound');
   s.db.exec('DROP TABLE channel_roles');
   s.db.exec('ALTER TABLE channels DROP COLUMN private');
   for (const c of ['seen_by', 'call_by', 'dm_by', 'paused_until']) s.db.exec(`ALTER TABLE users DROP COLUMN ${c}`);

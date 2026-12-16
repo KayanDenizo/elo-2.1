@@ -882,6 +882,26 @@
 .field-hint b {
   color: var(--paper-1);
 }
+/* o link do convite: cabe numa linha, rola de lado se for comprido */
+.invite-code.is-link {
+  margin: 6px 0 10px;
+  padding-left: 14px;
+}
+.invite-code.is-link input {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  outline: 0;
+  background: none;
+  font-size: var(--t-md);
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--paper-1);
+  text-overflow: ellipsis;
+}
+.field-hint b.mono {
+  letter-spacing: 0.08em;
+}
 .modal-foot .foot-left {
   margin-right: auto;
 }
@@ -953,6 +973,63 @@
   .settings-page {
     padding: 40px 28px 80px;
   }
+}
+
+/* sobreposição: o desenho da tela, com a caixinha para arrastar */
+.overlay-map {
+  position: relative;
+  flex: none;
+  width: 260px;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--r-sm);
+  background:
+    repeating-linear-gradient(90deg, var(--hair) 0 1px, transparent 1px 10%) 0 0 / 100% 100%,
+    var(--ink-0);
+  box-shadow: inset 0 0 0 1px var(--hair-2), 0 6px 0 -3px var(--ink-3);
+}
+.overlay-map-box {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: color-mix(in oklab, var(--brand) 22%, var(--ink-2));
+  box-shadow: inset 0 0 0 1px var(--brand);
+  cursor: grab;
+  touch-action: none;
+  transition:
+    left 180ms var(--ease-out),
+    top 180ms var(--ease-out);
+}
+.overlay-map-box.is-dragging {
+  cursor: grabbing;
+  transition: none;
+}
+/* três "pessoas" na caixinha */
+.overlay-map-box i {
+  height: 3px;
+  border-radius: 2px;
+  background: color-mix(in oklab, var(--paper-1) 55%, transparent);
+}
+.overlay-map-box i:nth-child(2) {
+  width: 70%;
+}
+.overlay-map-box i:nth-child(3) {
+  width: 50%;
+}
+.overlay-place-move .corner-pick {
+  width: 96px;
+  padding: 4px;
+  gap: 4px;
+}
+.overlay-place-move .corner-cell {
+  padding: 3px;
+}
+.overlay-place-move .corner-cell i {
+  width: 12px;
+  height: 8px;
 }
 
 /* sobreposição: escolher o canto numa "telinha" */

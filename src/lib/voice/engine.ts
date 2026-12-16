@@ -21,6 +21,7 @@ import { QUALITY, settings, USER_VOLUME_MAX, useSettings, type StreamAudioMode, 
 import { announce } from '../announce.ts';
 import { isTouch } from '../device.ts';
 import { play } from '../sounds.ts';
+import { roomSound, warmServerSounds } from '../serverSounds.ts';
 import { send } from '../socket.ts';
 import { get as getStore, onServerEvent, openChannel, roomName, toast, useStore } from '../store.ts';
 import { startAppAudio, startSpotifyAudio, type AppAudioHandle } from './appAudio.ts';
@@ -327,6 +328,7 @@ class VoiceEngine {
 
     this.callAnswered = false;
     ui({ channelId, serverId: ch?.serverId ?? '', status: 'connecting', micError: null });
+    warmServerSounds(ch?.serverId);
     try {
       await this.startMic();
     } catch (err: any) {
@@ -359,7 +361,7 @@ class VoiceEngine {
     if (this.statsTimer) clearInterval(this.statsTimer);
     this.statsTimer = null;
     this.joinedConfirmed = false;
-    if (withSound) play('selfLeave', this.effectOf(getStore().me?.id));
+    if (withSound) roomSound('selfLeave', getStore().me?.id, state().serverId);
     ui({
       channelId: null,
       serverId: null,
@@ -546,7 +548,7 @@ class VoiceEngine {
     if (!muted && state().deafened) this.setDeafened(false);
     if (this.micTrack) this.micTrack.enabled = !muted;
     ui({ muted });
-    play(muted ? 'mute' : 'unmute');
+    roomSound(muted ? 'mute' : 'unmute', getStore().me?.id, state().serverId);
     this.publish();
   }
 
@@ -560,7 +562,7 @@ class VoiceEngine {
       if (this.micTrack) this.micTrack.enabled = !muted;
       ui({ deafened: false, muted });
     }
-    play(deafened ? 'mute' : 'unmute');
+    roomSound(deafened ? 'mute' : 'unmute', getStore().me?.id, state().serverId);
     this.applyVolumes();
     this.publish();
   }
@@ -1256,7 +1258,7 @@ class VoiceEngine {
       case 'voice.leave':
         if (this.peers.has(e.sessionId)) {
           this.closePeer(e.sessionId);
-          play('leave', this.effectOf(e.userId));
+          roomSound('leave', e.userId, state().serverId);
           announce(`${this.nameOf(e.userId)} saiu da ${getStore().channels[e.channelId] ? 'sala' : 'ligação'}.`, 'voice');
         }
         break;
@@ -1300,7 +1302,7 @@ class VoiceEngine {
         const alone = !Object.values(getStore().voice).some((o) => o.channelId === mine && o.sessionId !== me);
         if (!alone) this.callAnswered = true;
         // ligando: quem toca é o "tuuu" de chamada (lib/calls.ts)
-        if (room || !alone) play('selfJoin', this.effectOf(v.userId));
+        if (room || !alone) roomSound('selfJoin', v.userId, state().serverId);
         announce(room ? `Você entrou na sala ${room.name}.` : alone ? 'Chamando.' : 'Você está na ligação.', 'voice');
         this.publish();
         for (const other of Object.values(getStore().voice)) {
@@ -1314,12 +1316,12 @@ class VoiceEngine {
       this.callAnswered = true;
       if (!this.peers.has(v.sessionId)) {
         this.ensurePeer(v.sessionId, v.userId);
-        play('join', this.effectOf(v.userId));
+        roomSound('join', v.userId, state().serverId);
         announce(`${this.nameOf(v.userId)} entrou na ${v.serverId ? 'sala' : 'ligação'}.`, 'voice');
       }
     } else if (this.peers.has(v.sessionId)) {
       this.closePeer(v.sessionId);
-      play('leave', this.effectOf(v.userId));
+      roomSound('leave', v.userId, state().serverId);
       announce(`${this.nameOf(v.userId)} saiu da sala.`, 'voice');
     }
   }
@@ -1327,11 +1329,6 @@ class VoiceEngine {
   /** Nome para os avisos do leitor de tela. */
   private nameOf(userId: ID | undefined) {
     return roomName(getStore(), userId, 'Alguém');
-  }
-
-  /** O efeito de entrada/saída que a pessoa escolheu no perfil. */
-  private effectOf(userId: ID | undefined) {
-    return (userId && getStore().users[userId]?.voiceEffect) || 'portal';
   }
 }
 

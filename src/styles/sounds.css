@@ -1,0 +1,396 @@
+/* ============================================================================
+   Sons do servidor (Configurações do servidor → Sons) e os efeitos sonoros
+   da sala (o painel que abre pela barra de baixo).
+   ========================================================================== */
+
+/* ------------------------------------------------------------ editor ---- */
+.snd-editor {
+  gap: 26px;
+}
+.snd-part {
+  display: grid;
+  gap: 10px;
+}
+/* legenda: o nome, um fio até a borda e a contagem em mono */
+.snd-legend {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: var(--t-sm);
+  font-weight: 650;
+  color: var(--paper-2);
+}
+.snd-legend i {
+  flex: 1;
+  height: 1px;
+  background: var(--hair);
+}
+.snd-legend b {
+  font: 500 11px/1 var(--font-mono);
+  color: var(--paper-3);
+}
+.snd-part .field-hint {
+  margin: 0;
+}
+
+.snd-rows {
+  display: grid;
+  border-radius: var(--r-md);
+  box-shadow: inset 0 0 0 1px var(--hair);
+  overflow: hidden;
+}
+.snd-row {
+  display: grid;
+  gap: 10px;
+  padding: 10px 12px;
+}
+.snd-rows > .snd-row + .snd-row {
+  border-top: 1px solid var(--hair);
+}
+.snd-row.is-open {
+  background: var(--ink-1);
+}
+.snd-part > .snd-row.is-open {
+  border-radius: var(--r-md);
+  box-shadow: inset 0 0 0 1px var(--hair-2);
+}
+.snd-row-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.snd-play {
+  flex: none;
+}
+.snd-row-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.snd-row-text strong {
+  font-size: var(--t-md);
+  font-weight: 600;
+  color: var(--paper-1);
+}
+.snd-row-text small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-sm);
+  color: var(--paper-3);
+}
+.snd-row-actions {
+  flex: none;
+  display: flex;
+  gap: 6px;
+}
+
+/* a forma do som: barras, com o trecho escolhido aceso */
+.snd-trim {
+  display: grid;
+  gap: 8px;
+}
+.snd-wave {
+  display: block;
+  width: 100%;
+  height: 56px;
+  border-radius: var(--r-sm);
+  background: var(--ink-0);
+  box-shadow: inset 0 0 0 1px var(--hair);
+  touch-action: none;
+}
+.snd-wave.is-movable {
+  cursor: ew-resize;
+}
+.snd-trim-note {
+  margin: 0;
+  font-size: var(--t-sm);
+  color: var(--paper-3);
+}
+.snd-name {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 8px;
+}
+.snd-emoji .input,
+.snd-lib-emoji {
+  text-align: center;
+  font-size: 18px;
+}
+.snd-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.snd-quick button {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-sm);
+  font-size: 17px;
+  line-height: 1;
+}
+.snd-quick button:hover {
+  background: var(--ink-3);
+}
+.snd-quick button.is-on {
+  background: var(--ink-3);
+  box-shadow: inset 0 0 0 1px var(--brand-line);
+}
+
+/* a biblioteca de efeitos */
+.snd-lib {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 6px;
+}
+.snd-lib-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 6px 6px 6px;
+  border-radius: var(--r-md);
+  background: var(--ink-1);
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+.snd-lib-item.is-editing {
+  grid-column: 1 / -1;
+}
+.snd-lib-item.is-editing .input {
+  height: 32px;
+}
+.snd-lib-item.is-editing .snd-lib-emoji {
+  flex: none;
+  width: 52px;
+}
+.snd-lib-play {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-sm);
+  background: var(--ink-3);
+  font-size: 20px;
+  line-height: 1;
+}
+.snd-lib-play svg {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  color: var(--paper-3);
+}
+.snd-lib-play:hover,
+.snd-lib-play.is-playing {
+  background: var(--ink-4);
+}
+.snd-lib-play.is-playing svg {
+  color: var(--brand);
+}
+.snd-lib-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.snd-lib-text strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-md);
+  font-weight: 600;
+}
+.snd-lib-text small {
+  font: 500 11px/1.4 var(--font-mono);
+  color: var(--paper-3);
+}
+
+/* -------------------------------------------- painel na sala de voz ---- */
+.sb-panel {
+  width: min(460px, calc(100% - 24px));
+}
+.sb-head-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+/* as teclas: como os botões de memória de um rádio */
+.sb-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 6px;
+}
+.sb-key {
+  --drop: 3px;
+  position: relative;
+  width: 100%;
+  height: 64px;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  justify-items: center;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 6px 9px;
+  overflow: hidden;
+  border-radius: var(--r-md);
+  background: var(--ink-2);
+  box-shadow:
+    inset 0 0 0 1px var(--hair-2),
+    0 var(--drop) 0 var(--ink-0);
+  transform: translateY(calc(var(--drop) * -1 + 3px));
+  transition:
+    transform 80ms linear,
+    box-shadow 80ms linear,
+    background var(--d-fast);
+}
+.sb-key:hover:not(:disabled) {
+  background: var(--ink-3);
+}
+.sb-key:active:not(:disabled) {
+  --drop: 0px;
+}
+.sb-key:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.sb-emoji {
+  font-size: 22px;
+  line-height: 1;
+}
+.sb-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-xs, 12px);
+  font-weight: 600;
+  color: var(--paper-2);
+}
+.sb-key.is-on {
+  box-shadow:
+    inset 0 0 0 1px var(--brand-line),
+    0 var(--drop) 0 var(--ink-0);
+}
+.sb-key.is-on .sb-name {
+  color: var(--paper-1);
+}
+/* enquanto toca: uma barra corre embaixo pelo tempo do som */
+.sb-run {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 100%;
+  background: var(--brand);
+  transform-origin: left;
+  animation: sb-run var(--dur, 1s) linear forwards;
+}
+@keyframes sb-run {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+.sb-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--hair);
+}
+.sb-hear {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-sm);
+  color: var(--paper-2);
+}
+.sb-hear:hover {
+  background: var(--ink-3);
+  color: var(--paper-1);
+}
+.sb-hear[aria-pressed='true'] {
+  color: var(--signal-text, var(--paper-2));
+}
+.sb-volume {
+  flex: 1;
+  min-width: 0;
+}
+.sb-volume.is-off {
+  opacity: 0.45;
+}
+.sb-entry {
+  display: grid;
+  gap: 6px;
+}
+.sb-entry .input {
+  height: 36px;
+}
+
+/* quem acabou de tocar um efeito: a etiqueta em cima da pessoa */
+.sb-flash {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 20px);
+  padding: 4px 10px 4px 8px;
+  border-radius: 999px;
+  background: var(--ink-1);
+  box-shadow: inset 0 0 0 1px var(--hair-2);
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--paper-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transform: translateX(-50%);
+  animation: sb-flash 2.6s linear forwards;
+  pointer-events: none;
+}
+@keyframes sb-flash {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 4px);
+  }
+  6%,
+  85% {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.reduce-motion .sb-flash,
+.reduce-motion .sb-run {
+  animation-duration: 0s;
+}
+
+@media (max-width: 560px) {
+  .snd-row-head {
+    flex-wrap: wrap;
+  }
+  .snd-row-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .snd-lib {
+    grid-template-columns: 1fr;
+  }
+}

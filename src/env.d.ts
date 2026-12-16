@@ -88,6 +88,8 @@ interface EloDesktopBridge {
   overlayDrag?(phase: 'start' | 'move' | 'end', dx: number, dy: number): void;
   /** A pessoa arrastou a sobreposição (ou voltou ao canto: null). */
   onOverlayMoved?(callback: (pos: EloOverlayPos | null) => void): () => void;
+  /** link de convite aberto fora do app (sintonia://convite/CÓDIGO) */
+  onOpenInvite?(callback: (code: string) => void): () => void;
   onOverlayConfig(callback: (config: EloOverlayConfig & { preview?: boolean; editing?: boolean; custom?: boolean }) => void): () => void;
   onOverlayState(callback: (state: EloOverlayState) => void): () => void;
   onOverlayLevels(callback: (levels: Record<string, number>) => void): () => void;

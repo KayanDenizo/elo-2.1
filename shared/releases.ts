@@ -42,6 +42,21 @@ export const RELEASES: Release[] = [
       },
       {
         kind: 'new',
+        title: 'Efeitos sonoros',
+        text: 'Quem cuida do servidor sobe os sons (até 5 segundos cada). Na sala, o botão de efeitos na barra de baixo toca um deles e todo mundo da sala ouve.',
+      },
+      {
+        kind: 'new',
+        title: 'Os sons do seu servidor',
+        text: 'Troque o som de entrar, sair, mutar e desmutar, e o dos efeitos de entrada, pelo que quiser. Vale para todo mundo do servidor. Cada pessoa ainda pode escolher um efeito sonoro para tocar quando ela entra.',
+      },
+      {
+        kind: 'new',
+        title: 'Convite com link',
+        text: 'O convite agora é um link. Quem clica vê o servidor e entra pelo app ou pelo navegador. Colado no chat, ele vira um cartão com botão de entrar.',
+      },
+      {
+        kind: 'new',
         title: 'Aviso com tudo fechado',
         text: 'Mensagem no privado, alguém te chamando e ligação chegam no celular mesmo com a Sintonia fechada. Ligue em Configurações, Notificações.',
       },
@@ -52,13 +67,13 @@ export const RELEASES: Release[] = [
       },
       {
         kind: 'better',
-        title: 'Janela do tamanho que quiser',
-        text: 'O aplicativo encolhe até o tamanho de um celular, para ficar num canto enquanto você faz outra coisa.',
+        title: 'Cara nova',
+        text: 'O painel virou grafite, uma agulha corre até o canal aberto e o Início é um rádio-relógio, com um rádio de verdade para girar e sintonizar.',
       },
       {
         kind: 'better',
-        title: 'Cara nova',
-        text: 'O painel virou grafite, uma agulha corre até o canal aberto e o Início é um rádio-relógio, com um rádio de verdade para girar e sintonizar.',
+        title: 'Janela do tamanho que quiser',
+        text: 'O aplicativo encolhe até o tamanho de um celular, para ficar num canto enquanto você faz outra coisa.',
       },
       {
         kind: 'better',
@@ -72,35 +87,46 @@ export const RELEASES: Release[] = [
       },
       {
         kind: 'fix',
+        title: 'Mover a sobreposição',
+        text: 'Com Shift + aspas, a caixinha anda com as setas (Ctrl anda mais) e Enter fixa. Nas configurações dá para arrastar ela num desenho da tela.',
+      },
+      {
+        kind: 'fix',
+        title: 'Esc fecha o chat da sala',
+        text: 'Não precisa mais clicar no chat antes: Esc fecha ele de qualquer lugar da sala.',
+      },
+      {
+        kind: 'fix',
         title: 'Tema claro',
         text: 'As iniciais de quem está sem foto e o painel de pedra, papel e tesoura quase sumiam no fundo claro. Agora dá para ler.',
       },
     ],
-    post: `**Sintonia 4.0 · No celular, e de cara nova**
+    post: `**Sintonia 4.0 · No celular, de cara nova e com a sua voz**
+
+**Efeitos sonoros**
+• Quem cuida do servidor sobe os sons em **Configurações do servidor, Sons**: escolhe o arquivo, arrasta até o trecho (5 segundos no máximo) e salva.
+• Na sala, o **botão de efeitos** na barra de baixo toca um deles e **todo mundo da sala ouve**.
+• Cada pessoa pode escolher um deles como **o som de quando ela entra**.
+
+**Os sons do seu servidor**
+• Troque o som de **entrar, sair, mutar e desmutar** e o dos efeitos de entrada pelo que quiser. Vale para todo mundo do servidor; quem preferir os da Sintonia desliga em Notificações.
+
+**Convite com link**
+• O convite virou um **link**: quem clica vê o servidor e entra pelo app ou pelo navegador. No chat, ele vira um cartão com botão de entrar.
 
 **No celular**
-• Abra a Sintonia no navegador do celular e ponha na **tela de início**: vira um app, com a mesma conta.
-• **Arraste para a direita** para voltar, **para a esquerda** numa mensagem para responder, e **segure o dedo** em qualquer coisa para ver as opções.
-• Voz, câmera, ligação, jogos e assistir transmissão funcionam. Só transmitir a tela continua sendo coisa de PC.
-
-**Aviso com tudo fechado**
-• Privado, alguém te chamando e ligação chegam como notificação. Ligue em Configurações, Notificações. Com a Sintonia aberta no PC, o celular fica quieto.
-
-**Cada pessoa é uma estação**
-• O perfil abre do lado, sem escurecer a tela. No alto, um **mostrador de rádio na cor da pessoa**, com a agulha na **frequência que é só dela** (ou o banner). Embaixo, cargos, servidores em comum e desde quando ela está no ar.
+• Abra no navegador do celular e ponha na **tela de início**: vira um app, com a mesma conta. Arraste para voltar e segure o dedo para ver as opções.
+• Privado, chamada e ligação chegam como notificação mesmo com tudo fechado.
 
 **Cara nova**
-• O painel virou **grafite**. Na lista de canais corre uma régua, e **a agulha desliza até o canal aberto**.
-• O **Início é um rádio-relógio**, com **um rádio de verdade** do lado: arraste para girar, rodinha para sintonizar, clique para pular de estação.
-• **Configurações do servidor** com tamanho fixo: a janela não pula mais a cada aba.
-• **Enviar** virou a tecla de transmitir, que acende quando tem o que mandar.
-• **Mutar** é perder o sinal e desligar a chave; **desmutar** é pegar a estação.
-
-**No computador**
-• A janela encolhe até o tamanho de um celular, para caber ao lado do jogo.
+• O painel virou **grafite**, a **agulha desliza até o canal aberto** e o **Início é um rádio-relógio**, com um rádio de verdade para girar.
+• O **perfil** abre do lado, com um mostrador na cor da pessoa e a frequência que é só dela.
+• Enviar virou a tecla de transmitir, e mutar é perder o sinal.
 
 **Consertado**
-• No tema claro, as iniciais e o painel de pedra, papel e tesoura quase sumiam. Agora dá para ler.`,
+• **Sobreposição no jogo**: com Shift + aspas, as **setas** movem a caixinha (Ctrl anda mais) e **Enter** fixa. Também dá para arrastar num desenho da tela nas configurações.
+• **Esc fecha o chat da sala** sem precisar clicar nele antes.
+• No tema claro, as iniciais e o pedra, papel e tesoura voltaram a aparecer.`,
   },
   {
     version: '3.18.1',

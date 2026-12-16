@@ -502,10 +502,11 @@ function ServerMenu({ serverId, done }: { serverId: string; done: () => void }) 
       server: canI(s, serverId, 'manageServer'),
       roles: canI(s, serverId, 'manageRoles'),
       members: canI(s, serverId, 'kick') || canI(s, serverId, 'ban'),
+      sounds: canI(s, serverId, 'manageSounds'),
     })),
   );
   if (!server) return null;
-  const admin = can.channels || can.server || can.roles || can.members;
+  const admin = can.channels || can.server || can.roles || can.members || can.sounds;
   return (
     <>
       {can.invite && <Item onClick={() => (done(), openModal({ kind: 'invite', serverId }))}>Convidar pessoas</Item>}
@@ -524,6 +525,7 @@ function ServerMenu({ serverId, done }: { serverId: string; done: () => void }) 
           <Item onClick={() => (done(), openModal({ kind: 'server-settings', serverId }))}>Configurações do servidor</Item>
           {can.roles && <Item onClick={() => (done(), openModal({ kind: 'server-settings', serverId, tab: 'roles' }))}>Cargos</Item>}
           {can.members && <Item onClick={() => (done(), openModal({ kind: 'server-settings', serverId, tab: 'members' }))}>Membros</Item>}
+          {can.sounds && <Item onClick={() => (done(), openModal({ kind: 'server-settings', serverId, tab: 'sounds' }))}>Sons</Item>}
         </>
       )}
       {!owner && (

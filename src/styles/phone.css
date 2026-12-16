@@ -1117,7 +1117,7 @@
     display: none;
   }
 }
-.phone .invite-code .mono {
+.phone .invite-code:not(.is-link) .mono {
   white-space: nowrap;
   font-size: clamp(18px, 6.6vw, 26px);
   letter-spacing: clamp(0.06em, 0.4vw, 0.16em);

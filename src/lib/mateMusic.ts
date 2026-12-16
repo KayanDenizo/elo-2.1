@@ -33,6 +33,17 @@ export const saveMateMusic = (file: Blob) => run('readwrite', (s) => s.put(file,
 export const loadMateMusic = () => run<Blob | undefined>('readonly', (s) => s.get(KEY)).then((b) => b ?? null).catch(() => null);
 export const removeMateMusic = () => run('readwrite', (s) => s.delete(KEY)).then(() => undefined);
 
+/** Todos os canais num só (a média). */
+function mixDown(buf: AudioBuffer): Float32Array {
+  if (buf.numberOfChannels === 1) return buf.getChannelData(0);
+  const out = new Float32Array(buf.length);
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const d = buf.getChannelData(c);
+    for (let i = 0; i < d.length; i++) out[i]! += d[i]! / buf.numberOfChannels;
+  }
+  return out;
+}
+
 /** Abre um arquivo de música (MP3, M4A, OGG, WAV...). null = não deu para tocar. */
 export async function decodeFile(file: Blob): Promise<AudioBuffer | null> {
   try {
@@ -42,12 +53,15 @@ export async function decodeFile(file: Blob): Promise<AudioBuffer | null> {
   }
 }
 
-/** Recorta `secs` segundos de `start` em diante, num WAV (o servidor só aceita WAV). */
-export function clipWav(buf: AudioBuffer, start: number, secs = 8): Blob {
+/**
+ * Recorta `secs` segundos de `start` em diante, num WAV (o servidor só aceita WAV).
+ * `mono` junta os canais num só: os sons curtos (entrar, efeitos) ficam com metade do tamanho.
+ */
+export function clipWav(buf: AudioBuffer, start: number, secs = 8, mono = false): Blob {
   const rate = buf.sampleRate;
   const from = Math.max(0, Math.floor(start * rate));
   const n = Math.max(0, Math.min(buf.length - from, Math.floor(secs * rate)));
-  const ch = Math.min(2, buf.numberOfChannels);
+  const ch = mono ? 1 : Math.min(2, buf.numberOfChannels);
   const out = new DataView(new ArrayBuffer(44 + n * ch * 2));
   const put = (at: number, text: string) => [...text].forEach((c, i) => out.setUint8(at + i, c.charCodeAt(0)));
   put(0, 'RIFF');
@@ -63,7 +77,7 @@ export function clipWav(buf: AudioBuffer, start: number, secs = 8): Blob {
   out.setUint16(34, 16, true);
   put(36, 'data');
   out.setUint32(40, n * ch * 2, true);
-  const data = Array.from({ length: ch }, (_, i) => buf.getChannelData(i));
+  const data = mono ? [mixDown(buf)] : Array.from({ length: ch }, (_, i) => buf.getChannelData(i));
   let at = 44;
   for (let i = 0; i < n; i++) {
     for (const d of data) {

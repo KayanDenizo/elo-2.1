@@ -1049,6 +1049,81 @@ const CORNERS: { value: 'tl' | 'tr' | 'bl' | 'br'; label: string }[] = [
   { value: 'br', label: 'Baixo, direita' },
 ];
 
+/** Tamanho da sobreposição numa tela Full HD, em fração da tela (a caixinha do desenho). */
+const OV_W = 320 / 1920;
+const OV_H = 302 / 1080;
+const OV_MARGIN = 18 / 1920;
+
+/**
+ * O desenho da tela, com a caixinha da sobreposição para arrastar. Serve sem jogo
+ * aberto, e também para quem joga com o mouse preso no meio da tela. Soltou perto
+ * de um canto, ela encaixa no canto; em outro lugar, fica onde soltou (presa à
+ * borda mais próxima, como quando arrasta na tela de verdade).
+ */
+function OverlayMap() {
+  const s = useSettings();
+  const box = useRef<HTMLDivElement>(null);
+  // onde o mouse pegou a caixinha fica num ref: um arrasto rápido não espera o React redesenhar
+  const grab = useRef<{ dx: number; dy: number } | null>(null);
+  const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
+  const from = (): { x: number; y: number } => {
+    const p = s.overlayPos;
+    if (p) return { x: p.right ? p.x - OV_W : p.x, y: p.bottom ? p.y - OV_H : p.y };
+    const c = s.overlayCorner;
+    return { x: c.endsWith('r') ? 1 - OV_W - OV_MARGIN : OV_MARGIN, y: c.startsWith('b') ? 1 - OV_H - OV_MARGIN * 1.8 : OV_MARGIN * 1.8 };
+  };
+  const at = drag ?? from();
+  const clamp = (n: number, max: number) => Math.min(Math.max(n, 0), max);
+  const place = (e: React.PointerEvent, d: { dx: number; dy: number }) => {
+    const r = box.current!.getBoundingClientRect();
+    return { x: clamp((e.clientX - r.left) / r.width - d.dx, 1 - OV_W), y: clamp((e.clientY - r.top) / r.height - d.dy, 1 - OV_H) };
+  };
+  const drop = (p: { x: number; y: number }) => {
+    const snap = 0.05;
+    const left = p.x < snap;
+    const right = p.x > 1 - OV_W - snap;
+    const top = p.y < snap;
+    const bottom = p.y > 1 - OV_H - snap;
+    if ((left || right) && (top || bottom)) {
+      s.set({ overlayCorner: `${bottom ? 'b' : 't'}${right ? 'r' : 'l'}` as 'tl' | 'tr' | 'bl' | 'br', overlayPos: null });
+      return;
+    }
+    const toRight = p.x + OV_W / 2 > 0.5;
+    const toBottom = p.y + OV_H / 2 > 0.5;
+    s.set({ overlayPos: { x: toRight ? p.x + OV_W : p.x, y: toBottom ? p.y + OV_H : p.y, right: toRight, bottom: toBottom } });
+  };
+  return (
+    <div className="overlay-map" ref={box} aria-hidden="true">
+      <span
+        className={`overlay-map-box${drag ? ' is-dragging' : ''}`}
+        style={{ left: `${at.x * 100}%`, top: `${at.y * 100}%`, width: `${OV_W * 100}%`, height: `${OV_H * 100}%` }}
+        onPointerDown={(e) => {
+          if (e.button !== 0 || !s.overlay) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          const r = box.current!.getBoundingClientRect();
+          const cur = from();
+          grab.current = { dx: (e.clientX - r.left) / r.width - cur.x, dy: (e.clientY - r.top) / r.height - cur.y };
+          setDrag(cur);
+          previewOverlay();
+        }}
+        onPointerMove={(e) => grab.current && setDrag(place(e, grab.current))}
+        onPointerUp={(e) => {
+          const g = grab.current;
+          if (!g) return;
+          grab.current = null;
+          drop(place(e, g));
+          setDrag(null);
+        }}
+        onPointerCancel={() => ((grab.current = null), setDrag(null))}
+      >
+        <i />
+        <i />
+        <i />
+      </span>
+    </div>
+  );
+}
+
 function OverlayPage() {
   const s = useSettings();
   return (
@@ -1072,33 +1147,37 @@ function OverlayPage() {
           </Field>
           <Field label="Lugar na tela">
             <div className="overlay-place">
-              <div className="corner-pick" role="radiogroup" aria-label="Canto da tela">
-                {CORNERS.map((c) => {
-                  const on = !s.overlayPos && s.overlayCorner === c.value;
-                  return (
-                    <button
-                      key={c.value}
-                      role="radio"
-                      aria-checked={on}
-                      aria-label={c.label}
-                      data-tip={c.label}
-                      className={`corner-cell corner-${c.value}${on ? ' is-on' : ''}`}
-                      // Escolher um canto desfaz o lugar arrastado.
-                      onClick={() => s.set({ overlayCorner: c.value, overlayPos: null })}
-                    >
-                      <i />
-                    </button>
-                  );
-                })}
-              </div>
+              <OverlayMap />
               <div className="overlay-place-move">
-                <Button variant="ghost" size="sm" icon={<ArrowsOutCardinal size={16} weight="bold" />} onClick={() => editOverlay()} disabled={!s.overlay}>
-                  Mover
-                </Button>
+                <div className="corner-pick" role="radiogroup" aria-label="Canto da tela">
+                  {CORNERS.map((c) => {
+                    const on = !s.overlayPos && s.overlayCorner === c.value;
+                    return (
+                      <button
+                        key={c.value}
+                        role="radio"
+                        aria-checked={on}
+                        aria-label={c.label}
+                        data-tip={c.label}
+                        className={`corner-cell corner-${c.value}${on ? ' is-on' : ''}`}
+                        // Escolher um canto desfaz o lugar arrastado.
+                        onClick={() => (s.set({ overlayCorner: c.value, overlayPos: null }), previewOverlay())}
+                      >
+                        <i />
+                      </button>
+                    );
+                  })}
+                </div>
                 <p className="field-hint">
-                  {s.overlayPos ? 'Num lugar que você escolheu. ' : ''}
-                  Com o jogo em tela cheia ou em janela sem bordas, aperte <Kbd>Shift</Kbd> + <Kbd>"</Kbd> para arrastar; aperte de novo para fixar. Fora do jogo, use o botão.
+                  Arraste a caixinha no desenho da tela, ou escolha um canto. Ela aparece por uns segundos no lugar novo.
                 </p>
+                <p className="field-hint">
+                  Dentro do jogo: <Kbd>Shift</Kbd> + <Kbd>"</Kbd> liga o modo de mover. Arraste com o mouse ou use as <Kbd>setas</Kbd> (com <Kbd>Ctrl</Kbd> anda mais) e
+                  aperte <Kbd>Enter</Kbd> para fixar.
+                </p>
+                <Button variant="ghost" size="sm" icon={<ArrowsOutCardinal size={16} weight="bold" />} onClick={() => editOverlay()} disabled={!s.overlay}>
+                  Mover na tela de verdade
+                </Button>
               </div>
             </div>
           </Field>
@@ -1230,6 +1309,18 @@ function NotificationsPage() {
         <Switch label="Entradas e saídas na voz" description="Bipe curto quando alguém entra ou sai da sua sala." checked={s.soundJoinLeave} onChange={(v) => (s.set({ soundJoinLeave: v }), v && play('join'))} />
         <Switch label="Mensagens novas" description="Toca quando chega mensagem num canal que você não está olhando." checked={s.soundMessages} onChange={(v) => (s.set({ soundMessages: v }), v && play('message'))} />
         <Switch label="Ligações" description="Toca quando alguém te liga no privado. Em Não perturbe, não toca." checked={s.soundCalls} onChange={(v) => s.set({ soundCalls: v })} />
+      </Block>
+      <Block title="Sons dos servidores">
+        <Switch
+          label="Sons escolhidos pelo servidor"
+          description="Entrar, sair, mutar e desmutar com os sons que cada servidor escolheu. Desligado, você ouve sempre os da Sintonia."
+          checked={s.serverSounds}
+          onChange={(v) => s.set({ serverSounds: v })}
+        />
+        <Switch label="Efeitos sonoros" description="Ouvir os efeitos que as pessoas tocam na sala." checked={s.soundboard} onChange={(v) => s.set({ soundboard: v })} />
+        <div className={`form-stack${s.soundboard ? '' : ' is-disabled'}`}>
+          <Slider label="Volume dos efeitos" value={s.soundboardVolume} onChange={(v) => s.set({ soundboardVolume: v })} />
+        </div>
       </Block>
       <MateMusicBlock />
       <PushBlock />

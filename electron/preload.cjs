@@ -62,6 +62,8 @@ contextBridge.exposeInMainWorld('eloDesktop', {
   overlayResetPos: () => ipcRenderer.send('elo:overlay-reset-pos'),
   overlayDrag: (phase, dx, dy) => ipcRenderer.send('elo:overlay-drag', { phase, dx, dy }),
   onOverlayMoved: (callback) => subscribe('elo:overlay-moved', callback),
+  /** Link de convite aberto fora (sintonia://convite/CÓDIGO): o código. */
+  onOpenInvite: (callback) => subscribe('elo:open-invite', callback),
   onOverlayConfig: (callback) => subscribe('elo:overlay-config', callback),
   onOverlayState: (callback) => subscribe('elo:overlay-state', callback),
   onOverlayLevels: (callback) => subscribe('elo:overlay-levels', callback),

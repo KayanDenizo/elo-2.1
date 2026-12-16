@@ -55,6 +55,15 @@ export function apiBase() {
   return baseUrl;
 }
 
+/** O endereço do servidor da Sintonia (para links que vão para fora, como o de convite). */
+export function publicOrigin() {
+  try {
+    return new URL(baseUrl || location.href).origin;
+  } catch {
+    return location.origin;
+  }
+}
+
 export async function api<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
   let res: Response;
   try {

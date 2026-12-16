@@ -71,7 +71,7 @@ export type Modal =
   | { kind: 'invite'; serverId: ID }
   | { kind: 'create-channel'; serverId: ID; type: ChannelType }
   | { kind: 'edit-channel'; channelId: ID }
-  | { kind: 'server-settings'; serverId: ID; tab?: 'overview' | 'roles' | 'members' | 'bans'; roleId?: ID }
+  | { kind: 'server-settings'; serverId: ID; tab?: 'overview' | 'roles' | 'members' | 'bans' | 'sounds' | 'mate'; roleId?: ID }
   | { kind: 'go-live' }
   | { kind: 'profile'; userId: ID }
   | { kind: 'report'; what: ReportKind; id: ID }
