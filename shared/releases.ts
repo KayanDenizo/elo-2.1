@@ -42,8 +42,33 @@ export const RELEASES: Release[] = [
       },
       {
         kind: 'new',
+        title: 'Reações',
+        text: 'Passe o mouse numa mensagem e reaja com um emoji (no celular, segure o dedo nela). Os que você mais usa ficam à mão.',
+      },
+      {
+        kind: 'new',
+        title: 'Busca nas conversas',
+        text: 'Ctrl+F ou a lupa no alto procura em todos os canais do servidor ou no privado, mesmo sem acento. Filtre por quem mandou, canal, imagem, link, GIF ou recado de voz.',
+      },
+      {
+        kind: 'new',
+        title: 'Recado de voz',
+        text: 'O microfone do lado do campo grava até 3 minutos. Quem recebe vê a forma da onda, pula para qualquer ponto e ouve em 1,5× ou 2×.',
+      },
+      {
+        kind: 'new',
+        title: 'Enquetes',
+        text: 'No + do campo de mensagem (ou com /enquete), faça a pergunta e dê até 10 opções. Depois de votar, o resultado aparece em barras.',
+      },
+      {
+        kind: 'new',
+        title: 'Mensagens fixadas',
+        text: 'Fixe regras, horários e links pelo menu da mensagem. O alfinete no alto do canal ou do privado mostra todas.',
+      },
+      {
+        kind: 'new',
         title: 'Efeitos sonoros',
-        text: 'Quem cuida do servidor sobe os sons (até 5 segundos cada). Na sala, o botão de efeitos na barra de baixo toca um deles e todo mundo da sala ouve.',
+        text: 'Quem cuida do servidor sobe os sons (até 5 segundos cada). Na sala, o botão de efeitos (na barra de baixo ou ao lado de Transmitir) toca um deles e todo mundo da sala ouve.',
       },
       {
         kind: 'new',
@@ -64,6 +89,11 @@ export const RELEASES: Release[] = [
         kind: 'new',
         title: 'Cada pessoa é uma estação',
         text: 'Clique em alguém e o perfil abre do lado, sem cobrir a conversa. No alto, um mostrador de rádio na cor da pessoa, com a agulha na frequência que é só dela.',
+      },
+      {
+        kind: 'better',
+        title: 'Trocar a transmissão sem parar',
+        text: 'Ao vivo, o botão de setas troca a janela ou a tela que vai na transmissão. Quem está assistindo não cai.',
       },
       {
         kind: 'better',
@@ -101,31 +131,36 @@ export const RELEASES: Release[] = [
         text: 'As iniciais de quem está sem foto e o painel de pedra, papel e tesoura quase sumiam no fundo claro. Agora dá para ler.',
       },
     ],
-    post: `**Sintonia 4.0 · No celular, de cara nova e com a sua voz**
+    post: `**Sintonia 4.0 · A maior atualização até agora**
+
+**Conversa**
+• **Reações**: passe o mouse na mensagem (no celular, segure o dedo) e reaja com um emoji.
+• **Busca**: Ctrl+F ou a lupa procura no servidor todo ou no privado, mesmo sem acento. Filtra por pessoa, canal, imagem, link, GIF e recado.
+• **Recado de voz**: o microfone do campo grava até 3 minutos. Dá para pular pela onda e ouvir em 1,5× ou 2×.
+• **Enquetes**: no **+** do campo ou com /enquete. O resultado aparece depois de votar.
+• **Fixadas**: fixe regras e links pelo menu da mensagem; o alfinete no alto mostra todas.
 
 **Efeitos sonoros**
-• Quem cuida do servidor sobe os sons em **Configurações do servidor, Sons**: escolhe o arquivo, arrasta até o trecho (5 segundos no máximo) e salva.
-• Na sala, o **botão de efeitos** na barra de baixo toca um deles e **todo mundo da sala ouve**.
-• Cada pessoa pode escolher um deles como **o som de quando ela entra**.
+• Quem cuida do servidor sobe os sons em **Configurações do servidor, Sons** (até 5 segundos).
+• O **botão de efeitos** fica na barra da sala e ao lado de Transmitir: **todo mundo da sala ouve**.
+• Cada pessoa escolhe um som para quando entra, e o servidor pode trocar os de **entrar, sair, mutar e desmutar**.
 
-**Os sons do seu servidor**
-• Troque o som de **entrar, sair, mutar e desmutar** e o dos efeitos de entrada pelo que quiser. Vale para todo mundo do servidor; quem preferir os da Sintonia desliga em Notificações.
+**Transmissão**
+• Ao vivo, o botão de **setas troca a janela ou a tela** sem parar a transmissão.
 
 **Convite com link**
-• O convite virou um **link**: quem clica vê o servidor e entra pelo app ou pelo navegador. No chat, ele vira um cartão com botão de entrar.
+• Quem clica vê o servidor e entra pelo app ou pelo navegador. No chat, vira um cartão com botão de entrar.
 
 **No celular**
-• Abra no navegador do celular e ponha na **tela de início**: vira um app, com a mesma conta. Arraste para voltar e segure o dedo para ver as opções.
-• Privado, chamada e ligação chegam como notificação mesmo com tudo fechado.
+• Abra no navegador e ponha na **tela de início**: vira um app. Privado e ligação chegam mesmo com tudo fechado.
 
 **Cara nova**
-• O painel virou **grafite**, a **agulha desliza até o canal aberto** e o **Início é um rádio-relógio**, com um rádio de verdade para girar.
-• O **perfil** abre do lado, com um mostrador na cor da pessoa e a frequência que é só dela.
-• Enviar virou a tecla de transmitir, e mutar é perder o sinal.
+• Painel **grafite**, uma **agulha** que corre até o canal aberto e o **Início rádio-relógio**, com um rádio para girar.
+• O **perfil** abre do lado, com a frequência que é só da pessoa.
 
 **Consertado**
-• **Sobreposição no jogo**: com Shift + aspas, as **setas** movem a caixinha (Ctrl anda mais) e **Enter** fixa. Também dá para arrastar num desenho da tela nas configurações.
-• **Esc fecha o chat da sala** sem precisar clicar nele antes.
+• **Sobreposição no jogo**: Shift + aspas, as **setas** movem (Ctrl anda mais) e **Enter** fixa.
+• **Esc fecha o chat da sala** sem clicar nele.
 • No tema claro, as iniciais e o pedra, papel e tesoura voltaram a aparecer.`,
   },
   {
