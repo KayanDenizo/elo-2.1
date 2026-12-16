@@ -20,6 +20,7 @@ import { MessageReactions, openReactionPicker } from './Reactions.tsx';
 import { toggleSearch, useSearchHere } from './Search.tsx';
 import { VoiceNoteButton, VoiceNotePlayer, VoiceRecorderBar } from './VoiceNote.tsx';
 import { useRecorder } from '../../lib/voiceNote.ts';
+import { PinMark, PinsButton } from './Pins.tsx';
 import { quickReactions, toggleReaction } from '../../lib/reactions.ts';
 import { isJumbo } from '../../lib/emoji.ts';
 import { CallLogLine } from '../dm/Call.tsx';
@@ -86,6 +87,7 @@ export function ChatView({ channelId }: { channelId: ID }) {
         )}
         <span className="grow" />
         <SearchButton />
+        <PinsButton />
         <IconButton label={pinned ? 'Desafixar canal' : 'Fixar no topo da lista'} active={pinned} tipSide="bottom" onClick={() => togglePin(channelId)}>
           <PushPin size={19} weight={pinned ? 'fill' : 'bold'} />
         </IconButton>
@@ -417,8 +419,10 @@ const MessageItem = memo(function MessageItem({ message: m, head, fresh, found }
             <time className="msg-time mono" title={fmtFull(m.createdAt)}>
               {m.pending ? 'enviando…' : fmtStamp(m.createdAt)}
             </time>
+            {m.pinned && <PinMark pinned={m.pinned} serverId={serverId} />}
           </header>
         )}
+        {!head && m.pinned && <PinMark pinned={m.pinned} serverId={serverId} loose />}
         {m.reply && <ReplyQuote reply={m.reply} channelId={m.channelId} serverId={serverId} />}
         {editing ? (
           <EditBox message={m} onDone={() => setState({ editing: null })} />

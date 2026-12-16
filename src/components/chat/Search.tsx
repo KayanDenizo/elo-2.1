@@ -15,9 +15,10 @@ import { useDevice } from '../../lib/device.ts';
 import { fmtFull, fmtStamp } from '../../lib/format.ts';
 import { channelsOf, get, nameOf, useStore, type View } from '../../lib/store.ts';
 import { Avatar } from '../ui/index.tsx';
+import { closePins } from './Pins.tsx';
 
 export type SearchScope = { kind: 'server'; id: ID } | { kind: 'dm'; id: ID };
-type Has = '' | 'image' | 'link' | 'gif';
+type Has = '' | 'image' | 'link' | 'gif' | 'voice';
 interface SearchState {
   scope: SearchScope | null;
   /** a última busca (servidor ou conversa): reabrir nela mantém o que estava digitado */
@@ -42,6 +43,7 @@ export function openSearch() {
   const scope = scopeOf(get().view);
   if (!scope) return;
   const key = keyOf(scope);
+  closePins();
   patch(useSearch.getState().last === key ? { scope } : { scope, last: key, q: '', from: '', in: '', has: '' });
   requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.sr-input')?.select());
 }
@@ -103,6 +105,16 @@ function around(text: string, words: string[]) {
 
 // -------------------------------------------------------------- painel ----
 type Page = { messages: Message[]; total: number; hasMore: boolean };
+
+/** "1 imagem", "3 imagens", "recado de voz (0:12)" */
+export function attachmentsLabel(m: Message) {
+  const voice = m.attachments.find((a) => a.mime.startsWith('audio/'));
+  if (voice) {
+    const s = Math.round(voice.seconds ?? 0);
+    return `🎤 recado de voz (${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')})`;
+  }
+  return m.attachments.length === 1 ? '1 imagem' : `${m.attachments.length} imagens`;
+}
 
 export function SearchPanel() {
   const st = useSearch();
@@ -281,6 +293,7 @@ function Filters({ scope }: { scope: SearchScope }) {
           <option value="image">imagem</option>
           <option value="link">link</option>
           <option value="gif">GIF</option>
+          <option value="voice">recado de voz</option>
         </select>
       </label>
     </div>
@@ -311,7 +324,7 @@ function Result({ m, words, serverId, narrow }: { m: Message; words: string[]; s
           <b style={{ color: author?.accent }}>{name}</b>
         </span>
         {text && <span className="sr-text">{marked(around(text, words), words)}</span>}
-        {m.attachments.length > 0 && <span className="sr-extra mono">{m.attachments.length === 1 ? '1 imagem' : `${m.attachments.length} imagens`}</span>}
+        {m.attachments.length > 0 && <span className="sr-extra mono">{attachmentsLabel(m)}</span>}
       </button>
     </li>
   );

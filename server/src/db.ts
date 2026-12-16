@@ -451,6 +451,25 @@ const MIGRATIONS: string[] = [
   ALTER TABLE attachments ADD COLUMN seconds REAL;
   ALTER TABLE attachments ADD COLUMN peaks TEXT;
   `,
+
+  // v18 (4.0): mensagens fixadas. scope = o canal ou a conversa privada (os
+  // ids das mensagens não se repetem entre as duas tabelas). Apagou a
+  // mensagem, sai das fixadas junto.
+  `
+  CREATE TABLE pins (
+    message_id TEXT PRIMARY KEY,
+    scope_id TEXT NOT NULL,
+    pinned_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    pinned_at INTEGER NOT NULL
+  );
+  CREATE INDEX pins_scope ON pins(scope_id, pinned_at);
+  CREATE TRIGGER messages_pins_gone AFTER DELETE ON messages BEGIN
+    DELETE FROM pins WHERE message_id = OLD.id;
+  END;
+  CREATE TRIGGER dm_messages_pins_gone AFTER DELETE ON dm_messages BEGIN
+    DELETE FROM pins WHERE message_id = OLD.id;
+  END;
+  `,
 ];
 
 /** Um aparelho que pediu para ser avisado com a Sintonia fechada. */
@@ -1647,7 +1666,40 @@ export class Store {
   }
   /** Imagens, o começo da mensagem respondida e as reações. */
   private dress(messages: Message[], table: 'messages' | 'dm_messages'): Message[] {
-    return this.withReactions(this.withReplies(this.withAttachments(messages), table));
+    return this.withPins(this.withReactions(this.withReplies(this.withAttachments(messages), table)));
+  }
+  private withPins(messages: Message[]): Message[] {
+    if (!messages.length) return messages;
+    const rows = this.all<{ message_id: string; pinned_by: string | null; pinned_at: number }>(
+      `SELECT message_id, pinned_by, pinned_at FROM pins WHERE message_id IN (${messages.map(() => '?').join(',')})`,
+      ...messages.map((m) => m.id),
+    );
+    if (!rows.length) return messages;
+    const by = new Map(rows.map((r) => [r.message_id, { by: r.pinned_by, at: r.pinned_at }]));
+    for (const m of messages) {
+      const p = by.get(m.id);
+      if (p) m.pinned = p;
+    }
+    return messages;
+  }
+  /** Fixa ou desafixa. false = já tem o máximo de fixadas aqui. */
+  pinMessage(messageId: string, scopeId: string, userId: string, on: boolean): boolean {
+    if (!on) {
+      this.run('DELETE FROM pins WHERE message_id = ?', messageId);
+      return true;
+    }
+    return this.tx(() => {
+      if (this.get('SELECT 1 FROM pins WHERE message_id = ?', messageId)) return true;
+      const n = Number(this.get<{ n: number }>('SELECT COUNT(*) AS n FROM pins WHERE scope_id = ?', scopeId)!.n);
+      if (n >= LIMITS.pinsPerChannel) return false;
+      this.run('INSERT INTO pins (message_id, scope_id, pinned_by, pinned_at) VALUES (?,?,?,?)', messageId, scopeId, userId, Date.now());
+      return true;
+    });
+  }
+  /** As fixadas de um canal ou conversa, da fixada por último para a primeira. */
+  pinned(scopeId: string, table: 'messages' | 'dm_messages'): Message[] {
+    const rows = this.all(`SELECT m.* FROM ${table} m JOIN pins p ON p.message_id = m.id WHERE p.scope_id = ? ORDER BY p.pinned_at DESC, m.id DESC`, scopeId);
+    return this.dress(rows.map(table === 'messages' ? toMessage : toDmMessage), table);
   }
   private withReactions(messages: Message[]): Message[] {
     if (!messages.length) return messages;

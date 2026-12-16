@@ -38,6 +38,8 @@ export const LIMITS = {
   voicePerChannel: 8,
   /** imagem enviada no chat (depois de o app comprimir) */
   attachmentBytesMax: 8 * 1024 * 1024,
+  /** mensagens fixadas por canal ou conversa */
+  pinsPerChannel: 50,
   /** recado de voz: até 3 minutos (Opus a 32 kbps dá uns 700 KB) */
   voiceSeconds: 180,
   voiceBytesMax: 3 * 1024 * 1024,
@@ -420,9 +422,17 @@ export interface Message {
   roll?: ChatRoll;
   /** reações, na ordem em que o primeiro de cada emoji chegou (servidor antigo não manda) */
   reactions?: Reaction[];
+  /** fixada no canal ou na conversa */
+  pinned?: Pinned;
 }
 
 /** Um emoji na mensagem e quem reagiu com ele, do primeiro ao último. */
+export interface Pinned {
+  /** quem fixou (null = a conta não existe mais) */
+  by: ID | null;
+  at: number;
+}
+
 export interface Reaction {
   emoji: string;
   users: ID[];

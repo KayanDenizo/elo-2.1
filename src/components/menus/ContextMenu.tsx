@@ -16,6 +16,7 @@ import { moveToRoom, nudge, sectionOf, siblings } from '../../lib/order.ts';
 import { callThread, get, markRead, nameOf, openChannel, openMenu, openModal, setState, setVoiceChat, toast, useStore, channelsOf, type ContextMenuState } from '../../lib/store.ts';
 import { startReply } from '../chat/Reply.tsx';
 import { openReactionPicker } from '../chat/Reactions.tsx';
+import { canPin, setPinned } from '../chat/Pins.tsx';
 import { quickReactions, toggleReaction } from '../../lib/reactions.ts';
 import { useVoice } from '../../lib/voice/engine.ts';
 import { Avatar, ServerIcon, UserVolumeSlider } from '../ui/index.tsx';
@@ -382,6 +383,9 @@ function MessageMenu({ messageId, done }: { messageId: string; done: () => void 
         >
           Editar mensagem
         </Item>
+      )}
+      {canPin(s, msg) && (
+        <Item onClick={() => (done(), void setPinned(msg, !msg.pinned))}>{msg.pinned ? 'Desafixar mensagem' : 'Fixar mensagem'}</Item>
       )}
       <Item
         onClick={() => {

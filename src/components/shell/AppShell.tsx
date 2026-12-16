@@ -5,6 +5,7 @@ import { usePresence } from '../../lib/motion.ts';
 import { goBack, inPage, openServer, rememberedServer, setState, useStore, type View } from '../../lib/store.ts';
 import { ChatView } from '../chat/ChatView.tsx';
 import { closeSearch, openSearch, scopeOf, SearchPanel, useSearchHere } from '../chat/Search.tsx';
+import { closePins, PinsPanel, usePinsHere } from '../chat/Pins.tsx';
 import { DmView } from '../dm/DmView.tsx';
 import { HomeView } from '../home/HomeView.tsx';
 import { PaneGrip, usePaneStyle } from '../ui/PaneGrip.tsx';
@@ -52,7 +53,9 @@ export function AppShell() {
   const hasMembers = view.kind === 'server' && channel?.type !== 'voice';
   // a busca aberta ocupa o lugar dos membros (ou vira gaveta, em tela estreita)
   const searching = useSearchHere();
-  const beside = ((hasMembers && memberList) || searching) && !narrow;
+  const pinsOpen = usePinsHere();
+  const side = searching ? 'search' : pinsOpen ? 'pins' : null;
+  const beside = ((hasMembers && memberList) || side) && !narrow;
 
   // Ctrl+F: busca no servidor ou na conversa aberta
   useEffect(() => {
@@ -77,9 +80,9 @@ export function AppShell() {
           <Page view={page.item} />
         </main>
       )}
-      {beside && (searching ? <SearchPanel /> : view.kind === 'server' && <MemberList serverId={view.serverId} />)}
+      {beside && (side === 'search' ? <SearchPanel /> : side === 'pins' ? <PinsPanel /> : view.kind === 'server' && <MemberList serverId={view.serverId} />)}
       {hasMembers && narrow && <MembersDrawer serverId={view.serverId} />}
-      {searching && narrow && <SearchDrawer />}
+      {side && narrow && <SideDrawer side={side} />}
       {!phone && <PaneGrip pane="sidebar" label="Largura da lista de canais" />}
       {beside && <PaneGrip pane="members" label="Largura da lista de membros" />}
     </div>
@@ -111,16 +114,16 @@ function Page({ view }: { view: View }) {
   );
 }
 
-/** A busca em tela estreita: entra pela direita, por cima. */
-function SearchDrawer() {
+/** A busca ou as fixadas em tela estreita: entram pela direita, por cima. */
+function SideDrawer({ side }: { side: 'search' | 'pins' }) {
   const { item, leaving } = usePresence(true, PAGE_MS);
   const ref = useRef<HTMLDivElement>(null);
-  useDismiss(ref, true, closeSearch);
+  useDismiss(ref, true, side === 'search' ? closeSearch : closePins);
   if (!item) return null;
   return (
     <div className={`drawer${leaving ? ' is-leaving' : ''}`}>
-      <div ref={ref} className="drawer-panel is-search" role="dialog" aria-label="Busca" data-swipe-back>
-        <SearchPanel />
+      <div ref={ref} className="drawer-panel is-search" role="dialog" aria-label={side === 'search' ? 'Busca' : 'Mensagens fixadas'} data-swipe-back>
+        {side === 'search' ? <SearchPanel /> : <PinsPanel />}
       </div>
     </div>
   );

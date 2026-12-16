@@ -586,6 +586,8 @@ function undoRoles(s: Store) {
   }
   for (const t of ['messages_reactions_gone', 'dm_messages_reactions_gone']) s.db.exec(`DROP TRIGGER ${t}`);
   s.db.exec('DROP TABLE reactions');
+  for (const t of ['messages', 'dm_messages']) s.db.exec(`DROP TRIGGER ${t}_pins_gone`);
+  s.db.exec('DROP TABLE pins');
   for (const c of ['seconds', 'peaks']) s.db.exec(`ALTER TABLE attachments DROP COLUMN ${c}`);
   for (const c of ['chess_elo', 'chess_rated', 'first_wave_off']) s.db.exec(`ALTER TABLE users DROP COLUMN ${c}`);
   for (const c of ['mate_music', 'mate_image', 'mate_wall', 'mate_shot3', 'mate_shot4']) s.db.exec(`ALTER TABLE servers DROP COLUMN ${c}`);

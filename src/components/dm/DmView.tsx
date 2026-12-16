@@ -11,6 +11,7 @@ import { setBlocked } from '../../lib/safety.ts';
 import { get, markRead, openModal, setState, takeUnreadMarker, useStore } from '../../lib/store.ts';
 import { DropOverlay, useImageDrop } from '../chat/Attachments.tsx';
 import { Composer, MessageList, SearchButton } from '../chat/ChatView.tsx';
+import { PinsButton } from '../chat/Pins.tsx';
 import { HeadNews } from '../shell/WhatsNew.tsx';
 import { Avatar, Button } from '../ui/index.tsx';
 import { BackButton } from '../shell/BackButton.tsx';
@@ -62,6 +63,7 @@ export function DmView({ threadId }: { threadId: ID }) {
         )}
         <span className="grow" />
         <SearchButton />
+        <PinsButton />
         {!blocked && <CallButton userId={thread.userId} threadId={threadId} />}
         <HeadNews />
       </header>

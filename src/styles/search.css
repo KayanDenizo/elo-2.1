@@ -132,6 +132,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 4px 8px 16px;
 }
 .sr-empty {
@@ -230,4 +231,76 @@
 .sr-more:hover:not(:disabled) {
   background: var(--ink-3);
   color: var(--paper-1);
+}
+
+/* ----------------------------------------------------------- fixadas ---- */
+.pins-head {
+  gap: 8px;
+  padding: 12px 10px 10px 14px;
+}
+.pins-icon {
+  flex: none;
+  color: var(--brand);
+}
+.pins-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--t-sm);
+  font-weight: 700;
+  color: var(--paper-1);
+}
+.pins-where {
+  font-weight: 500;
+  color: var(--paper-3);
+}
+.pins-empty b {
+  color: var(--paper-1);
+}
+.pin-li {
+  position: relative;
+}
+.pin-li .sr-item {
+  padding-right: 34px;
+}
+.pin-li .sr-meta .sr-who {
+  min-width: 0;
+}
+.pin-li .sr-meta .sr-who b {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pin-off {
+  position: absolute;
+  top: 5px;
+  right: 4px;
+  width: 26px;
+  height: 26px;
+  opacity: 0;
+}
+.pin-li:hover .pin-off,
+.pin-off:focus-visible,
+.touch .pin-off {
+  opacity: 1;
+}
+.pin-off:hover {
+  color: var(--signal-text);
+}
+/* a marquinha na mensagem */
+.msg-pin {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 6px;
+  font-family: var(--font-mono);
+  font-size: var(--t-micro);
+  color: var(--brand);
+  vertical-align: 1px;
+}
+.msg-pin.is-loose {
+  display: flex;
+  margin: 2px 0 0;
 }

@@ -1475,6 +1475,45 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     return { fresh: () => store.dmMessage(id)!, tell: (message: Message) => hub.toUsers([meId, t.userId], { t: 'message.update', message }) };
   }
 
+  // ----------------------------------------------------------- fixadas ---
+  /** No servidor fixa quem pode apagar mensagens dos outros; na conversa privada, os dois. */
+  function pinTarget(id: string, meId: string) {
+    const msg = store.message(id);
+    if (msg) {
+      const { ch } = requireChannel(msg.channelId, meId, 'manageMessages');
+      return { scope: ch.id, fresh: () => store.message(id)!, tell: (message: Message) => hub.toChannel(ch.id, { t: 'message.update', message }) };
+    }
+    const dm = store.dmMessage(id);
+    if (!dm) fail(404, 'not_found', 'Essa mensagem não existe mais.');
+    const t = requireDm(dm!.channelId, meId);
+    refuseBlocked(meId, t.userId);
+    return { scope: t.id, fresh: () => store.dmMessage(id)!, tell: (message: Message) => hub.toUsers([meId, t.userId], { t: 'message.update', message }) };
+  }
+  for (const on of [true, false]) {
+    app[on ? 'put' : 'delete']('/messages/:id/pin', (c) => {
+      const me = c.get('user');
+      if (!allow(`pin:${me.id}`, 12, 1)) fail(429, 'slow_down', 'Calma! Muitas fixadas de uma vez.');
+      const target = pinTarget(c.req.param('id'), me.id);
+      if (on && target.fresh().call) fail(400, 'invalid', 'Não dá para fixar o registro de uma ligação.');
+      if (!store.pinMessage(c.req.param('id'), target.scope, me.id, on)) {
+        fail(400, 'too_many', `Este canal já tem ${LIMITS.pinsPerChannel} mensagens fixadas. Desafixe alguma antes.`);
+      }
+      const message = target.fresh();
+      target.tell(message);
+      return c.json(message);
+    });
+  }
+  app.get('/channels/:id/pins', (c) => {
+    const me = c.get('user');
+    const { ch } = requireChannel(c.req.param('id'), me.id);
+    return c.json(store.pinned(ch.id, 'messages'));
+  });
+  app.get('/dms/:id/pins', (c) => {
+    const me = c.get('user');
+    const t = requireDm(c.req.param('id'), me.id);
+    return c.json(store.pinned(t.id, 'dm_messages'));
+  });
+
   for (const on of [true, false]) {
     app[on ? 'put' : 'delete']('/messages/:id/reactions/:emoji', (c) => {
       const me = c.get('user');

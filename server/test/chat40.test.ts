@@ -193,3 +193,49 @@ test('recado de voz: formatos de áudio, duração, forma da onda e a resposta',
   const found = (await call('GET', `/servers/${text.serverId}/search?has=voice`, undefined, dona.token)).json;
   assert.deepEqual(found.messages.map((m: any) => m.id), [msg.id]);
 });
+
+test('fixadas: quem pode, a lista, o limite, apagar tira junto e na conversa privada', async () => {
+  const { dona, ana, text } = await group();
+  const pin = (id: string, token: string, on = true) => call(on ? 'PUT' : 'DELETE', `/messages/${id}/pin`, undefined, token);
+  const a = (await call('POST', `/channels/${text.id}/messages`, { content: 'regras: sem spoiler' }, dona.token)).json;
+  const b = (await call('POST', `/channels/${text.id}/messages`, { content: 'sexta 21h' }, ana.token)).json;
+
+  // membro sem cargo não fixa; a dona fixa
+  assert.equal((await pin(a.id, ana.token)).status, 403);
+  let r = await pin(a.id, dona.token);
+  assert.equal(r.status, 200);
+  assert.equal(r.json.pinned.by, dona.user.id);
+  await pin(b.id, dona.token);
+  assert.equal((await pin(b.id, dona.token)).status, 200, 'fixar de novo não muda nada');
+  // a lista vem da fixada por último para a primeira, e todo mundo vê
+  let list = (await call('GET', `/channels/${text.id}/pins`, undefined, ana.token)).json;
+  assert.deepEqual(list.map((m: any) => m.id), [b.id, a.id]);
+  // a mensagem já chega marcada no histórico
+  const page = (await call('GET', `/channels/${text.id}/messages`, undefined, ana.token)).json;
+  assert.ok(page.messages.find((m: any) => m.id === a.id).pinned);
+
+  // desafixar e apagar tiram da lista
+  await pin(a.id, dona.token, false);
+  await call('DELETE', `/messages/${b.id}`, undefined, ana.token);
+  list = (await call('GET', `/channels/${text.id}/pins`, undefined, dona.token)).json;
+  assert.deepEqual(list, []);
+
+  // limite por canal
+  for (let i = 0; i < LIMITS.pinsPerChannel; i++) {
+    const m = (await call('POST', `/channels/${text.id}/messages`, { content: `n${i}` }, dona.token)).json;
+    assert.equal((await pin(m.id, dona.token)).status, 200);
+  }
+  const extra = (await call('POST', `/channels/${text.id}/messages`, { content: 'uma a mais' }, dona.token)).json;
+  assert.equal((await pin(extra.id, dona.token)).status, 400);
+
+  // quem não está no servidor não vê
+  const fora = await person();
+  assert.equal((await call('GET', `/channels/${text.id}/pins`, undefined, fora.token)).status, 404);
+
+  // privado: os dois fixam
+  const dm = (await call('POST', '/dms', { userId: ana.user.id }, dona.token)).json;
+  const d = (await call('POST', `/dms/${dm.id}/messages`, { content: 'endereço da festa' }, dona.token)).json;
+  assert.equal((await pin(d.id, ana.token)).status, 200);
+  assert.deepEqual((await call('GET', `/dms/${dm.id}/pins`, undefined, dona.token)).json.map((m: any) => m.id), [d.id]);
+  assert.equal((await call('GET', `/dms/${dm.id}/pins`, undefined, fora.token)).status, 404);
+});
