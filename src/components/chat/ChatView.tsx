@@ -1,4 +1,4 @@
-import { ArrowBendUpLeft, ArrowDown, ArrowElbowDownLeft, Flag, Hash, LockSimple, Megaphone, PencilSimple, PushPin, Smiley, Trash, UsersThree } from '@phosphor-icons/react';
+import { ArrowBendUpLeft, ArrowDown, ArrowElbowDownLeft, Flag, Hash, LockSimple, MagnifyingGlass, Megaphone, PencilSimple, PushPin, Smiley, Trash, UsersThree } from '@phosphor-icons/react';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { LIMITS, type Gif, type ID } from '../../../shared/protocol.ts';
@@ -17,6 +17,7 @@ import { pickImages } from '../../lib/image.ts';
 import { renderMarkdown } from './markdown.tsx';
 import { MessageInvites } from './InviteCard.tsx';
 import { MessageReactions, openReactionPicker } from './Reactions.tsx';
+import { toggleSearch, useSearchHere } from './Search.tsx';
 import { quickReactions, toggleReaction } from '../../lib/reactions.ts';
 import { isJumbo } from '../../lib/emoji.ts';
 import { CallLogLine } from '../dm/Call.tsx';
@@ -82,6 +83,7 @@ export function ChatView({ channelId }: { channelId: ID }) {
           </>
         )}
         <span className="grow" />
+        <SearchButton />
         <IconButton label={pinned ? 'Desafixar canal' : 'Fixar no topo da lista'} active={pinned} tipSide="bottom" onClick={() => togglePin(channelId)}>
           <PushPin size={19} weight={pinned ? 'fill' : 'bold'} />
         </IconButton>
@@ -98,6 +100,16 @@ export function ChatView({ channelId }: { channelId: ID }) {
       <MessageList channelId={channelId} marker={marker} />
       <Composer channelId={channelId} channelName={channel.name} />
     </div>
+  );
+}
+
+/** A lupa do topo: abre e fecha a busca do servidor (ou da conversa). */
+export function SearchButton() {
+  const on = useSearchHere();
+  return (
+    <IconButton label={on ? 'Fechar a busca' : 'Buscar mensagens (Ctrl+F)'} active={on} tipSide="bottom" onClick={toggleSearch}>
+      <MagnifyingGlass size={19} weight="bold" />
+    </IconButton>
   );
 }
 

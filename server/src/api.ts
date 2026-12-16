@@ -1395,6 +1395,41 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     return c.json({ ok: true });
   });
 
+  // ------------------------------------------------------------- busca ---
+  /** Os filtros da busca, iguais para servidor e privado. */
+  function searchOpts(c: Context, meId: string) {
+    if (!allow(`search:${meId}`, 12, 2)) fail(429, 'slow_down', 'Calma! Muitas buscas de uma vez.');
+    const q = (c.req.query('q') ?? '').slice(0, 200);
+    const kind = c.req.query('has');
+    const has: 'image' | 'link' | 'gif' | null = kind === 'image' || kind === 'link' || kind === 'gif' ? kind : null;
+    const opt = {
+      q,
+      from: c.req.query('from') || null,
+      has,
+      before: c.req.query('before') || null,
+      limit: Math.min(50, Math.max(1, Number(c.req.query('limit')) || 25)),
+    };
+    if (!q.trim() && !opt.from && !opt.has) fail(400, 'invalid', 'Digite o que procurar.');
+    return opt;
+  }
+
+  app.get('/servers/:id/search', (c) => {
+    const me = c.get('user');
+    const serverId = c.req.param('id');
+    requireMember(serverId, me.id);
+    const opt = searchOpts(c, me.id);
+    const seen = store.channelsFor(serverId, me.id).map((ch) => ch.id);
+    const only = c.req.query('in');
+    const ids = only ? seen.filter((id) => id === only) : seen;
+    return c.json(store.search({ table: 'messages', ids }, opt));
+  });
+
+  app.get('/dms/:id/search', (c) => {
+    const me = c.get('user');
+    const t = requireDm(c.req.param('id'), me.id);
+    return c.json(store.search({ table: 'dm_messages', ids: [t.id] }, searchOpts(c, me.id)));
+  });
+
   // ----------------------------------------------------------- reações ---
   /** Um emoji só (com tom de pele, bandeira, família…), nada de texto. */
   const EMOJI = /^[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Component}\u200d\ufe0f\u20e3]+$/u;

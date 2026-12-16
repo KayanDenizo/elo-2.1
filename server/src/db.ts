@@ -414,6 +414,36 @@ const MIGRATIONS: string[] = [
     DELETE FROM reactions WHERE message_id = OLD.id;
   END;
   `,
+
+  // v16 (4.0): busca. Índice de palavras (sem acento: "voce" acha "você") das
+  // mensagens de canal e do privado, que acompanha cada mensagem nova, editada
+  // ou apagada. Aponta para o rowid: não rodar VACUUM sem um 'rebuild' depois.
+  `
+  CREATE VIRTUAL TABLE messages_fts USING fts5(content, content='messages', content_rowid='rowid', tokenize='unicode61 remove_diacritics 2');
+  CREATE TRIGGER messages_fts_add AFTER INSERT ON messages BEGIN
+    INSERT INTO messages_fts (rowid, content) VALUES (new.rowid, new.content);
+  END;
+  CREATE TRIGGER messages_fts_del AFTER DELETE ON messages BEGIN
+    INSERT INTO messages_fts (messages_fts, rowid, content) VALUES ('delete', old.rowid, old.content);
+  END;
+  CREATE TRIGGER messages_fts_edit AFTER UPDATE OF content ON messages BEGIN
+    INSERT INTO messages_fts (messages_fts, rowid, content) VALUES ('delete', old.rowid, old.content);
+    INSERT INTO messages_fts (rowid, content) VALUES (new.rowid, new.content);
+  END;
+  INSERT INTO messages_fts (messages_fts) VALUES ('rebuild');
+  CREATE VIRTUAL TABLE dm_messages_fts USING fts5(content, content='dm_messages', content_rowid='rowid', tokenize='unicode61 remove_diacritics 2');
+  CREATE TRIGGER dm_messages_fts_add AFTER INSERT ON dm_messages BEGIN
+    INSERT INTO dm_messages_fts (rowid, content) VALUES (new.rowid, new.content);
+  END;
+  CREATE TRIGGER dm_messages_fts_del AFTER DELETE ON dm_messages BEGIN
+    INSERT INTO dm_messages_fts (dm_messages_fts, rowid, content) VALUES ('delete', old.rowid, old.content);
+  END;
+  CREATE TRIGGER dm_messages_fts_edit AFTER UPDATE OF content ON dm_messages BEGIN
+    INSERT INTO dm_messages_fts (dm_messages_fts, rowid, content) VALUES ('delete', old.rowid, old.content);
+    INSERT INTO dm_messages_fts (rowid, content) VALUES (new.rowid, new.content);
+  END;
+  INSERT INTO dm_messages_fts (dm_messages_fts) VALUES ('rebuild');
+  `,
 ];
 
 /** Um aparelho que pediu para ser avisado com a Sintonia fechada. */
@@ -596,6 +626,19 @@ function parseExtra(raw: unknown): Pick<Message, 'gif' | 'call' | 'reply'> {
   } catch {
     return {};
   }
+}
+
+/**
+ * O que a pessoa digitou vira uma busca do índice: cada palavra precisa estar
+ * (em qualquer ordem) e a palavra pode ser só o começo ("jog" acha "jogar").
+ */
+export function ftsQuery(text: string): string {
+  const words = text
+    .normalize('NFC')
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+    .slice(0, 12);
+  return words.map((w) => `"${w}"*`).join(' ');
 }
 
 const toMessage = (r: Row): Message => {
@@ -1612,6 +1655,38 @@ export class Store {
       if (list) m.reactions = [...list].map(([emoji, users]) => ({ emoji, users }));
     }
     return messages;
+  }
+  /**
+   * Busca no texto das mensagens de `scope` (canais visíveis ou uma conversa),
+   * da mais nova para a mais antiga. `q` vazio com filtro também vale.
+   */
+  search(
+    scope: { table: 'messages' | 'dm_messages'; ids: string[] },
+    opt: { q: string; from?: string | null; has?: 'image' | 'link' | 'gif' | null; before?: string | null; limit: number },
+  ): { messages: Message[]; total: number; hasMore: boolean } {
+    if (!scope.ids.length) return { messages: [], total: 0, hasMore: false };
+    const column = scope.table === 'messages' ? 'channel_id' : 'thread_id';
+    const where = [`m.${column} IN (${scope.ids.map(() => '?').join(',')})`];
+    const args: (string | number)[] = [...scope.ids];
+    const words = ftsQuery(opt.q);
+    if (words) {
+      where.push(`m.rowid IN (SELECT rowid FROM ${scope.table}_fts WHERE ${scope.table}_fts MATCH ?)`);
+      args.push(words);
+    }
+    if (opt.from) {
+      where.push('m.author_id = ?');
+      args.push(opt.from);
+    }
+    if (opt.has === 'image') where.push('EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = m.id)');
+    if (opt.has === 'link') where.push(`(m.content LIKE '%http://%' OR m.content LIKE '%https://%')`);
+    if (opt.has === 'gif') where.push(`json_extract(m.extra, '$.gif') IS NOT NULL`);
+    // registro de ligação não é conversa
+    where.push(`json_extract(m.extra, '$.call') IS NULL`);
+    const sql = `FROM ${scope.table} m WHERE ${where.join(' AND ')}`;
+    const total = Number(this.get(`SELECT COUNT(*) AS n ${sql}`, ...args)!.n);
+    const rows = this.all(`SELECT m.* ${sql}${opt.before ? ' AND m.id < ?' : ''} ORDER BY m.id DESC LIMIT ?`, ...args, ...(opt.before ? [opt.before] : []), opt.limit + 1);
+    const map = scope.table === 'messages' ? toMessage : toDmMessage;
+    return { messages: this.dress(rows.slice(0, opt.limit).map(map), scope.table), total, hasMore: rows.length > opt.limit };
   }
   /**
    * Liga ou desliga a minha reação. Devolve false se o emoji seria novo e a

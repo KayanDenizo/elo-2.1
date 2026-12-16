@@ -4,6 +4,7 @@ import { useDevice } from '../../lib/device.ts';
 import { usePresence } from '../../lib/motion.ts';
 import { goBack, inPage, openServer, rememberedServer, setState, useStore, type View } from '../../lib/store.ts';
 import { ChatView } from '../chat/ChatView.tsx';
+import { closeSearch, openSearch, scopeOf, SearchPanel, useSearchHere } from '../chat/Search.tsx';
 import { DmView } from '../dm/DmView.tsx';
 import { HomeView } from '../home/HomeView.tsx';
 import { PaneGrip, usePaneStyle } from '../ui/PaneGrip.tsx';
@@ -49,7 +50,21 @@ export function AppShell() {
 
   const channel = useStore((s) => (view.kind === 'server' && view.channelId ? s.channels[view.channelId] : null));
   const hasMembers = view.kind === 'server' && channel?.type !== 'voice';
-  const beside = hasMembers && memberList && !narrow;
+  // a busca aberta ocupa o lugar dos membros (ou vira gaveta, em tela estreita)
+  const searching = useSearchHere();
+  const beside = ((hasMembers && memberList) || searching) && !narrow;
+
+  // Ctrl+F: busca no servidor ou na conversa aberta
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'f') return;
+      if (!scopeOf(useStore.getState().view)) return;
+      e.preventDefault();
+      openSearch();
+    };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
+  }, []);
   const panes = usePaneStyle();
 
   return (
@@ -62,8 +77,9 @@ export function AppShell() {
           <Page view={page.item} />
         </main>
       )}
-      {beside && <MemberList serverId={view.serverId} />}
+      {beside && (searching ? <SearchPanel /> : view.kind === 'server' && <MemberList serverId={view.serverId} />)}
       {hasMembers && narrow && <MembersDrawer serverId={view.serverId} />}
+      {searching && narrow && <SearchDrawer />}
       {!phone && <PaneGrip pane="sidebar" label="Largura da lista de canais" />}
       {beside && <PaneGrip pane="members" label="Largura da lista de membros" />}
     </div>
@@ -91,6 +107,21 @@ function Page({ view }: { view: View }) {
           <p>Esse servidor ainda não tem canal de texto.</p>
         </div>
       )}
+    </div>
+  );
+}
+
+/** A busca em tela estreita: entra pela direita, por cima. */
+function SearchDrawer() {
+  const { item, leaving } = usePresence(true, PAGE_MS);
+  const ref = useRef<HTMLDivElement>(null);
+  useDismiss(ref, true, closeSearch);
+  if (!item) return null;
+  return (
+    <div className={`drawer${leaving ? ' is-leaving' : ''}`}>
+      <div ref={ref} className="drawer-panel is-search" role="dialog" aria-label="Busca" data-swipe-back>
+        <SearchPanel />
+      </div>
     </div>
   );
 }

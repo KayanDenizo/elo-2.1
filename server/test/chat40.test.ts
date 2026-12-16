@@ -106,3 +106,56 @@ test('reações: quem não vê o canal não reage; no privado vale para os dois'
   const page = (await call('GET', `/dms/${dm.id}/messages`, undefined, dona.token)).json;
   assert.equal(page.messages.at(-1).reactions[0].emoji, '❤️');
 });
+
+const find = (where: string, query: Record<string, string>, token: string) => call('GET', `${where}/search?${new URLSearchParams(query)}`, undefined, token);
+
+test('busca: sem acento, pedaço de palavra, filtros e só o que a pessoa enxerga', async () => {
+  const { dona, ana, server, text } = await group();
+  const post = (content: string, token = dona.token, channel = text.id) => call('POST', `/channels/${channel}/messages`, { content }, token).then((r) => r.json);
+  const a = await post('Você vai jogar hoje à noite?');
+  const b = await post('vou jogar sim, depois da janta', ana.token);
+  await post('nada a ver com o assunto');
+  const link = await post('olha isso https://exemplo.com/jogo', ana.token);
+  // canal fechado só para um cargo que a Ana não tem
+  const role = (await call('POST', `/servers/${server.id}/roles`, { name: 'mods' }, dona.token)).json;
+  const closed = (await call('POST', `/servers/${server.id}/channels`, { name: 'mods', type: 'text', roles: [role.id] }, dona.token)).json;
+  await post('segredo do jogo', dona.token, closed.id);
+
+  const where = `/servers/${server.id}`;
+  let r = await find(where, { q: 'voce' }, ana.token);
+  assert.deepEqual(r.json.messages.map((m: any) => m.id), [a.id], 'sem acento acha com acento');
+  r = await find(where, { q: 'jog' }, ana.token);
+  assert.deepEqual(r.json.messages.map((m: any) => m.id), [link.id, b.id, a.id], 'pedaço da palavra, mais nova primeiro');
+  assert.equal(r.json.total, 3);
+  r = await find(where, { q: 'jog' }, dona.token);
+  assert.equal(r.json.total, 4, 'quem vê o canal fechado acha lá também');
+  r = await find(where, { q: 'jogar', from: ana.user.id }, dona.token);
+  assert.deepEqual(r.json.messages.map((m: any) => m.id), [b.id]);
+  r = await find(where, { has: 'link' }, dona.token);
+  assert.deepEqual(r.json.messages.map((m: any) => m.id), [link.id]);
+  r = await find(where, { q: 'jog', limit: '2' }, ana.token);
+  assert.equal(r.json.hasMore, true);
+  r = await find(where, { q: 'jog', limit: '2', before: r.json.messages[1].id }, ana.token);
+  assert.deepEqual(r.json.messages.map((m: any) => m.id), [a.id]);
+  // aspas e símbolos não quebram a busca
+  assert.equal((await find(where, { q: '"jog* OR (' }, ana.token)).status, 200);
+  assert.equal((await find(where, { q: '   ' }, ana.token)).status, 400);
+
+  // editou: a busca acompanha; apagou: some
+  await call('PATCH', `/messages/${a.id}`, { content: 'mudei de ideia, futebol' }, dona.token);
+  assert.equal((await find(where, { q: 'voce' }, ana.token)).json.total, 0);
+  assert.equal((await find(where, { q: 'futebol' }, ana.token)).json.total, 1);
+  await call('DELETE', `/messages/${b.id}`, undefined, ana.token);
+  assert.equal((await find(where, { q: 'janta' }, ana.token)).json.total, 0);
+
+  // quem não é do servidor não busca
+  const fora = await person();
+  assert.equal((await find(where, { q: 'jogo' }, fora.token)).status, 404);
+
+  // no privado: só a conversa dos dois
+  const dm = (await call('POST', '/dms', { userId: ana.user.id }, dona.token)).json;
+  await call('POST', `/dms/${dm.id}/messages`, { content: 'combinado então, até amanhã' }, ana.token);
+  r = await find(`/dms/${dm.id}`, { q: 'amanha' }, dona.token);
+  assert.equal(r.json.total, 1);
+  assert.equal((await find(`/dms/${dm.id}`, { q: 'amanha' }, fora.token)).status, 404);
+});
