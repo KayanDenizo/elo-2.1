@@ -1,4 +1,4 @@
-import { ArrowBendUpLeft, ArrowDown, ArrowElbowDownLeft, Flag, Hash, LockSimple, Megaphone, PencilSimple, PushPin, Trash, UsersThree } from '@phosphor-icons/react';
+import { ArrowBendUpLeft, ArrowDown, ArrowElbowDownLeft, Flag, Hash, LockSimple, Megaphone, PencilSimple, PushPin, Smiley, Trash, UsersThree } from '@phosphor-icons/react';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { LIMITS, type Gif, type ID } from '../../../shared/protocol.ts';
@@ -16,6 +16,8 @@ import { AttachButton, DropOverlay, MessageImages, PendingTray, addImages, takeR
 import { pickImages } from '../../lib/image.ts';
 import { renderMarkdown } from './markdown.tsx';
 import { MessageInvites } from './InviteCard.tsx';
+import { MessageReactions, openReactionPicker } from './Reactions.tsx';
+import { quickReactions, toggleReaction } from '../../lib/reactions.ts';
 import { isJumbo } from '../../lib/emoji.ts';
 import { CallLogLine } from '../dm/Call.tsx';
 import { ReplyBar, ReplyQuote, startReply } from './Reply.tsx';
@@ -348,6 +350,8 @@ const MessageItem = memo(function MessageItem({ message: m, head, fresh, found }
   const name = useStore((s) => nameOf(s, m.authorId, serverId));
   const canReply = useStore((s) => (serverId ? canI(s, serverId, 'send') : !s.blocked.includes(s.dms[m.channelId]?.userId ?? '')));
   const canModerate = useStore((s) => (serverId ? canI(s, serverId, 'manageMessages') : false));
+  // reagir: quem vê o canal (até no de avisos); no privado, se ninguém bloqueou
+  const canReact = useStore((s) => (serverId ? true : !s.blocked.includes(s.dms[m.channelId]?.userId ?? '')));
   const tag = useStore((s) => (serverId ? colorRole(s, serverId, m.authorId) : null));
   const mine = me?.id === m.authorId;
   const mentioned = useStore((s) => !mine && pingsMe(s, m));
@@ -430,9 +434,22 @@ const MessageItem = memo(function MessageItem({ message: m, head, fresh, found }
         )}
         <MessageImages attachments={m.attachments ?? []} />
         {!editing && !m.gif && !m.call && !m.roll && m.content && <MessageInvites content={m.content} />}
+        <MessageReactions message={m} canReact={canReact && !m.pending} serverId={serverId} />
       </div>
       {!editing && !m.pending && (
         <div className="msg-tools">
+          {canReact && (
+            <>
+              {quickReactions(3).map((e) => (
+                <button key={e} type="button" className="icon-btn msg-quick" aria-label={`Reagir com ${e}`} onClick={() => toggleReaction(m.channelId, m.id, e)}>
+                  {e}
+                </button>
+              ))}
+              <IconButton label="Reagir" onClick={(e) => openReactionPicker(m, e.currentTarget.getBoundingClientRect())}>
+                <Smiley size={16} weight="bold" />
+              </IconButton>
+            </>
+          )}
           {canReply && !m.call && (
             <IconButton label="Responder" onClick={() => startReply(m)}>
               <ArrowBendUpLeft size={16} weight="bold" />

@@ -1395,6 +1395,41 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     return c.json({ ok: true });
   });
 
+  // ----------------------------------------------------------- reações ---
+  /** Um emoji só (com tom de pele, bandeira, família…), nada de texto. */
+  const EMOJI = /^[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Component}\u200d\ufe0f\u20e3]+$/u;
+  const isEmoji = (t: string) => t.length > 0 && t.length <= 32 && EMOJI.test(t) && /[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3]/u.test(t);
+
+  /** A mensagem (de canal ou do privado) e para quem avisar que as reações mudaram. */
+  function reactionTarget(id: string, meId: string) {
+    const msg = store.message(id);
+    if (msg) {
+      const { ch } = requireChannel(msg.channelId, meId);
+      return { fresh: () => store.message(id)!, tell: (message: Message) => hub.toChannel(ch.id, { t: 'message.update', message }) };
+    }
+    const dm = store.dmMessage(id);
+    if (!dm) fail(404, 'not_found', 'Essa mensagem não existe mais.');
+    const t = requireDm(dm!.channelId, meId);
+    refuseBlocked(meId, t.userId);
+    return { fresh: () => store.dmMessage(id)!, tell: (message: Message) => hub.toUsers([meId, t.userId], { t: 'message.update', message }) };
+  }
+
+  for (const on of [true, false]) {
+    app[on ? 'put' : 'delete']('/messages/:id/reactions/:emoji', (c) => {
+      const me = c.get('user');
+      const emoji = c.req.param('emoji');
+      if (!isEmoji(emoji)) fail(400, 'invalid', 'Reação tem que ser um emoji.');
+      if (!allow(`react:${me.id}`, 20, 4)) fail(429, 'slow_down', 'Calma! Muitas reações de uma vez.');
+      const target = reactionTarget(c.req.param('id'), me.id);
+      if (!store.react(c.req.param('id'), me.id, emoji, on)) {
+        fail(400, 'too_many', `Essa mensagem já tem ${LIMITS.reactionsPerMessage} emojis diferentes. Reaja com um deles.`);
+      }
+      const message = target.fresh();
+      target.tell(message);
+      return c.json(message);
+    });
+  }
+
   // ----------------------------------------------------------- invites ---
   app.post('/servers/:id/invites', async (c) => {
     const me = c.get('user');

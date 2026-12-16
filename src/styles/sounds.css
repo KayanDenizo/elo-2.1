@@ -214,6 +214,20 @@
 .sb-panel {
   width: min(460px, calc(100% - 24px));
 }
+/* aberto pelo painel de voz da lateral: fica em cima do botão, por cima de tudo */
+.sb-panel.is-side {
+  position: fixed;
+  z-index: 60;
+  transform: none;
+  max-height: min(70vh, 560px);
+  animation: sb-side-in 160ms var(--ease-out);
+}
+@keyframes sb-side-in {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
 .sb-head-tools {
   display: flex;
   align-items: center;
@@ -377,6 +391,7 @@
     opacity: 0;
   }
 }
+.reduce-motion .sb-panel.is-side,
 .reduce-motion .sb-flash,
 .reduce-motion .sb-run {
   animation-duration: 0s;

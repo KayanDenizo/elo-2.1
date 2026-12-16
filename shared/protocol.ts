@@ -48,6 +48,8 @@ export const LIMITS = {
   /** quantos efeitos sonoros cabem num servidor */
   soundboardMax: 40,
   soundNameMax: 32,
+  /** emojis diferentes numa mensagem (cada um com quantas pessoas quiser) */
+  reactionsPerMessage: 20,
   attachmentsPerMessage: 10,
   pinsPerUser: 30,
   reportDetailsMax: 500,
@@ -407,6 +409,14 @@ export interface Message {
   reply?: ReplyRef;
   /** veio de um comando (/dado, /moeda...): o servidor sorteou */
   roll?: ChatRoll;
+  /** reações, na ordem em que o primeiro de cada emoji chegou (servidor antigo não manda) */
+  reactions?: Reaction[];
+}
+
+/** Um emoji na mensagem e quem reagiu com ele, do primeiro ao último. */
+export interface Reaction {
+  emoji: string;
+  users: ID[];
 }
 
 /** Conversa privada entre duas pessoas. `userId` é sempre a OUTRA pessoa. */

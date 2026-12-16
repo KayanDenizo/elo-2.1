@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import { ArrowDown, ArrowUp, Check, LockSimple, SpeakerHigh } from '@phosphor-icons/react';
+import { ArrowDown, ArrowUp, Check, LockSimple, Smiley, SpeakerHigh } from '@phosphor-icons/react';
 import { useShallow } from 'zustand/react/shallow';
 import { byHierarchy, decodeRoleMentions } from '../../../shared/perms.ts';
 import { canEditRole, canI, isAbove, roleMemberIds } from '../../lib/perms.ts';
@@ -15,6 +15,8 @@ import { callUser } from '../../lib/calls.ts';
 import { moveToRoom, nudge, sectionOf, siblings } from '../../lib/order.ts';
 import { callThread, get, markRead, nameOf, openChannel, openMenu, openModal, setState, setVoiceChat, toast, useStore, channelsOf, type ContextMenuState } from '../../lib/store.ts';
 import { startReply } from '../chat/Reply.tsx';
+import { openReactionPicker } from '../chat/Reactions.tsx';
+import { quickReactions, toggleReaction } from '../../lib/reactions.ts';
 import { useVoice } from '../../lib/voice/engine.ts';
 import { Avatar, ServerIcon, UserVolumeSlider } from '../ui/index.tsx';
 
@@ -357,8 +359,10 @@ function MessageMenu({ messageId, done }: { messageId: string; done: () => void 
   const mine = msg.authorId === s.me?.id;
   const canReply = !msg.pending && !msg.call && (ch ? canI(s, ch.serverId, 'send') : !s.blocked.includes(s.dms[msg.channelId]?.userId ?? ''));
   const canDelete = !msg.pending && (mine || (ch && canI(s, ch.serverId, 'manageMessages')));
+  const canReact = !msg.pending && (ch ? true : !s.blocked.includes(s.dms[msg.channelId]?.userId ?? ''));
   return (
     <>
+      {canReact && <QuickReactions msg={msg} done={done} />}
       {canReply && <Item onClick={() => (done(), startReply(msg))}>Responder</Item>}
       <Item
         onClick={() => {
@@ -407,6 +411,36 @@ function MessageMenu({ messageId, done }: { messageId: string; done: () => void 
           Apagar mensagem
         </Item>
       )}
+    </>
+  );
+}
+
+/** A fileira de emojis no alto do menu da mensagem (no celular é o jeito de reagir). */
+function QuickReactions({ msg, done }: { msg: { id: string; channelId: string }; done: () => void }) {
+  const row = useRef<HTMLDivElement>(null);
+  return (
+    <>
+      <div className="menu-rx" ref={row} role="group" aria-label="Reagir">
+        {quickReactions(6).map((e) => (
+          <button key={e} type="button" role="menuitem" className="menu-rx-btn" aria-label={`Reagir com ${e}`} onClick={() => (done(), void toggleReaction(msg.channelId, msg.id, e))}>
+            {e}
+          </button>
+        ))}
+        <button
+          type="button"
+          role="menuitem"
+          className="menu-rx-btn is-more"
+          aria-label="Reagir com outro emoji"
+          onClick={() => {
+            const at = row.current!.getBoundingClientRect();
+            done();
+            openReactionPicker(msg, at);
+          }}
+        >
+          <Smiley size={18} weight="bold" />
+        </button>
+      </div>
+      <div className="menu-sep" />
     </>
   );
 }

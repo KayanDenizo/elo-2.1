@@ -1,8 +1,10 @@
-// Efeitos sonoros na sala: o painel que abre pelo botão da barra de baixo.
+// Efeitos sonoros na sala: o painel que abre pelo botão da barra de baixo da
+// sala ou pelo do painel "Voz conectada" (ao lado de Transmitir), de qualquer tela.
 // Clicar num som toca para todo mundo da sala (o servidor repassa). Embaixo,
 // o volume que EU ouço e o efeito que toca quando EU entro neste servidor.
 import { Gear, SpeakerHigh, SpeakerSlash, X } from '@phosphor-icons/react';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
 import { create } from 'zustand';
 import type { BoardSound, ID } from '../../../shared/protocol.ts';
 import { api } from '../../lib/api.ts';
@@ -13,9 +15,11 @@ import { openModal, toast, useStore } from '../../lib/store.ts';
 import { useVoice } from '../../lib/voice/engine.ts';
 import { Slider } from '../ui/index.tsx';
 
-export const useSoundboard = create<{ open: boolean }>(() => ({ open: false }));
-export const toggleSoundboard = () => useSoundboard.setState((s) => ({ open: !s.open }));
-const closeSoundboard = () => useSoundboard.setState({ open: false });
+/** De onde o painel abriu: da barra da sala (dock) ou do painel de voz da lateral (side). */
+type From = 'dock' | 'side';
+export const useSoundboard = create<{ open: From | null }>(() => ({ open: null }));
+export const toggleSoundboard = (from: From = 'dock') => useSoundboard.setState((s) => ({ open: s.open === from ? null : from }));
+const closeSoundboard = () => useSoundboard.setState({ open: null });
 const NO_SOUNDS: BoardSound[] = [];
 
 /** O servidor da sala tem efeitos, ou eu posso pôr? (senão o botão nem aparece) */
@@ -27,10 +31,11 @@ export function useHasSoundboard() {
   });
 }
 
-export function SoundboardPanel() {
-  const open = useSoundboard((s) => s.open);
+export function SoundboardPanel({ at = 'dock' }: { at?: From }) {
+  const open = useSoundboard((s) => s.open === at);
   const serverId = useVoice((s) => s.serverId);
   const box = useRef<HTMLDivElement>(null);
+  const [spot, setSpot] = useState<CSSProperties | null>(null);
 
   // Esc fecha; clique fora também (menos no próprio botão, que alterna)
   useEffect(() => {
@@ -56,8 +61,31 @@ export function SoundboardPanel() {
   useEffect(() => {
     if (!serverId) closeSoundboard();
   }, [serverId]);
+  // da lateral: abre em cima do botão, por cima de tudo (a lateral é estreita)
+  useLayoutEffect(() => {
+    if (!open || at !== 'side') return;
+    const place = () => {
+      const btn = document.querySelector('[data-soundboard-toggle="side"]');
+      if (!btn) return closeSoundboard();
+      const lane = (btn.closest('.voice-panel') ?? btn).getBoundingClientRect();
+      const width = Math.min(380, innerWidth - 16);
+      setSpot({ left: Math.max(8, Math.min(lane.left, innerWidth - width - 8)), bottom: innerHeight - lane.top + 8, width });
+    };
+    place();
+    addEventListener('resize', place);
+    return () => removeEventListener('resize', place);
+  }, [open, at]);
 
   if (!open || !serverId) return null;
+  if (at === 'side') {
+    if (!spot) return null;
+    return createPortal(
+      <div className="games-panel sb-panel is-side" style={spot} ref={box} role="dialog" aria-label="Efeitos sonoros">
+        <Board serverId={serverId} />
+      </div>,
+      document.body,
+    );
+  }
   return (
     <div className="games-panel sb-panel" ref={box} role="dialog" aria-label="Efeitos sonoros">
       <Board serverId={serverId} />

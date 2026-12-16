@@ -415,7 +415,7 @@ export function Dock({ call = false }: { call?: boolean }) {
   const muteKey = useComboLabel('mute');
   const deafKey = useComboLabel('deafen');
   const hasSounds = useHasSoundboard();
-  const soundsOpen = useSoundboard((s) => s.open);
+  const soundsOpen = useSoundboard((s) => s.open === 'dock');
   return (
     <div className="dock" role="toolbar" aria-label="Controles da voz">
       <DockBtn label={muted ? 'Ligar microfone' : 'Silenciar'} off={muted} onClick={() => voice.setMuted(!muted)} hint={micError ?? muteKey}>
@@ -454,8 +454,8 @@ export function Dock({ call = false }: { call?: boolean }) {
         </span>
       )}
       {hasSounds && !call && (
-        <span data-soundboard-toggle className="dock-toggle">
-          <DockBtn label={soundsOpen ? 'Fechar efeitos sonoros' : 'Efeitos sonoros'} on={soundsOpen} onClick={toggleSoundboard}>
+        <span data-soundboard-toggle="dock" className="dock-toggle">
+          <DockBtn label={soundsOpen ? 'Fechar efeitos sonoros' : 'Efeitos sonoros'} on={soundsOpen} onClick={() => toggleSoundboard('dock')}>
             <Waveform size={22} weight={soundsOpen ? 'fill' : 'bold'} />
           </DockBtn>
         </span>

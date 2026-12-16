@@ -789,6 +789,13 @@ html.is-resizing * {
   background: var(--brand);
   color: var(--brand-ink);
 }
+/* efeitos sonoros: só o ícone, do lado de Transmitir (como a mesa de som do lado do microfone) */
+.voice-panel-actions:has(.vp-sounds) {
+  grid-template-columns: 1fr 1fr 40px;
+}
+.voice-panel-actions:has(.vp-sounds):not(:has(.vp-btn + .vp-btn + .vp-sounds)) {
+  grid-template-columns: 1fr 40px;
+}
 
 /* barrinhas de sinal: qualidade da conexão */
 .bars {

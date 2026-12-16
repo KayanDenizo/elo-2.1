@@ -24,6 +24,7 @@ import {
   UserCircle,
   UserPlus,
   VideoCamera,
+  Waveform,
   X,
 } from '@phosphor-icons/react';
 import { useEffect, useRef, useState, type CSSProperties, type DragEvent } from 'react';
@@ -39,6 +40,7 @@ import { fmtUntil, pausedUntil, resume } from '../../lib/privacy.ts';
 import { useSettings } from '../../lib/settings.ts';
 import { moveToRoom, moveWithin, nudge, sectionOf, siblings, type Section } from '../../lib/order.ts';
 import { setPresence } from '../../lib/socket.ts';
+import { SoundboardPanel, toggleSoundboard, useHasSoundboard, useSoundboard } from '../voice/Soundboard.tsx';
 import {
   channelsOf,
   dmList,
@@ -637,6 +639,8 @@ function VoicePanel() {
   const dm = useStore((s) => (channelId ? s.dms[channelId] : null));
   const dmName = useStore((s) => (dm ? nameOf(s, dm.userId) : ''));
   const calling = useStore((s) => Boolean(dm && s.calls[dm.id]));
+  const hasSounds = useHasSoundboard();
+  const soundsOpen = useSoundboard((s) => s.open === 'side');
   if (!channelId) return <PendingCall />;
   if (!channel && !dm) return null;
 
@@ -680,7 +684,20 @@ function VoicePanel() {
             {streaming ? 'Parar' : 'Transmitir'}
           </button>
         )}
+        {channel && hasSounds && (
+          <button
+            className={`vp-btn vp-sounds${soundsOpen ? ' is-on' : ''}`}
+            data-soundboard-toggle="side"
+            onClick={() => toggleSoundboard('side')}
+            aria-label={soundsOpen ? 'Fechar efeitos sonoros' : 'Efeitos sonoros'}
+            aria-expanded={soundsOpen}
+            data-tip="Efeitos sonoros"
+          >
+            <Waveform size={17} weight="bold" />
+          </button>
+        )}
       </div>
+      <SoundboardPanel at="side" />
     </div>
   );
 }

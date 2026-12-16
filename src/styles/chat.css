@@ -733,3 +733,98 @@
 .invite-card.is-loading .invite-card-text strong {
   color: var(--paper-3);
 }
+
+/* ------------------------------------------------------------- reações -- */
+/* cada emoji é uma tecla com o contador do lado, em mono; a minha acende na cor da agulha */
+.rx-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.rx {
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px 0 6px;
+  border-radius: var(--r-sm);
+  background: var(--ink-2);
+  box-shadow: inset 0 0 0 1px var(--hair);
+  font-size: var(--t-sm);
+  color: var(--paper-2);
+  transition:
+    background var(--d-fast) var(--ease),
+    box-shadow var(--d-fast) var(--ease);
+}
+.rx:hover:not(:disabled) {
+  background: var(--ink-3);
+  box-shadow: inset 0 0 0 1px var(--hair-2);
+}
+.rx:disabled {
+  cursor: default;
+}
+.rx-emoji {
+  font-size: 16px;
+  line-height: 1;
+}
+.rx-n {
+  min-width: 1ch;
+  font-size: var(--t-xs);
+  font-variant-numeric: tabular-nums;
+}
+.rx.is-mine {
+  background: color-mix(in srgb, var(--brand) 12%, var(--ink-2));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 55%, transparent);
+  color: var(--brand);
+}
+.rx-add {
+  gap: 2px;
+  padding: 0 7px;
+  color: var(--paper-3);
+  font-weight: 700;
+  opacity: 0;
+}
+.msg:hover .rx-add,
+.rx-add:focus-visible,
+.touch .rx-add {
+  opacity: 1;
+}
+.msg-tools .msg-quick {
+  font-size: 16px;
+  line-height: 1;
+}
+.rx-picker {
+  position: fixed;
+  z-index: 70;
+}
+.rx-picker .picker {
+  position: relative;
+  right: auto;
+  bottom: auto;
+  width: 100%;
+  height: 100%;
+  transform-origin: 50% 100%;
+}
+/* no menu da mensagem: os de sempre numa fileira, e o resto na janelinha */
+.menu-rx {
+  display: flex;
+  gap: 2px;
+}
+.menu-rx-btn {
+  flex: 1;
+  min-width: 32px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-sm);
+  font-size: 19px;
+  line-height: 1;
+}
+.menu-rx-btn:hover,
+.menu-rx-btn:focus-visible {
+  background: var(--ink-3);
+}
+.menu-rx-btn.is-more {
+  color: var(--paper-2);
+}

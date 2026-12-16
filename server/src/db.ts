@@ -396,6 +396,24 @@ const MIGRATIONS: string[] = [
   -- quem já tinha servidor: todo mundo pode tocar os efeitos (como num servidor novo)
   UPDATE servers SET base_perms = base_perms | ${PERM.soundboard};
   `,
+
+  // v15 (4.0): reações nas mensagens (de canal e do privado: os ids não se
+  // repetem entre as duas tabelas). Apagou a mensagem, as reações vão junto.
+  `
+  CREATE TABLE reactions (
+    message_id TEXT NOT NULL,
+    emoji      TEXT NOT NULL,
+    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (message_id, emoji, user_id)
+  ) WITHOUT ROWID;
+  CREATE TRIGGER messages_reactions_gone AFTER DELETE ON messages BEGIN
+    DELETE FROM reactions WHERE message_id = OLD.id;
+  END;
+  CREATE TRIGGER dm_messages_reactions_gone AFTER DELETE ON dm_messages BEGIN
+    DELETE FROM reactions WHERE message_id = OLD.id;
+  END;
+  `,
 ];
 
 /** Um aparelho que pediu para ser avisado com a Sintonia fechada. */
@@ -1566,11 +1584,50 @@ export class Store {
   }
   message(id: string): Message | null {
     const r = this.get('SELECT * FROM messages WHERE id = ?', id);
-    return r ? this.withReplies(this.withAttachments([toMessage(r)]), 'messages')[0] : null;
+    return r ? this.dress([toMessage(r)], 'messages')[0] : null;
   }
   messages(channelId: string, at: PageAt, limit: number): MessagePage {
     const page = this.page('messages', 'channel_id', channelId, at, limit);
-    return { ...page, messages: this.withReplies(this.withAttachments(page.rows.map(toMessage)), 'messages') };
+    return { ...page, messages: this.dress(page.rows.map(toMessage), 'messages') };
+  }
+  /** Imagens, o começo da mensagem respondida e as reações. */
+  private dress(messages: Message[], table: 'messages' | 'dm_messages'): Message[] {
+    return this.withReactions(this.withReplies(this.withAttachments(messages), table));
+  }
+  private withReactions(messages: Message[]): Message[] {
+    if (!messages.length) return messages;
+    const rows = this.all<{ message_id: string; emoji: string; user_id: string }>(
+      `SELECT message_id, emoji, user_id FROM reactions WHERE message_id IN (${messages.map(() => '?').join(',')}) ORDER BY created_at, emoji, user_id`,
+      ...messages.map((m) => m.id),
+    );
+    if (!rows.length) return messages;
+    const by = new Map<string, Map<string, string[]>>();
+    for (const r of rows) {
+      const list = by.get(r.message_id) ?? new Map<string, string[]>();
+      list.set(r.emoji, [...(list.get(r.emoji) ?? []), r.user_id]);
+      by.set(r.message_id, list);
+    }
+    for (const m of messages) {
+      const list = by.get(m.id);
+      if (list) m.reactions = [...list].map(([emoji, users]) => ({ emoji, users }));
+    }
+    return messages;
+  }
+  /**
+   * Liga ou desliga a minha reação. Devolve false se o emoji seria novo e a
+   * mensagem já tem o máximo de emojis diferentes.
+   */
+  react(messageId: string, userId: string, emoji: string, on: boolean): boolean {
+    if (!on) {
+      this.run('DELETE FROM reactions WHERE message_id = ? AND emoji = ? AND user_id = ?', messageId, emoji, userId);
+      return true;
+    }
+    return this.tx(() => {
+      const kinds = this.all<{ emoji: string }>('SELECT DISTINCT emoji FROM reactions WHERE message_id = ?', messageId).map((r) => r.emoji);
+      if (!kinds.includes(emoji) && kinds.length >= LIMITS.reactionsPerMessage) return false;
+      this.run('INSERT OR IGNORE INTO reactions (message_id, emoji, user_id, created_at) VALUES (?,?,?,?)', messageId, emoji, userId, Date.now());
+      return true;
+    });
   }
   /**
    * Um pedaço da conversa, do mais antigo para o mais novo: o fim dela, antes de
@@ -1726,7 +1783,7 @@ export class Store {
 
   dmMessages(threadId: string, at: PageAt, limit: number): MessagePage {
     const page = this.page('dm_messages', 'thread_id', threadId, at, limit);
-    return { ...page, messages: this.withReplies(this.withAttachments(page.rows.map(toDmMessage)), 'dm_messages') };
+    return { ...page, messages: this.dress(page.rows.map(toDmMessage), 'dm_messages') };
   }
 
   createDmMessage(threadId: string, authorId: string, content: string, extra?: MessageExtra): Message {
@@ -1745,7 +1802,7 @@ export class Store {
 
   dmMessage(id: string): Message | null {
     const r = this.get('SELECT * FROM dm_messages WHERE id = ?', id);
-    return r ? this.withReplies(this.withAttachments([toDmMessage(r)]), 'dm_messages')[0] : null;
+    return r ? this.dress([toDmMessage(r)], 'dm_messages')[0] : null;
   }
 
   editDmMessage(id: string, content: string): Message {

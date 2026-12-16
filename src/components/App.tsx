@@ -19,6 +19,7 @@ import { AppShell } from './shell/AppShell.tsx';
 import { RpsLayer } from './voice/Rps.tsx';
 import { ChessLayer } from './voice/Chess.tsx';
 import { CallLayer } from './dm/Call.tsx';
+import { ReactionPickerHost } from './chat/Reactions.tsx';
 
 export function App() {
   const token = useStore((s) => s.token);
@@ -40,6 +41,7 @@ export function App() {
         <>
           <Modals />
           <ContextMenu />
+          <ReactionPickerHost />
           <Lightbox />
           <SettingsScreen />
           <TermsGate />
