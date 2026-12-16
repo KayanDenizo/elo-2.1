@@ -1,11 +1,13 @@
 // O edit do xeque-mate, no estilo dos edits do Fischer que rodam por aí, mas
 // feito do zero com a própria partida (sem foto, vídeo ou música de ninguém):
 //
-//   1. o gráfico de "rating" subindo: uma linha para cada lado, mais as
-//      linhas dos "rivais", e quem deu o mate passa todo mundo até 2785;
-//   2. a "foto" em preto e branco: o enxadrista sentado com a foto de quem
-//      ganhou no rosto (EditPortrait.tsx), zoom lento, a frase com o Elo de
-//      quem ganhou brilhando e a legenda embaixo.
+//   1. o gráfico de Elo: uma linha para cada lado, do Elo de antes ao de
+//      depois da partida, mais as linhas dos "rivais" atrás; no mate, quem
+//      ganhou dispara e quem perdeu cai;
+//   2. as "fotos" em preto e branco (EditPortrait.tsx), com a foto de quem
+//      ganhou no rosto: primeiro sentado no chão embaixo da lousa, depois na
+//      mesa, com o zoom chegando no rosto; a frase com o Elo de quem ganhou
+//      brilhando e a legenda embaixo.
 //
 // O ritmo é o da trilha em lib/sounds.ts (editTrack) e o visual está em
 // styles/mate-edit.css. Clique em qualquer ponto pula.
@@ -14,11 +16,23 @@ import { fromUci, inCheck, makeMove, parseFen, START_FEN, type Color } from '../
 import { plural } from '../../lib/format.ts';
 import { Portrait, type FaceSpot } from './EditPortrait.tsx';
 
+export type EditImage = { url: string; face: FaceSpot } | null;
+/** As imagens que o dono do servidor escolheu no lugar dos desenhos. */
+export interface EditScenes {
+  wall: EditImage;
+  table: EditImage;
+}
+/** O Elo de [quem ganhou, quem perdeu], antes e depois da partida. */
+export interface EditRatings {
+  from: [number, number];
+  to: [number, number];
+}
+
 /** Quando o gráfico aparece, quando corta para a frase e quando acaba (ms). */
 export const RACE_AT = 650;
 export const QUOTE_AT = 3900;
 export const EDIT_MS = 7800;
-/** O "rating" de quem ganha no fim: o pico do Fischer. */
+/** Sem Elo (partida de antes do Elo): o gráfico e a frase usam o pico do Fischer. */
 const PEAK = 2785;
 
 export type EditPhase = 'race' | 'quote';
@@ -68,16 +82,19 @@ function smooth(ys: number[], steps = 64): number[] {
 }
 /** Uma curva de "rating" (amostrada em poucos pontos e alisada), ainda sem lugar na tela. */
 function line(samples: number[], color: string): RaceLine {
-  // a curva pode passar um pouco do ponto: ninguém passa de 2785
-  return { ratings: smooth(samples).map((r) => Math.min(PEAK, r)), color, pts: [] };
+  // a curva alisada pode passar um pouco do ponto: não passa do maior nem do menor valor de verdade
+  const max = Math.max(...samples);
+  const min = Math.min(...samples);
+  return { ratings: smooth(samples).map((r) => Math.min(max, Math.max(min, r))), color, pts: [] };
 }
-/** Põe as linhas na tela: o menor "rating" de todas embaixo, 2785 em cima. */
-function place(lines: RaceLine[]) {
-  const lo = Math.min(...lines.flatMap((l) => l.ratings)) - 30;
-  const hi = PEAK + 25;
+/** Põe as linhas na tela, de `lo` (embaixo) a `hi` (em cima); o que passa disso fica preso na borda. */
+function place(lines: RaceLine[], lo: number, hi: number) {
   for (const l of lines) {
     const n = l.ratings.length - 1;
-    l.pts = l.ratings.map((r, i) => [X0 + ((X1 - X0) * i) / n, Y_BOTTOM - ((r - lo) / (hi - lo)) * (Y_BOTTOM - Y_TOP)]);
+    l.pts = l.ratings.map((r, i) => {
+      const f = Math.min(1, Math.max(0, (r - lo) / (hi - lo)));
+      return [X0 + ((X1 - X0) * i) / n, Y_BOTTOM - f * (Y_BOTTOM - Y_TOP)];
+    });
   }
 }
 /** Os valores de `hist` em `k` pontos igualmente espaçados. */
@@ -102,10 +119,12 @@ function seeded(seed: number) {
 
 /**
  * A corrida sai da própria partida: cada lado sobe um pouco a cada lance e
- * mais quando come peça, dá xeque ou promove. O mate leva quem ganhou ao
- * topo (2785); o resto fica na proporção.
+ * mais quando come peça, dá xeque ou promove. Com Elo, cada linha começa no
+ * Elo de antes e termina no de depois: quem ganhou dispara no fim e quem
+ * perdeu, que vinha subindo com o que fez na partida, cai no mate. Sem Elo,
+ * quem ganhou vai até 2785 e o resto fica na proporção.
  */
-export function raceOf(moves: string[], winner: Color): Race {
+export function raceOf(moves: string[], winner: Color, elo: EditRatings | null = null): Race {
   let p = parseFen(START_FEN)!;
   const score = { w: 0, b: 0 };
   const hist = { w: [0], b: [0] };
@@ -131,8 +150,9 @@ export function raceOf(moves: string[], winner: Color): Race {
   });
   hist[winner].push(top);
   hist[loser].push(score[loser]);
-  const rating = (v: number) => 1450 + ((PEAK - 1450) * v) / top;
   const rnd = seeded(moves.length * 7919 + moves.join('').length);
+  if (elo) return realRace(hist[winner], hist[loser], top, elo, rnd, Math.ceil(moves.length / 2));
+  const rating = (v: number) => 1450 + ((PEAK - 1450) * v) / top;
   const rivals = RIVALS.map((color) => {
     const start = 1470 + rnd() * 420;
     const end = Math.min(PEAK - 70, 1950 + rnd() * 760);
@@ -152,7 +172,50 @@ export function raceOf(moves: string[], winner: Color): Race {
     rivals,
     moves: Math.ceil(moves.length / 2),
   };
-  place([race.winner, race.loser, ...rivals]);
+  const all = [race.winner, race.loser, ...rivals].flatMap((l) => l.ratings);
+  place([race.winner, race.loser, ...rivals], Math.min(...all) - 30, PEAK + 25);
+  return race;
+}
+
+/** A corrida com o Elo de verdade nas pontas (ver raceOf). */
+function realRace(win: number[], lose: number[], top: number, elo: EditRatings, rnd: () => number, moves: number): Race {
+  const [fw, fl] = elo.from;
+  const [tw, tl] = elo.to;
+  const gain = tw - fw;
+  // o quanto quem perdeu chega a subir durante a partida, antes de cair
+  // (o robô tem Elo fixo: a linha dele fica reta)
+  const up = tl === fl ? 0 : Math.max(4, Math.abs(gain)) * 0.6;
+  const winner = line(sample(win.map((v) => fw + (gain * v) / top), 9), WINNER_COLOR);
+  const loser = line(
+    sample(
+      lose.map((v, i) => (i === lose.length - 1 ? tl : fl + (up * v) / top)),
+      9,
+    ),
+    LOSER_COLOR,
+  );
+  // o gráfico olha para quem ganhou: a linha dele vai de baixo até em cima;
+  // quem está muito longe (o robô fácil, por exemplo) fica preso na borda, com o número de verdade
+  const wLo = Math.min(...winner.ratings);
+  const wHi = Math.max(...winner.ratings);
+  const span = Math.max(12, wHi - wLo);
+  const lo = wLo - span * 0.9;
+  const hi = wHi + span * 0.35;
+  // os rivais andam na mesma faixa, abaixo de onde quem ganhou termina
+  const rivals = RIVALS.map((color) => {
+    const start = lo + rnd() * span * 0.9;
+    const end = Math.min(wHi - span * 0.08, lo + span * (0.15 + rnd() * 1.1));
+    const bend = 0.55 + rnd() * 1.5;
+    const wob = (rnd() - 0.5) * span * 0.25;
+    return line(
+      Array.from({ length: 8 }, (_, i) => {
+        const f = i / 7;
+        return start + (end - start) * f ** bend + wob * Math.sin(f * Math.PI);
+      }),
+      color,
+    );
+  });
+  const race = { winner, loser, rivals, moves };
+  place([winner, loser, ...rivals], lo, hi);
   return race;
 }
 
@@ -253,10 +316,11 @@ export interface EditElo {
   now: number;
   delta: number;
 }
-function Quote({ winner, moves, face, elo, portrait }: { winner: string; moves: number; face: ReactNode; elo: EditElo | null; portrait?: { url: string; face: FaceSpot } | null }) {
+function Quote({ winner, moves, face, elo, scenes }: { winner: string; moves: number; face: ReactNode; elo: EditElo | null; scenes: EditScenes }) {
   return (
     <div className="edit-photo">
-      <Portrait face={face} image={portrait} />
+      <Portrait scene="wall" face={face} image={scenes.wall} className="is-shot-1" />
+      <Portrait scene="table" face={face} image={scenes.table} className="is-shot-2" />
       <i className="edit-grain" />
       <i className="edit-vignette" />
       <i className="edit-glitch" />
@@ -289,7 +353,8 @@ export function MateEdit({
   names,
   faces,
   elo,
-  portrait,
+  ratings,
+  scenes,
   onSkip,
 }: {
   phase: EditPhase;
@@ -299,17 +364,21 @@ export function MateEdit({
   faces: [ReactNode, ReactNode];
   /** o Elo de quem ganhou (null: sem Elo, fica o do Fischer) */
   elo: EditElo | null;
-  /** a imagem que o dono do servidor escolheu no lugar do desenho */
-  portrait?: { url: string; face: FaceSpot } | null;
+  /** o Elo dos dois, para o gráfico (null: sem Elo, o gráfico vai até 2785) */
+  ratings: EditRatings | null;
+  /** as imagens do servidor no lugar dos desenhos */
+  scenes: EditScenes;
   onSkip: () => void;
 }) {
-  const race = useMemo(() => raceOf(moves, winner), [moves, winner]);
+  const key = ratings ? `${ratings.from.join()}:${ratings.to.join()}` : '';
+  // as contas só mudam quando o Elo chega do servidor (key), não a cada render
+  const race = useMemo(() => raceOf(moves, winner, ratings), [moves, winner, key]);
   return (
     <div className={`mate-edit is-${phase}`} role="status" aria-label={`Xeque-mate. ${names[0]} venceu em ${plural(race.moves, 'lance', 'lances')}.`} onClick={onSkip}>
       {phase === 'race' ? (
         <RaceChart race={race} names={names} faces={faces} />
       ) : (
-        <Quote winner={names[0]} moves={race.moves} face={faces[0]} elo={elo} portrait={portrait} />
+        <Quote winner={names[0]} moves={race.moves} face={faces[0]} elo={elo} scenes={scenes} />
       )}
     </div>
   );

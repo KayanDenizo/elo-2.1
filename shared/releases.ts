@@ -32,6 +32,42 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.17.2',
+    at: Date.parse('2026-12-16T12:00:00-03:00'),
+    items: [
+      {
+        kind: 'better',
+        title: 'O gráfico mostra o seu Elo',
+        text: 'No edit do xeque-mate, cada linha vai do Elo de antes da partida ao de depois.',
+      },
+      {
+        kind: 'new',
+        title: 'A cena da lousa',
+        text: 'Antes da mesa, quem ganhou aparece sentado no chão, embaixo da lousa, com a frase em cima.',
+      },
+      {
+        kind: 'better',
+        title: 'Uma imagem para cada cena',
+        text: 'Os desenhos foram refeitos, e o dono do servidor pode trocar cada cena por uma imagem dele.',
+      },
+    ],
+    post: `**Sintonia 3.17.2 · O edit do xeque-mate, mais perto dos edits de verdade**
+
+**O gráfico mostra o seu Elo**
+• Cada linha começa no Elo de antes da partida e termina no de depois. Quem ganhou dispara no mate; quem perdeu cai.
+• O gráfico acompanha quem ganhou. Quem está muito acima ou muito abaixo fica preso na borda, com o número de verdade.
+• O robô tem Elo fixo, então a linha dele fica reta.
+
+**Duas cenas em vez de uma**
+• Primeiro, quem ganhou aparece sentado no chão, encostado na parede, embaixo da lousa, com a frase em cima.
+• Depois, corta para a mesa, e o zoom vai chegando no rosto.
+• Os dois desenhos foram refeitos, com cara de foto antiga em preto e branco.
+
+**Uma imagem para cada cena**
+• Em **Configurações do servidor > Xeque-mate**, o dono pode trocar a lousa e a mesa por imagens dele e marcar onde fica o rosto em cada uma.
+• Cena sem imagem continua com o desenho da Sintonia.`,
+  },
+  {
     version: '3.17.1',
     at: Date.parse('2026-12-15T23:55:00-03:00'),
     items: [

@@ -271,7 +271,10 @@ export interface MateFace {
 /** O edit do xeque-mate do servidor. null = o da Sintonia. */
 export interface ServerMate {
   music: { url: string; name: string } | null;
+  /** a cena da mesa */
   image: { url: string; face: MateFace } | null;
+  /** a cena da lousa (desde a 3.17.2; servidor antigo não manda) */
+  wall?: { url: string; face: MateFace } | null;
 }
 
 export interface Member {

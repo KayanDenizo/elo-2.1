@@ -1,6 +1,7 @@
 // Configurações do servidor → Xeque-mate: o dono escolhe a música (um trecho
-// de 8 s, recortado aqui e mandado como WAV) e a imagem do edit, marcando
-// onde fica o rosto de quem ganhou. Sem nada escolhido, vale o da Sintonia.
+// de 8 s, recortado aqui e mandado como WAV) e as imagens das duas cenas do
+// edit (a lousa e a mesa), marcando onde fica o rosto de quem ganhou. Sem
+// nada escolhido, vale o da Sintonia.
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { ID, MateFace, Server } from '../../../shared/protocol.ts';
 import { uploadImage } from '../../lib/actions.ts';
@@ -8,7 +9,7 @@ import { api, apiBase, apiUpload } from '../../lib/api.ts';
 import { clipWav, decodeFile, MATE_MUSIC_MAX_BYTES } from '../../lib/mateMusic.ts';
 import { playClip, stopEditTrack } from '../../lib/sounds.ts';
 import { setState, toast, useStore } from '../../lib/store.ts';
-import { Portrait } from '../voice/EditPortrait.tsx';
+import { Portrait, type Scene } from '../voice/EditPortrait.tsx';
 import { EDIT_MS } from '../voice/MateEdit.tsx';
 import { Avatar, Button, Slider } from '../ui/index.tsx';
 
@@ -20,10 +21,11 @@ export function ServerMateEditor({ serverId }: { serverId: ID }) {
   return (
     <div className="form-stack mate-editor">
       <p className="field-hint">
-        No xeque-mate, a tela vira um edit: o gráfico de Elo subindo e depois a foto de quem ganhou, com a frase. Aqui você escolhe a música e a imagem desse edit para todo mundo deste servidor.
+        No xeque-mate, a tela vira um edit: o gráfico de Elo subindo e depois duas cenas em preto e branco, com a foto de quem ganhou no rosto e a frase. Aqui você escolhe a música e as imagens desse edit para todo mundo deste servidor.
       </p>
       <MusicPart serverId={serverId} />
-      <ImagePart serverId={serverId} />
+      <ImagePart serverId={serverId} scene="wall" />
+      <ImagePart serverId={serverId} scene="table" />
     </div>
   );
 }
@@ -144,14 +146,20 @@ function MusicPart({ serverId }: { serverId: ID }) {
   );
 }
 
-// -------------------------------------------------------------- imagem ---
-function ImagePart({ serverId }: { serverId: ID }) {
-  const current = useStore((s) => s.servers[serverId]?.mate?.image ?? null);
+// ------------------------------------------------------------- imagens ---
+const SCENES: Record<Scene, { slot: 'wall' | 'image'; title: string; drawn: string; start: MateFace }> = {
+  wall: { slot: 'wall', title: 'Cena 1: embaixo da lousa', drawn: 'O desenho da Sintonia: sentado no chão, encostado na parede, embaixo da lousa.', start: { x: 35, y: 45, r: 8 } },
+  table: { slot: 'image', title: 'Cena 2: na mesa', drawn: 'O desenho da Sintonia: de terno, na mesa, com o tabuleiro na frente.', start: { x: 50, y: 30, r: 12 } },
+};
+
+function ImagePart({ serverId, scene }: { serverId: ID; scene: Scene }) {
+  const { slot, title, drawn, start } = SCENES[scene];
+  const current = useStore((s) => s.servers[serverId]?.mate?.[slot] ?? null);
   const me = useStore((s) => s.me);
   const input = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState<{ file: File; url: string } | null>(null);
-  const [face, setFace] = useState<MateFace>({ x: 50, y: 30, r: 12 });
+  const [face, setFace] = useState<MateFace>(start);
   const [busy, setBusy] = useState(false);
   useEffect(() => () => void (picked && URL.revokeObjectURL(picked.url)), [picked]);
 
@@ -159,7 +167,7 @@ function ImagePart({ serverId }: { serverId: ID }) {
     if (!file) return;
     if (!file.type.startsWith('image/')) return toast('Escolha uma imagem: PNG, JPEG, GIF ou WebP.', 'error');
     setPicked({ file, url: URL.createObjectURL(file) });
-    setFace({ x: 50, y: 30, r: 12 });
+    setFace(start);
   };
   const editing = Boolean(picked) || Boolean(current);
   const moveTo = (e: ReactPointerEvent) => {
@@ -172,7 +180,7 @@ function ImagePart({ serverId }: { serverId: ID }) {
     setBusy(true);
     try {
       const upload = (await uploadImage(picked.file)).id;
-      applied(await api<Server>('PUT', `/servers/${serverId}/mate/image`, { upload, face }));
+      applied(await api<Server>('PUT', `/servers/${serverId}/mate/${slot}`, { upload, face }));
       setPicked(null);
       toast('Imagem do xeque-mate salva.', 'ok');
     } catch (err: any) {
@@ -183,7 +191,7 @@ function ImagePart({ serverId }: { serverId: ID }) {
   const reset = async () => {
     setBusy(true);
     try {
-      applied(await api<Server>('DELETE', `/servers/${serverId}/mate/image`));
+      applied(await api<Server>('DELETE', `/servers/${serverId}/mate/${slot}`));
       setPicked(null);
       toast('Voltou para o desenho da Sintonia.', 'ok');
     } catch (err: any) {
@@ -195,13 +203,13 @@ function ImagePart({ serverId }: { serverId: ID }) {
   const image = picked ? { url: picked.url, face } : current ? { url: `${apiBase()}${current.url}`, face: current.face } : null;
   return (
     <section className="mate-part">
-      <h3 className="label">Imagem</h3>
+      <h3 className="label">{title}</h3>
       <p className="field-hint">
         {picked
           ? 'Clique ou arraste na imagem para marcar onde fica o rosto. A foto de quem ganhar entra ali.'
           : current
             ? 'A sua imagem, com a foto de quem ganhar no rosto.'
-            : 'O desenho da Sintonia: um enxadrista sentado, com a foto de quem ganhar no rosto.'}
+            : drawn}
       </p>
       <div
         ref={box}
@@ -213,7 +221,7 @@ function ImagePart({ serverId }: { serverId: ID }) {
         }}
         onPointerMove={(e) => picked && e.buttons && moveTo(e)}
       >
-        <Portrait face={<Avatar user={me ?? undefined} size={64} />} image={image} />
+        <Portrait scene={scene} face={<Avatar user={me ?? undefined} size={64} />} image={image} />
       </div>
       {picked && <Slider label="Tamanho do rosto" value={face.r} min={4} max={30} step={0.5} format={(v) => `${Math.round(v * 2)}%`} onChange={(r) => setFace((f) => ({ ...f, r }))} />}
       <input ref={input} type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden onChange={(e) => (choose(e.target.files?.[0]), (e.target.value = ''))} />

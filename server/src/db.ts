@@ -315,6 +315,10 @@ const MIGRATIONS: string[] = [
   ALTER TABLE servers ADD COLUMN mate_music TEXT;
   ALTER TABLE servers ADD COLUMN mate_image TEXT;
   `,
+  `
+  -- a segunda cena do edit: a lousa ({id, url, face}); a mate_image é a da mesa
+  ALTER TABLE servers ADD COLUMN mate_wall TEXT;
+  `,
 ];
 
 /** O que uma mensagem leva além do texto. */
@@ -368,8 +372,17 @@ function parseJson<T>(json: string | null | undefined): T | null {
 function toMate(s: Row): ServerMate {
   const music = parseJson<{ url: string; name: string }>(s.mate_music);
   const image = parseJson<{ url: string; face: MateFace }>(s.mate_image);
-  return { music: music && { url: music.url, name: music.name }, image: image && { url: image.url, face: image.face } };
+  const wall = parseJson<{ url: string; face: MateFace }>(s.mate_wall);
+  return {
+    music: music && { url: music.url, name: music.name },
+    image: image && { url: image.url, face: image.face },
+    wall: wall && { url: wall.url, face: wall.face },
+  };
 }
+/** As partes do edit do xeque-mate que o dono troca, e a coluna de cada uma. */
+export type MateSlot = 'music' | 'image' | 'wall';
+const MATE_COLUMNS: Record<MateSlot, string> = { music: 'mate_music', image: 'mate_image', wall: 'mate_wall' };
+export const isMateSlot = (s: string): s is MateSlot => Object.hasOwn(MATE_COLUMNS, s);
 /** Marca de "preso ao edit do xeque-mate do servidor" no message_id do upload. */
 const mateClaim = (serverId: string) => `mate:${serverId}`;
 
@@ -893,11 +906,12 @@ export class Store {
   }
 
   /**
-   * Troca a música ou a imagem do edit do xeque-mate. O arquivo novo fica
-   * preso ao servidor (não some na faxina); o antigo fica solto e a faxina leva.
+   * Troca a música ou uma das imagens (mesa ou lousa) do edit do xeque-mate.
+   * O arquivo novo fica preso ao servidor (não some na faxina); o antigo fica
+   * solto e a faxina leva.
    */
-  setServerMate(serverId: string, slot: 'music' | 'image', value: { id: string; url: string; name?: string; face?: MateFace } | null) {
-    const column = slot === 'music' ? 'mate_music' : 'mate_image';
+  setServerMate(serverId: string, slot: MateSlot, value: { id: string; url: string; name?: string; face?: MateFace } | null) {
+    const column = MATE_COLUMNS[slot];
     this.tx(() => {
       const old = parseJson<{ id: string }>(this.serverRow(serverId)?.[column]);
       if (old && old.id !== value?.id) this.run('UPDATE attachments SET message_id = NULL WHERE id = ?', old.id);

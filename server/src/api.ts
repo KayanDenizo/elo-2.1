@@ -21,7 +21,7 @@ import { newId } from './ids.ts';
 import { ALL_PERMS, cleanRoleName, hasPerm, RESERVED_USERNAMES, SPECIAL_MENTIONS, type PermKey } from '../../shared/perms.ts';
 import { allow, burnPasswordTime, hashPassword, hashRecovery, hashToken, newRecoveryCode, newToken, sameHash, verifyPassword } from './auth.ts';
 import { config } from './config.ts';
-import { toAttachment, toMe, type ServerTemplate, type Store, type UserRow } from './db.ts';
+import { isMateSlot, toAttachment, toMe, type MateSlot, type ServerTemplate, type Store, type UserRow } from './db.ts';
 import { body, clientKey, fail, HttpError, type Env } from './http.ts';
 import type { Hub } from './hub.ts';
 import { expel, mountSafety, removeMessage } from './safety.ts';
@@ -605,27 +605,28 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     },
   );
 
-  /** A imagem (enviada antes em /uploads) e onde fica o rosto nela. */
-  app.put('/servers/:id/mate/image', async (c) => {
+  /** Uma imagem (enviada antes em /uploads) e onde fica o rosto nela: a da mesa (image) ou a da lousa (wall). */
+  app.put('/servers/:id/mate/:slot{image|wall}', async (c) => {
     const me = c.get('user');
     const id = c.req.param('id');
+    const slot = c.req.param('slot') as 'image' | 'wall';
     requireMember(id, me.id, 'manageServer');
     const { upload, face } = await body(c, schemas.mateImage);
     const row = store.unusedUpload(upload, me.id);
     if (!row) fail(400, 'bad_upload', 'Essa imagem não está mais disponível. Escolha de novo.');
-    const server = store.setServerMate(id, 'image', { id: row!.id, url: toAttachment(row!).url, face });
+    const server = store.setServerMate(id, slot, { id: row!.id, url: toAttachment(row!).url, face });
     hub.toServer(id, { t: 'server.update', server });
     return c.json(server);
   });
 
-  /** Volta a música ou a imagem para a da Sintonia. */
+  /** Volta a música ou uma das imagens para a da Sintonia. */
   app.delete('/servers/:id/mate/:slot', (c) => {
     const me = c.get('user');
     const id = c.req.param('id');
     const slot = c.req.param('slot');
-    if (slot !== 'music' && slot !== 'image') fail(404, 'not_found', 'Não existe.');
+    if (!isMateSlot(slot)) fail(404, 'not_found', 'Não existe.');
     requireMember(id, me.id, 'manageServer');
-    const server = store.setServerMate(id, slot as 'music' | 'image', null);
+    const server = store.setServerMate(id, slot as MateSlot, null);
     hub.toServer(id, { t: 'server.update', server });
     return c.json(server);
   });

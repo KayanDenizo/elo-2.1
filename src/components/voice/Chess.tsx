@@ -7,7 +7,7 @@ import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from
 import { useShallow } from 'zustand/react/shallow';
 import { fromUci, inCheck, kingSquare, makeMove, parseFen, san, squareIndex, START_FEN, toUci, type Move } from '../../../shared/chess.ts';
 import type { BotLevel } from '../../../shared/chessBot.ts';
-import { CHESS_TIMES, type ChessGame, type ID, type PublicUser } from '../../../shared/protocol.ts';
+import { CHESS_TIMES, type ChessGame, type ID, type MateFace, type PublicUser } from '../../../shared/protocol.ts';
 import {
   againChess,
   answerChess,
@@ -36,7 +36,7 @@ import { Avatar, Button } from '../ui/index.tsx';
 import { BotFace } from './BotFace.tsx';
 import { BoardView } from './ChessBoard.tsx';
 import { Piece } from './ChessPieces.tsx';
-import { EDIT_MS, MateEdit, QUOTE_AT, type EditPhase } from './MateEdit.tsx';
+import { EDIT_MS, MateEdit, QUOTE_AT, type EditPhase, type EditRatings } from './MateEdit.tsx';
 
 type Seat = 0 | 1;
 const serverNow = () => Date.now() + get().clockOffset;
@@ -116,7 +116,8 @@ export function Board({ game, perspective, interactive }: { game: ChessGame; per
     return id ? s.servers[id]?.mate : undefined;
   });
   const musicUrl = mate?.music ? `${apiBase()}${mate.music.url}` : null;
-  const portrait = mate?.image ? { url: `${apiBase()}${mate.image.url}`, face: mate.image.face } : null;
+  const image = (m: { url: string; face: MateFace } | null | undefined) => (m ? { url: `${apiBase()}${m.url}`, face: m.face } : null);
+  const scenes = { wall: image(mate?.wall), table: image(mate?.image) };
   const music = useRef(musicUrl);
   music.current = musicUrl;
   useEffect(() => void warmMateMusic(musicUrl), [musicUrl]);
@@ -177,12 +178,21 @@ export function Board({ game, perspective, interactive }: { game: ChessGame; per
           names={names}
           faces={faces}
           elo={eloOf(game, winnerSeat)}
-          portrait={portrait}
+          ratings={ratingsOf(game, winnerSeat)}
+          scenes={scenes}
           onSkip={skip}
         />
       )}
     </BoardView>
   );
+}
+
+/** O Elo de [quem ganhou, quem perdeu], antes e depois, para o gráfico do edit. */
+function ratingsOf(game: ChessGame, winner: Seat): EditRatings | null {
+  if (!game.elo) return null;
+  const loser: Seat = winner === 0 ? 1 : 0;
+  const { before, after } = game.elo;
+  return { from: [before[winner], before[loser]], to: [after?.[winner] ?? before[winner], after?.[loser] ?? before[loser]] };
 }
 
 // ---------------------------------------------------------- jogadores ----
