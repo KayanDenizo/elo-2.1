@@ -14,6 +14,7 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { fromUci, inCheck, makeMove, parseFen, START_FEN, type Color } from '../../../shared/chess.ts';
 import { plural } from '../../lib/format.ts';
+import type { EditPhase } from '../../lib/mateEdit.ts';
 import { Portrait, type FaceSpot } from './EditPortrait.tsx';
 
 export type EditImage = { url: string; face: FaceSpot } | null;
@@ -30,12 +31,9 @@ export interface EditRatings {
 
 /** Quando o gráfico aparece, quando corta para a frase e quando acaba (ms). */
 export const RACE_AT = 650;
-export const QUOTE_AT = 3900;
-export const EDIT_MS = 7800;
+export { EDIT_MS, QUOTE_AT, type EditPhase } from '../../lib/mateEdit.ts';
 /** Sem Elo (partida de antes do Elo): o gráfico e a frase usam o pico do Fischer. */
 const PEAK = 2785;
-
-export type EditPhase = 'race' | 'quote';
 
 // ------------------------------------------------------------ o gráfico ---
 const VALUE: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };

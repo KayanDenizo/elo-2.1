@@ -28,7 +28,8 @@ import {
 } from '../../lib/chess.ts';
 import { BOT_ID, BOT_LEVEL_LABEL, isBot, recordOf, resignBot, undoBot, useBot } from '../../lib/chessBot.ts';
 import { usePresence } from '../../lib/motion.ts';
-import { editFx, playMateEdit, stopEditTrack, warmMateMusic } from '../../lib/sounds.ts';
+import { endMateEdit, forgetMateEdit, startMateEdit, useBoardOnScreen, useMateEdit, watchRoomMates } from '../../lib/mateEdit.ts';
+import { warmMateMusic } from '../../lib/sounds.ts';
 import { apiBase } from '../../lib/api.ts';
 import { get, openChannel, openModal, roomName, useStore } from '../../lib/store.ts';
 import { useVoice } from '../../lib/voice/engine.ts';
@@ -36,7 +37,7 @@ import { Avatar, Button } from '../ui/index.tsx';
 import { BotFace } from './BotFace.tsx';
 import { BoardView } from './ChessBoard.tsx';
 import { Piece } from './ChessPieces.tsx';
-import { EDIT_MS, MateEdit, QUOTE_AT, type EditPhase, type EditRatings } from './MateEdit.tsx';
+import { MateEdit, type EditRatings } from './MateEdit.tsx';
 
 type Seat = 0 | 1;
 const serverNow = () => Date.now() + get().clockOffset;
@@ -89,7 +90,7 @@ export function ChessTable({ game }: { game: ChessGame }) {
 }
 
 // ------------------------------------------------------------ tabuleiro ---
-export function Board({ game, perspective, interactive }: { game: ChessGame; perspective: 'w' | 'b'; interactive: boolean }) {
+export function Board({ game, perspective, interactive, floating = false }: { game: ChessGame; perspective: 'w' | 'b'; interactive: boolean; floating?: boolean }) {
   const real = useMemo(() => parseFen(game.fen) ?? parseFen(START_FEN)!, [game.fen]);
   // lance mandado e ainda não confirmado: já aparece no tabuleiro
   const [pending, setPending] = useState<{ n: number; move: Move } | null>(null);
@@ -108,42 +109,46 @@ export function Board({ game, perspective, interactive }: { game: ChessGame; per
   // só anima se eu vi acabar: abrir de novo a partida acabada já mostra o rei caído
   const wasPlaying = useRef(game.phase === 'play');
   const live = wasPlaying.current && game.phase === 'over';
-  const [edit, setEdit] = useState<{ key: string; phase: EditPhase } | null>(null);
+  // o edit é um só para o app inteiro (lib/mateEdit.ts): aparece em cada tabuleiro desta partida na tela
+  const editKey = useMateEdit((e) => (e.gameId === game.id ? e.key : null));
+  const editPhase = useMateEdit((e) => e.phase);
+  const edit = editKey ? { key: editKey, phase: editPhase } : null;
+  useBoardOnScreen(game.id, !floating);
+  // a partida da sala é vigiada pelo MateEditLayer (para quem joga e para quem está na call);
+  // a contra o robô só existe aqui, então é o tabuleiro que começa o edit dela
+  const inRoom = useStore((s) => Boolean(s.chess[game.id]));
   // o edit do servidor da partida (contra o robô: o da sala de voz, ou o servidor aberto)
   const voiceRoom = useVoice((v) => v.channelId);
-  const mate = useStore((s) => {
-    const id = game.serverId || (voiceRoom && s.channels[voiceRoom]?.serverId) || (s.view.kind === 'server' ? s.view.serverId : null);
-    return id ? s.servers[id]?.mate : undefined;
-  });
+  const serverId = useStore((s) => game.serverId || (voiceRoom && s.channels[voiceRoom]?.serverId) || (s.view.kind === 'server' ? s.view.serverId : null));
+  const mate = useStore((s) => (serverId ? s.servers[serverId]?.mate : undefined));
   const musicUrl = mate?.music ? `${apiBase()}${mate.music.url}` : null;
   const image = (m: { url: string; face: MateFace } | null | undefined) => (m ? { url: `${apiBase()}${m.url}`, face: m.face } : null);
   const scenes = { wall: image(mate?.wall), table: image(mate?.image) };
   const music = useRef(musicUrl);
   music.current = musicUrl;
   useEffect(() => void warmMateMusic(musicUrl), [musicUrl]);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => void (alive.current = false);
+  }, []);
   useEffect(() => {
     if (game.phase === 'play') {
       wasPlaying.current = true;
-      setEdit(null);
+      if (!inRoom) {
+        endMateEdit(game.id);
+        forgetMateEdit(game.id);
+      }
       return;
     }
-    if (!wasPlaying.current || how !== 'mate') return;
-    setEdit({ key: `${game.id}:${game.moves.length}`, phase: 'race' });
-    editFx.until = performance.now() + EDIT_MS;
-    playMateEdit(music.current);
-    const cut = setTimeout(() => setEdit((e) => e && { ...e, phase: 'quote' }), QUOTE_AT);
-    const end = setTimeout(() => setEdit(null), EDIT_MS);
-    return () => {
-      clearTimeout(cut);
-      clearTimeout(end);
-      stopEditTrack();
-    };
-  }, [game.phase, game.id, how]);
-  const skip = () => {
-    setEdit(null);
-    stopEditTrack();
-    editFx.until = 0;
-  };
+    if (inRoom || !wasPlaying.current || how !== 'mate') return;
+    startMateEdit(game, music.current);
+    // fechou a partida contra o robô no meio do edit: o edit para junto (o React em
+    // desenvolvimento desmonta e monta de novo na hora; por isso confere depois)
+    return () => queueMicrotask(() => !alive.current && endMateEdit(game.id));
+    // (o edit começa na virada de fase, não a cada lance: por isso não depende de `game` inteiro)
+  }, [game.phase, game.id, how, inRoom]);
+  const skip = () => endMateEdit();
   // no edit: [quem ganhou, quem perdeu]
   const order = winnerSeat === null ? ([0, 1] as const) : winnerSeat === 0 ? ([0, 1] as const) : ([1, 0] as const);
   const names = useStore(useShallow((s) => order.map((seat) => playerName(s, game.players[seat], '…')) as [string, string]));
@@ -446,12 +451,39 @@ export function ChessLayer() {
   const me = useStore((s) => s.me?.id);
   const invite = usePresence(game?.phase === 'invite' ? game : null, 160);
   const onStage = useStore((s) => s.view.kind === 'server' && s.view.channelId === game?.channelId && !s.settingsOpen);
+  // mate numa partida da sala: o edit toca para quem joga e para quem está na call
+  useEffect(() => watchRoomMates(get, (fn) => useStore.subscribe(fn)), []);
   if (!me) return null;
   return (
     <>
       {invite.item && <ChessInvite key={invite.item.id} game={invite.item} me={me} leaving={invite.leaving} />}
       {game && game.phase !== 'invite' && !onStage && <FloatCard game={game} me={me} />}
+      <MateEditFloat me={me} />
     </>
+  );
+}
+
+/**
+ * O edit para quem não está com o tabuleiro da partida na tela (no chat, nas
+ * configurações, na call sem assistir): o tabuleiro numa janela por cima de
+ * tudo. Clicar em qualquer lugar pula.
+ */
+function MateEditFloat({ me }: { me: ID }) {
+  const gameId = useMateEdit((e) => (e.key ? e.gameId : null));
+  const onScreen = useMateEdit((e) => (gameId ? (e.boards[gameId] ?? 0) > 0 : false));
+  const live = useStore((s) => (gameId ? s.chess[gameId] : undefined));
+  // a partida pode fechar no meio do edit (alguém clicou em Fechar): o edit termina com a última foto dela
+  const last = useRef<ChessGame | null>(null);
+  if (live) last.current = live;
+  const game = live ?? (last.current?.id === gameId ? last.current : null);
+  if (!gameId || !game || onScreen) return null;
+  const seat = game.players.indexOf(me);
+  return (
+    <div className="mate-float" onClick={() => endMateEdit()}>
+      <div className="mate-float-box">
+        <Board game={game} perspective={seat === -1 ? 'w' : colorOfSeat(game, seat as Seat)} interactive={false} floating />
+      </div>
+    </div>
   );
 }
 

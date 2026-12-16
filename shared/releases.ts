@@ -36,6 +36,11 @@ export const RELEASES: Release[] = [
     at: Date.parse('2026-12-16T12:00:00-03:00'),
     items: [
       {
+        kind: 'fix',
+        title: 'O mate aparece para a call toda',
+        text: 'Os dois jogadores e quem está na call veem e ouvem o edit, mesmo olhando o chat. A música ficou mais baixa.',
+      },
+      {
         kind: 'better',
         title: 'O gráfico mostra o seu Elo',
         text: 'No edit do xeque-mate, cada linha vai do Elo de antes da partida ao de depois.',
@@ -52,6 +57,11 @@ export const RELEASES: Release[] = [
       },
     ],
     post: `**Sintonia 3.17.2 · O edit do xeque-mate, mais perto dos edits de verdade**
+
+**Para a call inteira**
+• No mate, os dois jogadores e todo mundo que está na call veem e ouvem o edit juntos.
+• Quem está no chat, nas configurações ou na call sem assistir a partida vê o edit numa janela por cima. Um clique fecha.
+• A música do edit ficou mais baixa.
 
 **O gráfico mostra o seu Elo**
 • Cada linha começa no Elo de antes da partida e termina no de depois. Quem ganhou dispara no mate; quem perdeu cai.

@@ -664,3 +664,31 @@
   outline: 2px dashed var(--brand);
   outline-offset: 0.9cqw;
 }
+
+/* ------------------------- o edit para quem não está olhando o tabuleiro --- */
+.mate-float {
+  position: fixed;
+  inset: 0;
+  z-index: 850;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.62);
+  backdrop-filter: blur(2px);
+  cursor: pointer;
+  animation: mate-float-in 0.25s ease-out both;
+}
+.mate-float-box {
+  width: min(86vmin, 640px);
+  height: min(86vmin, 640px);
+  container-type: size;
+  display: grid;
+  place-items: center;
+}
+.mate-float-box .chess-board {
+  --board: 100cqh;
+}
+@keyframes mate-float-in {
+  from {
+    opacity: 0;
+  }
+}

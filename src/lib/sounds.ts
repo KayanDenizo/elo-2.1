@@ -300,10 +300,14 @@ const HZ = { F1: 43.65, A1: 55, F3: 174.61, A3: 220, C4: 261.63, D4: 293.66, E4:
  *   3,9 s+  a frase: lo-fi triste (acordes, piano, chiado de disco), troca de
  *           acorde no segundo corte de câmera (5,85 s) e some no fim.
  */
+/** Volume do edit: a trilha da Sintonia e a música do servidor ou da pessoa (que já vem alta, masterizada). */
+const EDIT_VOLUME = 0.5;
+const SONG_VOLUME = 0.35;
+
 function editTrack(c: AudioContext, t: number) {
   const out = c.createGain();
-  out.gain.setValueAtTime(0.85, t);
-  out.gain.setValueAtTime(0.85, t + 7.25);
+  out.gain.setValueAtTime(EDIT_VOLUME, t);
+  out.gain.setValueAtTime(EDIT_VOLUME, t + 7.25);
   out.gain.linearRampToValueAtTime(0, t + 7.8);
   out.connect(c.destination);
   editStop = () => fadeOut(c, out);
@@ -540,8 +544,8 @@ function customTrack(c: AudioContext, buf: AudioBuffer, start: number, late: num
   src.buffer = buf;
   const g = c.createGain();
   g.gain.setValueAtTime(0, t);
-  g.gain.linearRampToValueAtTime(0.6, t + 0.08);
-  g.gain.setValueAtTime(0.6, t + Math.max(0.1, left - 0.55));
+  g.gain.linearRampToValueAtTime(SONG_VOLUME, t + 0.08);
+  g.gain.setValueAtTime(SONG_VOLUME, t + Math.max(0.1, left - 0.55));
   g.gain.linearRampToValueAtTime(0, t + left);
   src.connect(g).connect(c.destination);
   const from = Math.min(Math.max(0, start + late), Math.max(0, buf.duration - 0.5));
