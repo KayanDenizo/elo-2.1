@@ -38,6 +38,11 @@ export const LIMITS = {
   voicePerChannel: 8,
   /** imagem enviada no chat (depois de o app comprimir) */
   attachmentBytesMax: 8 * 1024 * 1024,
+  /** enquete: pergunta, de 2 a 10 opções e por quanto tempo fica aberta */
+  pollQuestionMax: 200,
+  pollOptionMax: 80,
+  pollOptions: 10,
+  pollHoursMax: 24 * 7,
   /** mensagens fixadas por canal ou conversa */
   pinsPerChannel: 50,
   /** recado de voz: até 3 minutos (Opus a 32 kbps dá uns 700 KB) */
@@ -424,7 +429,23 @@ export interface Message {
   reactions?: Reaction[];
   /** fixada no canal ou na conversa */
   pinned?: Pinned;
+  /** enquete: a pergunta e as opções (o texto da mensagem repete a pergunta) */
+  poll?: Poll;
 }
+
+export interface Poll {
+  question: string;
+  options: { text: string; votes: ID[] }[];
+  /** dá para marcar mais de uma */
+  multi: boolean;
+  /** fecha sozinha nessa hora (null = só quando quem criou encerrar) */
+  closesAt: number | null;
+  /** quem criou (ou a moderação) encerrou antes */
+  closedAt: number | null;
+}
+
+/** A enquete já não aceita voto? */
+export const pollClosed = (p: Pick<Poll, 'closesAt' | 'closedAt'>, now = Date.now()) => Boolean(p.closedAt || (p.closesAt && now >= p.closesAt));
 
 /** Um emoji na mensagem e quem reagiu com ele, do primeiro ao último. */
 export interface Pinned {

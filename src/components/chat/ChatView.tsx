@@ -12,7 +12,7 @@ import { get, markRead, nameOf, openMenu, openModal, pingsMe, setReplying, setSt
 import { HeadNews } from '../shell/WhatsNew.tsx';
 import { BackButton } from '../shell/BackButton.tsx';
 import { Avatar, IconButton } from '../ui/index.tsx';
-import { AttachButton, DropOverlay, MessageImages, PendingTray, addImages, takeReadyImages, useImageDrop, usePendingImages } from './Attachments.tsx';
+import { DropOverlay, MessageImages, PendingTray, addImages, takeReadyImages, useImageDrop, usePendingImages } from './Attachments.tsx';
 import { pickImages } from '../../lib/image.ts';
 import { renderMarkdown } from './markdown.tsx';
 import { MessageInvites } from './InviteCard.tsx';
@@ -21,6 +21,7 @@ import { toggleSearch, useSearchHere } from './Search.tsx';
 import { VoiceNoteButton, VoiceNotePlayer, VoiceRecorderBar } from './VoiceNote.tsx';
 import { useRecorder } from '../../lib/voiceNote.ts';
 import { PinMark, PinsButton } from './Pins.tsx';
+import { ComposerPlus, PollCard } from './Poll.tsx';
 import { quickReactions, toggleReaction } from '../../lib/reactions.ts';
 import { isJumbo } from '../../lib/emoji.ts';
 import { CallLogLine } from '../dm/Call.tsx';
@@ -430,6 +431,8 @@ const MessageItem = memo(function MessageItem({ message: m, head, fresh, found }
           <MessageGif gif={m.gif} />
         ) : m.call ? (
           <CallLogLine call={m.call} mine={mine} threadId={m.channelId} />
+        ) : m.poll ? (
+          <PollCard m={m} serverId={serverId} />
         ) : m.roll ? (
           <RollCard
             roll={m.roll}
@@ -456,7 +459,7 @@ const MessageItem = memo(function MessageItem({ message: m, head, fresh, found }
           .map((a) => (
             <VoiceNotePlayer key={a.id} a={a} />
           ))}
-        {!editing && !m.gif && !m.call && !m.roll && m.content && <MessageInvites content={m.content} />}
+        {!editing && !m.gif && !m.call && !m.roll && !m.poll && m.content && <MessageInvites content={m.content} />}
         <MessageReactions message={m} canReact={canReact && !m.pending} serverId={serverId} />
       </div>
       {!editing && !m.pending && (
@@ -483,7 +486,7 @@ const MessageItem = memo(function MessageItem({ message: m, head, fresh, found }
               <Flag size={16} weight="bold" />
             </IconButton>
           )}
-          {mine && !m.gif && !m.call && !m.roll && (
+          {mine && !m.gif && !m.call && !m.roll && !m.poll && (
             <IconButton label="Editar" onClick={() => setState({ editing: m.id })}>
               <PencilSimple size={16} weight="bold" />
             </IconButton>
@@ -860,7 +863,7 @@ export function Composer({
       submit();
     } else if (e.key === 'ArrowUp' && !text) {
       const me = get().me?.id;
-      const mine = [...(get().history[channelId]?.items ?? [])].reverse().find((m) => m.authorId === me && !m.pending && !m.gif && !m.call && !m.roll);
+      const mine = [...(get().history[channelId]?.items ?? [])].reverse().find((m) => m.authorId === me && !m.pending && !m.gif && !m.call && !m.roll && !m.poll);
       if (mine) {
         e.preventDefault();
         setState({ editing: mine.id });
@@ -907,7 +910,7 @@ export function Composer({
         <VoiceRecorderBar channelId={channelId} />
       ) : (
       <div className={`composer-box${canSend ? ' has-text' : ''}`}>
-        {canAttach && <AttachButton onPick={() => pickImages().then((files) => addImages(channelId, files))} />}
+        <ComposerPlus channelId={channelId} canAttach={canAttach} onImage={() => pickImages().then((files) => addImages(channelId, files))} />
         <textarea
           ref={ref}
           className="composer-input"

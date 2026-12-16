@@ -39,6 +39,7 @@ import { canI, isAbove, topFor } from '../../lib/perms.ts';
 import { Crown } from '@phosphor-icons/react';
 import { isTouch } from '../../lib/device.ts';
 import { TuningNeedle } from '../shell/TuningNeedle.tsx';
+import { PollModal } from '../chat/Poll.tsx';
 
 export function Modals() {
   const current = useStore((s) => s.modal);
@@ -73,6 +74,8 @@ function ModalSwitch({ modal }: { modal: ModalState }) {
       return <ProfileModal key={modal.userId} onClose={close} userId={modal.userId} />;
     case 'confirm':
       return <Confirm onClose={close} modal={modal} />;
+    case 'poll':
+      return <PollModal onClose={close} channelId={modal.channelId} question={modal.question} options={modal.options} />;
     case 'new-dm':
       return <NewDmModal onClose={close} />;
     case 'report':

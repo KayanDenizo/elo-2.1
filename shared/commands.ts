@@ -2,7 +2,7 @@
 // ninguém escolhe o próprio resultado. Aqui fica o que os dois lados precisam
 // ler igual: a lista, as regras de cada um e o texto do resultado.
 
-export type CommandName = 'dado' | 'moeda' | 'sortear' | 'eu' | 'limpar';
+export type CommandName = 'dado' | 'moeda' | 'sortear' | 'eu' | 'enquete' | 'limpar';
 
 /** O resultado, guardado junto da mensagem (o texto dela diz a mesma coisa). */
 export type ChatRoll =
@@ -24,6 +24,7 @@ export const COMMANDS: CommandInfo[] = [
   { name: 'moeda', usage: '', about: 'Cara ou coroa.' },
   { name: 'sortear', usage: 'pizza, sushi, lanche', about: 'Escolhe uma das opções. Sem nada, sorteia alguém online.' },
   { name: 'eu', usage: 'foi buscar café', about: 'Conta o que você está fazendo, em terceira pessoa.' },
+  { name: 'enquete', usage: 'Que jogo hoje? lol, valorant', about: 'Abre a enquete já com a pergunta e as opções (separadas por vírgula).' },
   { name: 'limpar', usage: '20 @pessoa', about: 'Apaga as últimas mensagens do canal (até 100). A pessoa é opcional.', mod: true },
 ];
 

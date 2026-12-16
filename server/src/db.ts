@@ -470,6 +470,23 @@ const MIGRATIONS: string[] = [
     DELETE FROM pins WHERE message_id = OLD.id;
   END;
   `,
+
+  // v19 (4.0): votos das enquetes. A enquete em si fica no extra da mensagem.
+  `
+  CREATE TABLE poll_votes (
+    message_id TEXT NOT NULL,
+    option INTEGER NOT NULL,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (message_id, option, user_id)
+  ) WITHOUT ROWID;
+  CREATE TRIGGER messages_votes_gone AFTER DELETE ON messages BEGIN
+    DELETE FROM poll_votes WHERE message_id = OLD.id;
+  END;
+  CREATE TRIGGER dm_messages_votes_gone AFTER DELETE ON dm_messages BEGIN
+    DELETE FROM poll_votes WHERE message_id = OLD.id;
+  END;
+  `,
 ];
 
 /** Um aparelho que pediu para ser avisado com a Sintonia fechada. */
@@ -488,6 +505,7 @@ export interface MessageExtra {
   /** só o endereço da original: o texto é lido de novo a cada vez (editou ou apagou, muda aqui também) */
   reply?: { id: string; ping?: boolean };
   roll?: ChatRoll;
+  poll?: { question: string; options: string[]; multi: boolean; closesAt: number | null; closedAt?: number | null };
 }
 
 export interface UserRow {
@@ -644,11 +662,20 @@ function parseStoredMentions(raw: unknown): Mentions | undefined {
   }
 }
 
-function parseExtra(raw: unknown): Pick<Message, 'gif' | 'call' | 'reply'> {
+function parseExtra(raw: unknown): Pick<Message, 'gif' | 'call' | 'reply' | 'roll' | 'poll'> {
   if (typeof raw !== 'string' || !raw) return {};
   try {
     const x = JSON.parse(raw) as MessageExtra;
-    return { ...(x.gif ? { gif: x.gif } : {}), ...(x.call ? { call: x.call } : {}), ...(x.roll ? { roll: x.roll } : {}), ...(x.reply ? { reply: { id: x.reply.id, authorId: null, text: '', ...(x.reply.ping ? { ping: true } : {}) } } : {}) };
+    const poll = x.poll
+      ? { poll: { question: x.poll.question, options: x.poll.options.map((text) => ({ text, votes: [] as string[] })), multi: x.poll.multi, closesAt: x.poll.closesAt ?? null, closedAt: x.poll.closedAt ?? null } }
+      : {};
+    return {
+      ...(x.gif ? { gif: x.gif } : {}),
+      ...(x.call ? { call: x.call } : {}),
+      ...(x.roll ? { roll: x.roll } : {}),
+      ...(x.reply ? { reply: { id: x.reply.id, authorId: null, text: '', ...(x.reply.ping ? { ping: true } : {}) } } : {}),
+      ...poll,
+    };
   } catch {
     return {};
   }
@@ -1666,7 +1693,35 @@ export class Store {
   }
   /** Imagens, o começo da mensagem respondida e as reações. */
   private dress(messages: Message[], table: 'messages' | 'dm_messages'): Message[] {
-    return this.withPins(this.withReactions(this.withReplies(this.withAttachments(messages), table)));
+    return this.withPolls(this.withPins(this.withReactions(this.withReplies(this.withAttachments(messages), table))));
+  }
+  private withPolls(messages: Message[]): Message[] {
+    const polls = messages.filter((m) => m.poll);
+    if (!polls.length) return messages;
+    const rows = this.all<{ message_id: string; option: number; user_id: string }>(
+      `SELECT message_id, option, user_id FROM poll_votes WHERE message_id IN (${polls.map(() => '?').join(',')}) ORDER BY created_at, user_id`,
+      ...polls.map((m) => m.id),
+    );
+    const by = new Map(polls.map((m) => [m.id, m.poll!]));
+    for (const r of rows) by.get(r.message_id)?.options[r.option]?.votes.push(r.user_id);
+    return messages;
+  }
+  /** Troca os votos da pessoa nesta enquete (lista vazia = tirou o voto). */
+  vote(messageId: string, userId: string, options: number[]) {
+    this.tx(() => {
+      this.run('DELETE FROM poll_votes WHERE message_id = ? AND user_id = ?', messageId, userId);
+      const now = Date.now();
+      for (const o of options) this.run('INSERT INTO poll_votes (message_id, option, user_id, created_at) VALUES (?,?,?,?)', messageId, o, userId, now);
+    });
+  }
+  /** Encerra a enquete agora (o extra da mensagem guarda quando). */
+  closePoll(messageId: string, table: 'messages' | 'dm_messages') {
+    const row = this.get<{ extra: string | null }>(`SELECT extra FROM ${table} WHERE id = ?`, messageId);
+    if (!row?.extra) return;
+    const extra = JSON.parse(row.extra) as MessageExtra;
+    if (!extra.poll || extra.poll.closedAt) return;
+    extra.poll.closedAt = Date.now();
+    this.run(`UPDATE ${table} SET extra = ? WHERE id = ?`, JSON.stringify(extra), messageId);
   }
   private withPins(messages: Message[]): Message[] {
     if (!messages.length) return messages;

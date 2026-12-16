@@ -239,3 +239,66 @@ test('fixadas: quem pode, a lista, o limite, apagar tira junto e na conversa pri
   assert.deepEqual((await call('GET', `/dms/${dm.id}/pins`, undefined, dona.token)).json.map((m: any) => m.id), [d.id]);
   assert.equal((await call('GET', `/dms/${dm.id}/pins`, undefined, fora.token)).status, 404);
 });
+
+test('enquetes: criar, votar, trocar o voto, várias opções, encerrar e prazo', async () => {
+  const { dona, ana, text } = await group();
+  const make = (body: any, token = dona.token) => call('POST', `/channels/${text.id}/polls`, body, token);
+  const vote = (id: string, options: number[], token: string) => call('PUT', `/messages/${id}/vote`, { options }, token);
+
+  // regras do que dá para criar
+  assert.equal((await make({ question: 'jogo?', options: ['lol'] })).status, 400, 'uma opção só');
+  assert.equal((await make({ question: 'jogo?', options: ['lol', 'LOL'] })).status, 400, 'repetida');
+  assert.equal((await make({ question: '', options: ['a', 'b'] })).status, 400, 'sem pergunta');
+  assert.equal((await make({ question: 'x', options: Array.from({ length: 11 }, (_, i) => `o${i}`) })).status, 400, 'opções demais');
+
+  const r = await make({ question: 'Que jogo hoje?', options: ['Valorant', ' ', 'Minecraft', 'LoL'], hours: 1 });
+  assert.equal(r.status, 201);
+  const poll = r.json;
+  assert.equal(poll.content, '📊 Que jogo hoje?');
+  assert.deepEqual(
+    poll.poll.options.map((o: any) => o.text),
+    ['Valorant', 'Minecraft', 'LoL'],
+    'opção vazia sai',
+  );
+  assert.equal(poll.poll.multi, false);
+  assert.ok(poll.poll.closesAt > Date.now());
+
+  // votar, trocar o voto, tirar
+  let v = await vote(poll.id, [1], ana.token);
+  assert.deepEqual(v.json.poll.options[1].votes, [ana.user.id]);
+  await vote(poll.id, [1], dona.token);
+  v = await vote(poll.id, [2], ana.token);
+  assert.deepEqual(v.json.poll.options.map((o: any) => o.votes.length), [0, 1, 1]);
+  assert.equal((await vote(poll.id, [0, 1], ana.token)).status, 400, 'uma só');
+  assert.equal((await vote(poll.id, [7], ana.token)).status, 400, 'opção que não existe');
+  v = await vote(poll.id, [], ana.token);
+  assert.deepEqual(v.json.poll.options[2].votes, []);
+  // não dá para editar enquete
+  assert.equal((await call('PATCH', `/messages/${poll.id}`, { content: 'outra pergunta' }, dona.token)).status, 400);
+
+  // encerrar: só quem criou (ou a moderação)
+  assert.equal((await call('POST', `/messages/${poll.id}/poll/close`, undefined, ana.token)).status, 403);
+  const closed = await call('POST', `/messages/${poll.id}/poll/close`, undefined, dona.token);
+  assert.ok(closed.json.poll.closedAt);
+  assert.equal((await vote(poll.id, [0], ana.token)).status, 400, 'encerrada não aceita voto');
+
+  // várias opções e sem prazo
+  const multi = (await make({ question: 'Quem vem?', options: ['sexta', 'sábado', 'domingo'], multi: true, hours: null })).json;
+  assert.equal(multi.poll.closesAt, null);
+  v = await vote(multi.id, [0, 2, 2], ana.token);
+  assert.deepEqual(v.json.poll.options.map((o: any) => o.votes.length), [1, 0, 1]);
+  // o histórico já vem com os votos
+  const page = (await call('GET', `/channels/${text.id}/messages`, undefined, dona.token)).json;
+  assert.deepEqual(page.messages.find((m: any) => m.id === multi.id).poll.options[2].votes, [ana.user.id]);
+  // apagar a enquete leva os votos junto
+  await call('DELETE', `/messages/${multi.id}`, undefined, dona.token);
+  assert.equal((await vote(multi.id, [0], ana.token)).status, 404);
+
+  // privado
+  const dm = (await call('POST', '/dms', { userId: ana.user.id }, dona.token)).json;
+  const d = (await call('POST', `/dms/${dm.id}/polls`, { question: 'pizza ou sushi?', options: ['pizza', 'sushi'] }, ana.token)).json;
+  v = await vote(d.id, [0], dona.token);
+  assert.deepEqual(v.json.poll.options[0].votes, [dona.user.id]);
+  const fora = await person();
+  assert.equal((await vote(d.id, [0], fora.token)).status, 404);
+});

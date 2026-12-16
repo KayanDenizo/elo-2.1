@@ -33,6 +33,7 @@ import './styles/profile-card.css';
 import './styles/sounds.css';
 import './styles/search.css';
 import './styles/voice-note.css';
+import './styles/poll.css';
 import './styles/phone.css';
 import { startDevice } from './lib/device.ts';
 import { startBack } from './lib/back.ts';

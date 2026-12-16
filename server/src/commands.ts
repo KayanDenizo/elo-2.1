@@ -5,7 +5,7 @@ import { commandProblem, readDice, readOptions, rollText, type ChatRoll, type Co
 import { fail } from './http.ts';
 
 /** `people`: quem entra no sorteio quando a pessoa não dá opções. */
-export function runCommand(name: Exclude<CommandName, 'limpar'>, args: string, people: () => string[]): { content: string; roll: ChatRoll } {
+export function runCommand(name: Exclude<CommandName, 'limpar' | 'enquete'>, args: string, people: () => string[]): { content: string; roll: ChatRoll } {
   const problem = commandProblem(name, args);
   if (problem) fail(400, 'invalid', problem, 'args');
   if (name === 'eu') return { content: args, roll: { kind: 'eu' } };

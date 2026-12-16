@@ -374,7 +374,7 @@ function MessageMenu({ messageId, done }: { messageId: string; done: () => void 
       >
         {msg.gif ? 'Copiar link do GIF' : 'Copiar texto'}
       </Item>
-      {mine && !msg.pending && !msg.gif && !msg.call && !msg.roll && (
+      {mine && !msg.pending && !msg.gif && !msg.call && !msg.roll && !msg.poll && (
         <Item
           onClick={() => {
             done();

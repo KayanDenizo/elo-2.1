@@ -84,6 +84,7 @@ export type Modal =
   /** xadrez fora da sala: contra o robô, ou rever partidas */
   | { kind: 'chess'; tab?: 'bot' | 'games' | 'academy'; replay?: ChessRecord }
   | { kind: 'confirm'; title: string; body: string; confirm: string; danger?: boolean; onConfirm: () => unknown }
+  | { kind: 'poll'; channelId: ID; question?: string; options?: string[] }
   | {
       kind: 'crop';
       image: { url: string; width: number; height: number; animated: boolean };

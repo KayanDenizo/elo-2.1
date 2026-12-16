@@ -1,5 +1,5 @@
 // "/" no campo de mensagem: a lista de comandos e o resultado deles na conversa.
-import { Broom, CoinVertical, DiceFive, PersonSimpleRun, Shuffle, type Icon } from '@phosphor-icons/react';
+import { Broom, ChartBar, CoinVertical, DiceFive, PersonSimpleRun, Shuffle, type Icon } from '@phosphor-icons/react';
 import { useEffect, useRef, type CSSProperties } from 'react';
 import { COMMANDS, commandProblem, readClear, readCommand, type ChatRoll, type CommandInfo, type CommandName } from '../../../shared/commands.ts';
 import type { ID } from '../../../shared/protocol.ts';
@@ -7,8 +7,9 @@ import { clearChannel, runChatCommand } from '../../lib/actions.ts';
 import { plural } from '../../lib/format.ts';
 import { canI } from '../../lib/perms.ts';
 import { get, nameOf, openModal, toast } from '../../lib/store.ts';
+import { openPollModal, readPollArgs } from './Poll.tsx';
 
-const ICON: Record<CommandName, Icon> = { dado: DiceFive, moeda: CoinVertical, sortear: Shuffle, eu: PersonSimpleRun, limpar: Broom };
+const ICON: Record<CommandName, Icon> = { dado: DiceFive, moeda: CoinVertical, sortear: Shuffle, eu: PersonSimpleRun, enquete: ChartBar, limpar: Broom };
 
 /** Os comandos que combinam com o que foi digitado até agora ("/da"). Vazio = não é comando. */
 export function commandOptions(text: string, serverId: ID | undefined): CommandInfo[] {
@@ -87,6 +88,12 @@ export function CommandHint({ text }: { text: string }) {
 export function submitCommand(channelId: ID, text: string, onFail: () => void): boolean | string {
   const cmd = readCommand(text);
   if (!cmd) return false;
+  // a enquete abre a janela, já preenchida com o que veio depois do comando
+  if (cmd.name === 'enquete') {
+    const { question, options } = readPollArgs(cmd.args);
+    openPollModal(channelId, question, options);
+    return true;
+  }
   const problem = commandProblem(cmd.name, cmd.args);
   if (problem) return problem;
   const s = get();

@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isAnimatedImage } from '../../shared/animated.ts';
-import { ACCENTS, BANNER_RATIO, LIMITS, PAUSE_MS, PORTAL_COLORS, SERVER_SOUND_SLOTS, TERMS_VERSION, VOICE_EFFECTS, type ApiError, type Mentions, type Message, type ProfileMedia, type ServerSoundSlot } from '../../shared/protocol.ts';
+import { ACCENTS, BANNER_RATIO, LIMITS, PAUSE_MS, PORTAL_COLORS, SERVER_SOUND_SLOTS, TERMS_VERSION, VOICE_EFFECTS, pollClosed, type ApiError, type Mentions, type Message, type ProfileMedia, type ServerSoundSlot } from '../../shared/protocol.ts';
 import { isGifUrl } from '../../shared/gifs.ts';
 import { CLEAR_MAX } from '../../shared/commands.ts';
 import { runCommand } from './commands.ts';
@@ -21,7 +21,7 @@ import { newId } from './ids.ts';
 import { ALL_PERMS, canSeeChannel, cleanRoleName, hasPerm, RESERVED_USERNAMES, SPECIAL_MENTIONS, type PermKey } from '../../shared/perms.ts';
 import { allow, burnPasswordTime, hashPassword, hashRecovery, hashToken, newRecoveryCode, newToken, sameHash, verifyPassword } from './auth.ts';
 import { config } from './config.ts';
-import { isMateSlot, toAttachment, toMe, type MateSlot, type ServerTemplate, type Store, type UserRow } from './db.ts';
+import { isMateSlot, toAttachment, toMe, type MateSlot, type MessageExtra, type ServerTemplate, type Store, type UserRow } from './db.ts';
 import { body, clientKey, fail, HttpError, type Env } from './http.ts';
 import type { Hub } from './hub.ts';
 import { validSub } from './push.ts';
@@ -168,6 +168,19 @@ const schemas = {
     })
     .transform((m) => (m.gif ? { ...m, content: m.gif.url, attachments: [] as string[] } : m))
     .refine((m) => m.content.length > 0 || m.attachments.length > 0, { message: 'Mensagem vazia.', path: ['content'] }),
+  poll: z.object({
+    question: z.string().trim().min(1, 'Escreva a pergunta.').max(LIMITS.pollQuestionMax),
+    options: z
+      .array(z.string().trim().max(LIMITS.pollOptionMax))
+      .transform((list) => list.filter(Boolean))
+      .refine((list) => list.length >= 2, 'Dê pelo menos duas opções.')
+      .refine((list) => list.length <= LIMITS.pollOptions, `No máximo ${LIMITS.pollOptions} opções.`)
+      .refine((list) => new Set(list.map((o) => o.toLowerCase())).size === list.length, 'Tem opção repetida.'),
+    multi: z.boolean().default(false),
+    /** null = fica aberta até quem criou encerrar */
+    hours: z.number().int().min(1).max(LIMITS.pollHoursMax).nullable().default(24),
+  }),
+  vote: z.object({ options: z.array(z.number().int().min(0).max(LIMITS.pollOptions - 1)).max(LIMITS.pollOptions) }),
   command: z.object({
     name: z.enum(['dado', 'moeda', 'sortear', 'eu']),
     args: z.string().trim().max(LIMITS.messageMax).default(''),
@@ -1371,6 +1384,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
 
   /** Texto vazio só vale se a mensagem tiver imagem. */
   function checkEdit(msg: Message, content: string) {
+    if (msg.poll) fail(400, 'fixed', 'Enquete não dá para editar. Encerre e faça outra.');
     if (msg.gif || msg.call) fail(400, 'fixed', msg.gif ? 'GIF não dá para editar. Apague e mande outro.' : 'Registro de ligação não dá para editar.');
     if (msg.roll) fail(400, 'fixed', 'Resultado de comando não dá para editar.');
     if (!content && !msg.attachments.length) fail(400, 'invalid', 'Mensagem vazia.', 'content');
@@ -1474,6 +1488,66 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     refuseBlocked(meId, t.userId);
     return { fresh: () => store.dmMessage(id)!, tell: (message: Message) => hub.toUsers([meId, t.userId], { t: 'message.update', message }) };
   }
+
+  // ---------------------------------------------------------- enquetes ---
+  const pollExtra = (input: z.infer<typeof schemas.poll>): MessageExtra => ({
+    poll: { question: input.question, options: input.options, multi: input.multi, closesAt: input.hours ? Date.now() + input.hours * 3_600_000 : null },
+  });
+  app.post('/channels/:id/polls', async (c) => {
+    const me = c.get('user');
+    const { ch } = requireChannel(c.req.param('id'), me.id, 'send');
+    if (ch.type === 'tasks') fail(400, 'tasks', 'Enquete não funciona na lista de tarefas.');
+    if (!allow(`msg:${me.id}`, 8, 2)) fail(429, 'slow_down', 'Calma! Você está mandando mensagens rápido demais.');
+    const input = await body(c, schemas.poll);
+    const message = store.createMessage(ch.id, me.id, `📊 ${input.question}`, undefined, pollExtra(input));
+    const author = store.publicUser(me.id)!;
+    hub.toChannel(ch.id, { t: 'message.create', message, author });
+    hub.push.message(message, author);
+    return c.json(message, 201);
+  });
+  app.post('/dms/:id/polls', async (c) => {
+    const me = c.get('user');
+    const t = requireDm(c.req.param('id'), me.id);
+    refuseBlocked(me.id, t.userId);
+    if (!allow(`msg:${me.id}`, 8, 2)) fail(429, 'slow_down', 'Calma! Você está mandando mensagens rápido demais.');
+    const input = await body(c, schemas.poll);
+    const message = store.createDmMessage(t.id, me.id, `📊 ${input.question}`, pollExtra(input));
+    const author = store.publicUser(me.id)!;
+    hub.toUsers([me.id, t.userId], { t: 'message.create', message, author });
+    hub.push.message(message, author);
+    return c.json(message, 201);
+  });
+  /** Votar troca o voto de antes. Lista vazia = tirar o voto. */
+  app.put('/messages/:id/vote', async (c) => {
+    const me = c.get('user');
+    if (!allow(`vote:${me.id}`, 20, 4)) fail(429, 'slow_down', 'Calma! Muitos votos de uma vez.');
+    const target = reactionTarget(c.req.param('id'), me.id);
+    const poll = target.fresh().poll;
+    if (!poll) fail(400, 'invalid', 'Essa mensagem não é uma enquete.');
+    if (pollClosed(poll!)) fail(400, 'closed', 'Essa enquete já foi encerrada.');
+    const { options } = await body(c, schemas.vote);
+    const picked = [...new Set(options)];
+    if (picked.some((o) => o >= poll!.options.length)) fail(400, 'invalid', 'Essa opção não existe.');
+    if (!poll!.multi && picked.length > 1) fail(400, 'invalid', 'Nessa enquete é uma opção só.');
+    store.vote(c.req.param('id'), me.id, picked);
+    const message = target.fresh();
+    target.tell(message);
+    return c.json(message);
+  });
+  /** Encerrar antes da hora: quem criou, ou a moderação no servidor. */
+  app.post('/messages/:id/poll/close', (c) => {
+    const me = c.get('user');
+    const id = c.req.param('id');
+    const target = reactionTarget(id, me.id);
+    const msg = target.fresh();
+    if (!msg.poll) fail(400, 'invalid', 'Essa mensagem não é uma enquete.');
+    const ch = store.channel(msg.channelId);
+    if (msg.authorId !== me.id && !(ch && can(ch.serverId, me.id, 'manageMessages'))) fail(403, 'forbidden', 'Só quem criou pode encerrar a enquete.');
+    store.closePoll(id, ch ? 'messages' : 'dm_messages');
+    const message = target.fresh();
+    target.tell(message);
+    return c.json(message);
+  });
 
   // ----------------------------------------------------------- fixadas ---
   /** No servidor fixa quem pode apagar mensagens dos outros; na conversa privada, os dois. */
