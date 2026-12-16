@@ -53,17 +53,20 @@ export function startMateEdit(game: { id: ID; moves: string[] }, music: string |
   playMateEdit(music);
   timers = [
     setTimeout(() => useMateEdit.setState({ phase: 'quote' }), QUOTE_AT),
-    setTimeout(() => endMateEdit(), EDIT_MS),
+    setTimeout(() => endMateEdit(undefined, true), EDIT_MS),
   ];
 }
 
-/** Acaba o edit (clicou para pular, ou deu o tempo). Com `gameId`, só se for o daquela partida. */
-export function endMateEdit(gameId?: ID) {
+/**
+ * Acaba o edit (clicou para pular, ou deu o tempo). Com `gameId`, só se for o
+ * daquela partida. No fim natural a música já acabou sozinha: não mexe nela.
+ */
+export function endMateEdit(gameId?: ID, natural = false) {
   const s = useMateEdit.getState();
   if (!s.key || (gameId && s.gameId !== gameId)) return;
   timers.forEach(clearTimeout);
   timers = [];
-  stopEditTrack();
+  if (!natural) stopEditTrack();
   editFx.until = 0;
   useMateEdit.setState({ key: null, gameId: null, phase: 'race' });
 }
