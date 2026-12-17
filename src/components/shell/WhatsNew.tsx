@@ -7,6 +7,7 @@ import { oldCopyPostponed, useUpdate } from '../../lib/updates.ts';
 import { useVoice } from '../../lib/voice/engine.ts';
 import { currentRelease, markReleasesSeen, pendingReleases, RELEASES, type ReleaseItem } from '../../lib/whatsNew.ts';
 import { Button, IconButton, Modal } from '../ui/index.tsx';
+import { useCurtain } from './Curtain.tsx';
 
 const KIND: Record<ReleaseItem['kind'], string> = { new: 'Novo', better: 'Melhorou', fix: 'Corrigido' };
 
@@ -23,9 +24,11 @@ export function WhatsNewGate() {
   );
   const inCall = useVoice((s) => Boolean(s.channelId));
   const notice = useUpdate((s) => Boolean(s.failed || (s.oldCopy && !oldCopyPostponed())));
+  // a abertura da 4.0 vem primeiro; a caixa abre quando as cortinas saem
+  const curtain = useCurtain((s) => s.playing);
 
   useEffect(() => {
-    if (!free || inCall || notice) return;
+    if (!free || inCall || notice || curtain) return;
     const t = setTimeout(() => {
       const me = get().me;
       if (!me || get().modal) return;
@@ -34,7 +37,7 @@ export function WhatsNewGate() {
       if (list.length) openModal({ kind: 'whats-new', releases: list.map((r) => r.version) });
     }, 700);
     return () => clearTimeout(t);
-  }, [free, inCall, notice]);
+  }, [free, inCall, notice, curtain]);
 
   return null;
 }

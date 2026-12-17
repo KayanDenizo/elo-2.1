@@ -76,7 +76,7 @@ function whoosh(c: AudioContext, at: number, dur: number, from: number, to: numb
   lfo.stop(at + dur + 0.02);
 }
 
-export type Sound = 'join' | 'leave' | 'selfJoin' | 'selfLeave' | 'mute' | 'unmute' | 'message' | 'mention' | 'live' | 'liveEnd' | 'portal' | RpsSound | ChessSound | SnakeSound | RpgSound;
+export type Sound = 'join' | 'leave' | 'selfJoin' | 'selfLeave' | 'mute' | 'unmute' | 'message' | 'mention' | 'live' | 'liveEnd' | 'portal' | RpsSound | ChessSound | SnakeSound | RpgSound | 'curtain';
 /** Modo RPG: entrar e sair da frequência proibida, e os dados rolando na mesa. */
 export type RpgSound = 'rpgIn' | 'rpgOut' | 'dice' | 'diceCrit';
 /** Pedra, papel e tesoura. */
@@ -194,6 +194,66 @@ function forbiddenBand(c: AudioContext, t: number, on: boolean) {
 }
 
 /** Dados rolando na madeira: batidinhas secas, cada vez mais perto uma da outra. */
+/**
+ * A abertura da 4.0: o veludo correndo no trilho (ruído grave que abre para
+ * os dois lados), a agulha do rádio passando pelas estações e, quando ela
+ * para, um acorde de órgão de rádio antigo, grave e sem pressa.
+ */
+function curtainOpen(c: AudioContext, t: number) {
+  const out = c.createGain();
+  out.gain.value = 0.85;
+  out.connect(c.destination);
+  // o pano: dois ruídos num passa-baixa que abre, um para cada lado
+  for (const [pan, delay] of [[-0.7, 0], [0.7, 0.05]] as const) {
+    const cloth = noise(c, 1.7);
+    const lp = c.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.value = 0.7;
+    lp.frequency.setValueAtTime(260, t + delay);
+    lp.frequency.exponentialRampToValueAtTime(1500, t + delay + 0.6);
+    lp.frequency.exponentialRampToValueAtTime(380, t + delay + 1.65);
+    const g = c.createGain();
+    g.gain.setValueAtTime(0, t + delay);
+    g.gain.linearRampToValueAtTime(0.16, t + delay + 0.25);
+    g.gain.linearRampToValueAtTime(0.11, t + delay + 0.9);
+    g.gain.linearRampToValueAtTime(0, t + delay + 1.65);
+    const p = c.createStereoPanner();
+    p.pan.setValueAtTime(0, t + delay);
+    p.pan.linearRampToValueAtTime(pan, t + delay + 1.4);
+    cloth.connect(lp).connect(g).connect(p).connect(out);
+    cloth.start(t + delay);
+  }
+  // a agulha passando: três estações que somem rápido, o assobio caindo no zero
+  const sweep = t + 1.05;
+  for (let i = 0; i < 3; i++) blip(c, sweep + i * 0.16, 1400 - i * 260, 0.07, 0.025, 'square');
+  const whistle = c.createOscillator();
+  const wg = c.createGain();
+  whistle.type = 'sine';
+  whistle.frequency.setValueAtTime(2200, sweep);
+  whistle.frequency.exponentialRampToValueAtTime(60, sweep + 0.62);
+  wg.gain.setValueAtTime(0, sweep);
+  wg.gain.linearRampToValueAtTime(0.035, sweep + 0.05);
+  wg.gain.linearRampToValueAtTime(0, sweep + 0.62);
+  whistle.connect(wg).connect(out);
+  whistle.start(sweep);
+  whistle.stop(sweep + 0.65);
+  // achou: o acorde (lá maior com a nona), entrando devagar e indo embora sozinho
+  const chord = sweep + 0.62;
+  [220, 277.18, 329.63, 440, 493.88].forEach((f, i) => {
+    const o = c.createOscillator();
+    const g = c.createGain();
+    o.type = i < 3 ? 'triangle' : 'sine';
+    o.frequency.value = f;
+    o.detune.value = (i % 2 ? 4 : -4);
+    g.gain.setValueAtTime(0, chord);
+    g.gain.linearRampToValueAtTime(0.045 - i * 0.005, chord + 0.18 + i * 0.04);
+    g.gain.exponentialRampToValueAtTime(0.0001, chord + 2.4);
+    o.connect(g).connect(out);
+    o.start(chord);
+    o.stop(chord + 2.5);
+  });
+}
+
 function diceRattle(c: AudioContext, t: number, crit: boolean) {
   let at = t;
   let gap = 0.075;
@@ -913,6 +973,9 @@ export function play(sound: Sound, effect: VoiceEffect = 'portal') {
       break;
     case 'rpgOut':
       forbiddenBand(c, t, false);
+      break;
+    case 'curtain':
+      curtainOpen(c, t);
       break;
     case 'dice':
     case 'diceCrit':

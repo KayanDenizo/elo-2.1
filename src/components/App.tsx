@@ -4,6 +4,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { downloadUpdate, installUpdate, useUpdate } from '../lib/updates.ts';
 import { UpdateNotice } from './shell/UpdateNotice.tsx';
 import { NewsButton, WhatsNewGate } from './shell/WhatsNew.tsx';
+import { CurtainLayer } from './shell/Curtain.tsx';
 import { beforeEscape, escapeChat } from '../lib/leaveChat.ts';
 import { useSettings } from '../lib/settings.ts';
 import { dismissToast, useStore } from '../lib/store.ts';
@@ -49,6 +50,7 @@ export function App() {
           <RpsLayer />
           <ChessLayer />
           <CallLayer />
+          <CurtainLayer />
         </>
       )}
       {window.eloDesktop && <UpdateNotice />}

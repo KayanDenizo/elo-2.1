@@ -37,6 +37,7 @@ import './styles/search.css';
 import './styles/voice-note.css';
 import './styles/poll.css';
 import './styles/rpg.css';
+import './styles/curtain.css';
 import './styles/phone.css';
 import { startDevice } from './lib/device.ts';
 import { startBack } from './lib/back.ts';
