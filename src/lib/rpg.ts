@@ -3,7 +3,8 @@
 // ao servidor. Quem decide o que pode é o servidor; aqui só se esconde botão.
 import { create } from 'zustand';
 import type { ID, Message, Server } from '../../shared/protocol.ts';
-import { rpgRollText, type RpgConfig, type RpgRoll, type RpgScene, type RpgSheet, type RpgToken } from '../../shared/rpg.ts';
+import { rpgRollText, RPG, type RpgCast, type RpgConfig, type RpgRoll, type RpgScene, type RpgSheet, type RpgToken } from '../../shared/rpg.ts';
+import { uploadImage } from './actions.ts';
 import { api } from './api.ts';
 import { canI } from './perms.ts';
 import { get, onServerEvent, setState, toast, type State } from './store.ts';
@@ -11,6 +12,8 @@ import { get, onServerEvent, setState, toast, type State } from './store.ts';
 export interface RpgData {
   sheets: Record<ID, RpgSheet>;
   scenes: Record<ID, RpgScene>;
+  /** a biblioteca de personagens (só o mestre recebe) */
+  cast: RpgCast[];
   loaded: boolean;
 }
 
@@ -35,7 +38,7 @@ interface RpgUi {
 
 export const useRpg = create<RpgUi>(() => ({ data: {}, side: null, editing: null, look: {}, pings: [] }));
 
-const EMPTY: RpgData = { sheets: {}, scenes: {}, loaded: false };
+const EMPTY: RpgData = { sheets: {}, scenes: {}, cast: [], loaded: false };
 const NONE: RpgSheet[] = [];
 
 export const rpgOf = (s: State, serverId: ID | null | undefined): RpgConfig | null => (serverId ? (s.servers[serverId]?.rpg ?? null) : null);
@@ -99,8 +102,13 @@ export async function loadRpg(serverId: ID, force = false) {
   if (loading.has(serverId) || (!force && dataOf(serverId).loaded)) return;
   loading.add(serverId);
   try {
-    const r = await api<{ sheets: RpgSheet[]; scenes: RpgScene[] }>('GET', `/servers/${serverId}/rpg`);
-    patch(serverId, () => ({ loaded: true, sheets: Object.fromEntries(r.sheets.map((s) => [s.id, s])), scenes: Object.fromEntries(r.scenes.map((s) => [s.id, s])) }));
+    const r = await api<{ sheets: RpgSheet[]; scenes: RpgScene[]; cast?: RpgCast[] }>('GET', `/servers/${serverId}/rpg`);
+    patch(serverId, () => ({
+      loaded: true,
+      sheets: Object.fromEntries(r.sheets.map((s) => [s.id, s])),
+      scenes: Object.fromEntries(r.scenes.map((s) => [s.id, s])),
+      cast: r.cast ?? [],
+    }));
   } catch {
     // modo desligado ou sem rede: tenta de novo na próxima vez que abrir
   } finally {
@@ -141,6 +149,9 @@ onServerEvent((e) => {
         const scene = d.scenes[e.sceneId];
         return scene ? { scenes: { ...d.scenes, [e.sceneId]: { ...scene, tokens: scene.tokens.filter((t) => t.id !== e.id) } } } : {};
       });
+      break;
+    case 'rpg.cast':
+      patch(e.serverId, () => ({ cast: e.cast }));
       break;
     case 'rpg.ping': {
       const ping = { key: ++pingKey, sceneId: e.sceneId, x: e.x, y: e.y, userId: e.userId };
@@ -271,3 +282,46 @@ export async function removeToken(scene: RpgScene, token: RpgToken) {
 }
 
 export const pingAt = (scene: RpgScene, x: number, y: number) => api('POST', `/rpg/scenes/${scene.id}/ping`, { x, y }).catch(() => {});
+
+// ------------------------------------------- biblioteca de personagens --
+/** "goblin_arqueiro-02.png" → "Goblin arqueiro 02" */
+export function castName(file: string) {
+  const base = file.replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return (base.charAt(0).toUpperCase() + base.slice(1)).slice(0, RPG.nameMax) || 'Personagem';
+}
+
+/** Sobe as imagens e guarda cada uma como um personagem. Volta os que deram certo. */
+export async function addCast(serverId: ID, files: File[], onEach?: (done: number, total: number) => void): Promise<RpgCast[]> {
+  const out: RpgCast[] = [];
+  const images = files.filter((f) => f.type.startsWith('image/'));
+  for (const [i, file] of images.entries()) {
+    onEach?.(i, images.length);
+    try {
+      const up = await uploadImage(file);
+      const item = await api<RpgCast>('POST', `/servers/${serverId}/rpg/cast`, { name: castName(file.name), image: up.id });
+      out.push(item);
+      patch(serverId, (d) => ({ cast: d.cast.some((c) => c.id === item.id) ? d.cast : [...d.cast, item] }));
+    } catch (err: any) {
+      toast(err?.message || `Não deu para subir ${file.name}.`, 'error');
+    }
+  }
+  onEach?.(images.length, images.length);
+  return out;
+}
+
+/** O mestre escolhe se personagem novo entra na mesa escondido (fica salvo neste aparelho). */
+const HIDE_KEY = 'sintonia.rpg.castHidden';
+export const castHidden = () => localStorage.getItem(HIDE_KEY) === '1';
+export const setCastHidden = (on: boolean) => localStorage.setItem(HIDE_KEY, on ? '1' : '0');
+
+export async function renameCast(serverId: ID, item: RpgCast, name: string) {
+  const n = name.trim().slice(0, RPG.nameMax);
+  if (!n || n === item.name) return;
+  patch(serverId, (d) => ({ cast: d.cast.map((c) => (c.id === item.id ? { ...c, name: n } : c)) }));
+  await run(api('PATCH', `/servers/${serverId}/rpg/cast/${item.id}`, { name: n }), 'Não deu para mudar o nome.');
+}
+
+export async function removeCast(serverId: ID, item: RpgCast) {
+  const ok = await run(api('DELETE', `/servers/${serverId}/rpg/cast/${item.id}`), 'Não deu para tirar o personagem.');
+  if (ok) patch(serverId, (d) => ({ cast: d.cast.filter((c) => c.id !== item.id) }));
+}

@@ -5,11 +5,16 @@
 // mesa" e todo mundo vê a mesma. Cada jogador anda com a peça da própria
 // ficha; o mestre anda com todas, esconde peças e pinta a névoa.
 //
+// Personagens sem ficha (monstros, NPCs, objetos) vêm da biblioteca do
+// mestre, no jeito do Owlbear: sobe a imagem uma vez e arrasta para o mapa
+// quantas vezes quiser. Soltar imagens do computador no mapa também serve.
+//
 // Arrastar o fundo move a mesa, a roda (ou pinça) aproxima, clique duplo
 // aponta um lugar para todo mundo ("olha aqui").
 import {
   ArrowsOut,
   CloudFog,
+  Copy,
   Eye,
   EyeSlash,
   GridFour,
@@ -19,16 +24,19 @@ import {
   PaintBrush,
   Plus,
   Trash,
+  UploadSimple,
   UserCircle,
   X,
 } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent } from 'react';
 import type { ID } from '../../../shared/protocol.ts';
-import { barOf, fogBits, fogEncode, inkOn, RPG, type RpgRoll, type RpgScene, type RpgSheet, type RpgToken } from '../../../shared/rpg.ts';
-import { pickImage } from '../../lib/image.ts';
+import { barOf, fogBits, fogEncode, inkOn, RPG, type RpgCast, type RpgRoll, type RpgScene, type RpgSheet, type RpgToken } from '../../../shared/rpg.ts';
+import { pickImage, pickImages } from '../../lib/image.ts';
 import { uploadImage } from '../../lib/actions.ts';
 import {
+  addCast,
   addToken,
+  castHidden,
   createScene,
   deleteScene,
   isGm,
@@ -36,10 +44,13 @@ import {
   moveToken,
   openRpgSide,
   pingAt,
+  removeCast,
   removeToken,
+  renameCast,
   rpgOf,
   saveScene,
   sceneList,
+  setCastHidden,
   showScene,
   useRpg,
 } from '../../lib/rpg.ts';
@@ -154,6 +165,8 @@ function Board({ scene, serverId, gm }: { scene: RpgScene; serverId: ID; gm: boo
   const [picked, setPicked] = useState<ID | null>(null);
   const [paint, setPaint] = useState<null | 'open' | 'close'>(null);
   const [fogDraft, setFogDraft] = useState<Uint8Array | null>(null);
+  const [dropping, setDropping] = useState(false);
+  const [ask, setAsk] = useState<{ file: File; cx: number; cy: number; left: number; top: number } | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const pan = useRef<{ x: number; y: number; vx: number; vy: number } | null>(null);
   const pinch = useRef<{ d: number; z: number; cx: number; cy: number; vx: number; vy: number } | null>(null);
@@ -326,6 +339,76 @@ function Board({ scene, serverId, gm }: { scene: RpgScene; serverId: ID; gm: boo
     el.addEventListener('pointercancel', up);
   };
 
+  // ---------------------------------------- personagens: soltar no mapa --
+  /** o meio do que está na tela, em casas */
+  const center = () => {
+    const r = box.current!.getBoundingClientRect();
+    const w = toWorld(r.left + r.width / 2, r.top + r.height / 2);
+    return { x: w.x / cell, y: w.y / cell };
+  };
+  /** põe a peça com o meio dela no ponto (em casas) */
+  const placeCast = (item: RpgCast, x: number, y: number) =>
+    addToken(scene, {
+      castId: item.id,
+      x: Math.max(0, Math.min(scene.grid.cols - item.size, Math.round(x - item.size / 2))),
+      y: Math.max(0, Math.min(scene.grid.rows - item.size, Math.round(y - item.size / 2))),
+      hidden: castHidden(),
+    });
+  const castFiles = async (files: File[], x: number, y: number) => {
+    toast(files.length > 1 ? `Subindo ${files.length} imagens…` : 'Subindo a imagem…', 'info');
+    const items = await addCast(serverId, files);
+    // várias de uma vez: lado a lado a partir de onde soltou; na borda, desce uma linha
+    let cx = x;
+    let cy = y;
+    for (const item of items) {
+      if (cx !== x && cx + item.size / 2 > scene.grid.cols) {
+        cx = x;
+        cy += item.size;
+      }
+      await placeCast(item, cx, cy);
+      cx += item.size;
+    }
+  };
+  const isOurs = (e: React.DragEvent) => e.dataTransfer.types.includes(CAST_DRAG) || e.dataTransfer.types.includes('Files');
+  const onDragOver = (e: React.DragEvent) => {
+    if (!gm || !isOurs(e) || (e.target as HTMLElement).closest('.mesa-pop')) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    if (!dropping) setDropping(true);
+  };
+  const onDrop = (e: React.DragEvent) => {
+    setDropping(false);
+    if (!gm || !isOurs(e) || (e.target as HTMLElement).closest('.mesa-pop')) return;
+    e.preventDefault();
+    const w = toWorld(e.clientX, e.clientY);
+    const x = w.x / cell;
+    const y = w.y / cell;
+    const castId = e.dataTransfer.getData(CAST_DRAG);
+    if (castId) {
+      const item = useRpg.getState().data[serverId]?.cast.find((c) => c.id === castId);
+      if (item) void placeCast(item, x, y);
+      return;
+    }
+    const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith('image/'));
+    if (!files.length) return;
+    // uma imagem só numa cena sem mapa: pode ser o mapa, então pergunta
+    if (files.length === 1 && !scene.map) {
+      const r = box.current!.getBoundingClientRect();
+      setAsk({ file: files[0]!, cx: x, cy: y, left: e.clientX - r.left, top: e.clientY - r.top });
+      return;
+    }
+    void castFiles(files, x, y);
+  };
+  const useAsMap = async (file: File) => {
+    try {
+      toast('Subindo o mapa…', 'info');
+      const up = await uploadImage(file);
+      await saveScene(scene, { map: up.id });
+    } catch (err: any) {
+      toast(err.message || 'Não deu para subir o mapa.', 'error');
+    }
+  };
+
   const pings = useRpg((st) => st.pings);
   const mySheet = useMemo(() => Object.values(sheets ?? {}).find((s) => s.ownerId === me && !scene.tokens.some((t) => t.sheetId === s.id)), [sheets, me, scene.tokens]);
   const pickedToken = scene.tokens.find((t) => t.id === picked) ?? null;
@@ -338,7 +421,20 @@ function Board({ scene, serverId, gm }: { scene: RpgScene; serverId: ID; gm: boo
   } as CSSProperties;
 
   return (
-    <div className={`mesa-board${paint && scene.fog.on ? ' is-painting' : ''}`} ref={box} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onDoubleClick={onDouble}>
+    <div
+      className={`mesa-board${paint && scene.fog.on ? ' is-painting' : ''}${dropping ? ' is-dropping' : ''}`}
+      ref={box}
+      onPointerDown={onDown}
+      onPointerMove={onMove}
+      onPointerUp={onUp}
+      onPointerCancel={onUp}
+      onDoubleClick={onDouble}
+      onDragOver={onDragOver}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false);
+      }}
+      onDrop={onDrop}
+    >
       <div className="mesa-world" style={gridStyle}>
         {scene.map ? <img className="mesa-map" src={scene.map.url} alt="" draggable={false} width={scene.map.width} height={scene.map.height} /> : <div className="mesa-blank" />}
         {scene.grid.show && <div className="mesa-grid" style={{ width: scene.grid.cols * cell, height: scene.grid.rows * cell }} />}
@@ -390,11 +486,52 @@ function Board({ scene, serverId, gm }: { scene: RpgScene; serverId: ID; gm: boo
             Pôr {mySheet.name} na mesa
           </button>
         )}
-        {gm && <GmTools scene={scene} serverId={serverId} paint={paint} setPaint={setPaint} commitFog={commitFog} />}
+        {gm && (
+          <GmTools
+            scene={scene}
+            serverId={serverId}
+            paint={paint}
+            setPaint={setPaint}
+            commitFog={commitFog}
+            place={(item) => {
+              const c = center();
+              void placeCast(item, c.x, c.y);
+            }}
+          />
+        )}
       </div>
 
+      {ask && (
+        <div className="mesa-dropask" style={{ left: ask.left, top: ask.top }} onPointerDown={(e) => e.stopPropagation()}>
+          <span className="label">Usar a imagem como</span>
+          <button
+            className="mesa-tool is-primary"
+            onClick={() => {
+              setAsk(null);
+              void useAsMap(ask.file);
+            }}
+          >
+            <ImageSquare size={15} weight="bold" />
+            Mapa da cena
+          </button>
+          <button
+            className="mesa-tool"
+            onClick={() => {
+              setAsk(null);
+              void castFiles([ask.file], ask.cx, ask.cy);
+            }}
+          >
+            <UserCircle size={15} weight="bold" />
+            Personagem
+          </button>
+          <button className="mesa-dropask-x" onClick={() => setAsk(null)} aria-label="Cancelar">
+            <X size={13} weight="bold" />
+          </button>
+        </div>
+      )}
+
       {pickedToken && (gm || canMove(pickedToken)) && <TokenPop scene={scene} token={pickedToken} gm={gm} serverId={serverId} onClose={() => setPicked(null)} />}
-      <p className="mesa-help">arraste o fundo para mover · roda para aproximar · clique duplo aponta</p>
+      <p className="mesa-help">{gm ? 'arraste o fundo para mover · roda para aproximar · clique duplo aponta · solte imagens aqui para virar personagem' : 'arraste o fundo para mover · roda para aproximar · clique duplo aponta'}</p>
     </div>
   );
 }
@@ -425,11 +562,13 @@ function Token({
   const cfg = useStore((s) => rpgOf(s, serverId));
   const first = cfg?.template.bars[0];
   const bar = sheet && first ? barOf(sheet, first) : null;
-  const look = sheet ?? { name: token.name, color: token.color, portrait: null };
+  const look = sheet ?? { name: token.name, color: token.color, portrait: token.image ?? null };
+  // personagem da biblioteca: a arte inteira, sem moldura redonda (como no Owlbear)
+  const art = !sheet && token.image;
   const style = { left: x, top: y, width: size, height: size, '--who': token.color, '--who-ink': inkOn(token.color) } as CSSProperties;
   return (
     <button
-      className={`mesa-token${token.hidden ? ' is-hidden' : ''}${dragging ? ' is-dragging' : ''}${picked ? ' is-picked' : ''}${movable ? ' is-movable' : ''}`}
+      className={`mesa-token${art ? ' is-art' : ''}${token.hidden ? ' is-hidden' : ''}${dragging ? ' is-dragging' : ''}${picked ? ' is-picked' : ''}${movable ? ' is-movable' : ''}`}
       style={style}
       onPointerDown={onDown}
       onDoubleClick={(e) => {
@@ -438,7 +577,7 @@ function Token({
       }}
       aria-label={token.name}
     >
-      <Portrait sheet={look} size={size} />
+      {art ? <img className="mesa-token-art" src={token.image!.url} alt="" draggable={false} /> : <Portrait sheet={look} size={size} />}
       <span className="mesa-token-name">{token.name}</span>
       {bar && first && bar.max > 0 && (
         <span className="mesa-token-bar" style={{ '--bar': first.color } as CSSProperties}>
@@ -467,12 +606,14 @@ function GmTools({
   paint,
   setPaint,
   commitFog,
+  place,
 }: {
   scene: RpgScene;
   serverId: ID;
   paint: null | 'open' | 'close';
   setPaint: (p: null | 'open' | 'close') => void;
   commitFog: (all?: 'open' | 'close') => void;
+  place: (item: RpgCast) => void;
 }) {
   const [open, setOpen] = useState<null | 'grid' | 'pieces'>(null);
   const pop = useRef<HTMLDivElement>(null);
@@ -502,7 +643,7 @@ function GmTools({
       </button>
       <button className={`mesa-tool${open === 'pieces' ? ' is-on' : ''}`} onClick={() => setOpen(open === 'pieces' ? null : 'pieces')}>
         <UserCircle size={15} weight="bold" />
-        Peças
+        Personagens
       </button>
       <button
         className={`mesa-tool${scene.fog.on ? ' is-on' : ''}`}
@@ -547,8 +688,8 @@ function GmTools({
         <Trash size={15} weight="bold" />
       </button>
       {open && (
-        <div className="mesa-pop" ref={pop}>
-          {open === 'grid' ? <GridPop scene={scene} /> : <PiecesPop scene={scene} serverId={serverId} />}
+        <div className={`mesa-pop${open === 'pieces' ? ' is-wide' : ''}`} ref={pop}>
+          {open === 'grid' ? <GridPop scene={scene} /> : <PiecesPop scene={scene} serverId={serverId} place={place} />}
         </div>
       )}
     </>
@@ -594,9 +735,167 @@ function GridPop({ scene }: { scene: RpgScene }) {
   );
 }
 
-function PiecesPop({ scene, serverId }: { scene: RpgScene; serverId: ID }) {
+/** o que vai no arrastar de um personagem da biblioteca para o mapa */
+const CAST_DRAG = 'application/x-sintonia-cast';
+
+function PiecesPop({ scene, serverId, place }: { scene: RpgScene; serverId: ID; place: (item: RpgCast) => void }) {
+  const [tab, setTab] = useState<'cast' | 'sheets' | 'loose'>('cast');
+  return (
+    <div className="mesa-form">
+      <div className="mesa-tabs" role="tablist">
+        {(
+          [
+            ['cast', 'Biblioteca'],
+            ['sheets', 'Fichas'],
+            ['loose', 'Sem imagem'],
+          ] as const
+        ).map(([id, label]) => (
+          <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'is-on' : ''} onClick={() => setTab(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {tab === 'cast' ? <CastLibrary serverId={serverId} place={place} /> : tab === 'sheets' ? <SheetPieces scene={scene} serverId={serverId} /> : <LoosePiece scene={scene} />}
+    </div>
+  );
+}
+
+/**
+ * A biblioteca de personagens do mestre, no jeito do Owlbear: sobe as imagens
+ * uma vez e arrasta para qualquer cena quantas vezes quiser.
+ */
+function CastLibrary({ serverId, place }: { serverId: ID; place: (item: RpgCast) => void }) {
+  const cast = useRpg((st) => st.data[serverId]?.cast);
+  const [busy, setBusy] = useState<{ done: number; total: number } | null>(null);
+  const [hidden, setHidden] = useState(castHidden);
+  const [over, setOver] = useState(false);
+  const upload = async (files: File[]) => {
+    if (!files.length || busy) return;
+    await addCast(serverId, files, (done, total) => setBusy(done < total ? { done, total } : null));
+    setBusy(null);
+  };
+  const list = cast ?? [];
+  return (
+    <div
+      className={`mesa-cast${over ? ' is-over' : ''}`}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setOver(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
+      }}
+      onDrop={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setOver(false);
+        void upload([...e.dataTransfer.files]);
+      }}
+    >
+      <div className="mesa-form-row">
+        <button className="mesa-tool is-primary" onClick={() => void pickImages().then(upload)} disabled={Boolean(busy) || list.length >= RPG.cast}>
+          <UploadSimple size={15} weight="bold" />
+          {busy ? `Subindo ${busy.done + 1} de ${busy.total}…` : 'Subir imagens'}
+        </button>
+        <label className="mesa-check">
+          <input
+            type="checkbox"
+            checked={hidden}
+            onChange={(e) => {
+              setHidden(e.target.checked);
+              setCastHidden(e.target.checked);
+            }}
+          />
+          entram escondidos
+        </label>
+      </div>
+      {list.length ? (
+        <ul className="mesa-cast-grid">
+          {list.map((item) => (
+            <CastCard key={item.id} item={item} serverId={serverId} place={place} />
+          ))}
+        </ul>
+      ) : (
+        <p className="mesa-cast-empty">
+          Suba as imagens dos personagens, monstros e objetos. Pode ser várias de uma vez, ou arrastar do computador para cá. Depois é só arrastar para o mapa.
+        </p>
+      )}
+      {list.length > 0 && <p className="field-hint">Arraste para o mapa ou clique para pôr no meio da tela. Só você vê esta lista.</p>}
+    </div>
+  );
+}
+
+function CastCard({ item, serverId, place }: { item: RpgCast; serverId: ID; place: (item: RpgCast) => void }) {
+  const [name, setName] = useState(item.name);
+  useEffect(() => setName(item.name), [item.name]);
+  return (
+    <li className="mesa-cast-card">
+      <button
+        className="mesa-cast-pic"
+        draggable
+        onDragStart={(e) => {
+          e.dataTransfer.setData(CAST_DRAG, item.id);
+          e.dataTransfer.effectAllowed = 'copy';
+        }}
+        onClick={() => place(item)}
+        aria-label={`Pôr ${item.name} na mesa`}
+      >
+        <img src={item.image.url} alt="" draggable={false} />
+      </button>
+      <input
+        className="mesa-cast-name"
+        value={name}
+        maxLength={RPG.nameMax}
+        aria-label="Nome do personagem"
+        onChange={(e) => setName(e.target.value)}
+        onBlur={() => (name.trim() ? void renameCast(serverId, item, name) : setName(item.name))}
+        onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+      />
+      <button
+        className="mesa-cast-x"
+        aria-label={`Tirar ${item.name} da biblioteca`}
+        data-tip="Tirar da biblioteca"
+        onClick={() =>
+          openModal({
+            kind: 'confirm',
+            title: `Tirar ${item.name} da biblioteca?`,
+            body: 'As peças dele que já estão nas cenas continuam lá.',
+            confirm: 'Tirar',
+            danger: true,
+            onConfirm: () => removeCast(serverId, item),
+          })
+        }
+      >
+        <X size={11} weight="bold" />
+      </button>
+    </li>
+  );
+}
+
+function SheetPieces({ scene, serverId }: { scene: RpgScene; serverId: ID }) {
   const sheets = useRpg((st) => st.data[serverId]?.sheets);
   const out = useMemo(() => Object.values(sheets ?? {}).filter((s) => !scene.tokens.some((t) => t.sheetId === s.id)), [sheets, scene.tokens]);
+  return out.length ? (
+    <ul className="mesa-sheets">
+      {out.map((s) => (
+        <li key={s.id}>
+          <button onClick={() => void addToken(scene, { sheetId: s.id, hidden: s.hidden })}>
+            <Portrait sheet={s} size={24} />
+            <span>{s.name}</span>
+            <Plus size={13} weight="bold" />
+          </button>
+        </li>
+      ))}
+    </ul>
+  ) : (
+    <p className="field-hint">Todas as fichas já estão na mesa.</p>
+  );
+}
+
+function LoosePiece({ scene }: { scene: RpgScene }) {
   const [name, setName] = useState('');
   const loose = () => {
     const n = name.trim();
@@ -605,38 +904,43 @@ function PiecesPop({ scene, serverId }: { scene: RpgScene; serverId: ID }) {
     void addToken(scene, { name: n, color: '#bcb4a4', hidden: true });
   };
   return (
-    <div className="mesa-form">
-      <span className="label">Fichas fora da mesa</span>
-      {out.length ? (
-        <ul className="mesa-sheets">
-          {out.map((s) => (
-            <li key={s.id}>
-              <button onClick={() => void addToken(scene, { sheetId: s.id, hidden: s.hidden })}>
-                <Portrait sheet={s} size={24} />
-                <span>{s.name}</span>
-                <Plus size={13} weight="bold" />
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="field-hint">Todas as fichas já estão na mesa.</p>
-      )}
-      <span className="label">Peça avulsa (começa escondida)</span>
+    <>
+      <p className="field-hint">Uma peça só com o nome, para quando não tem imagem. Começa escondida.</p>
       <div className="mesa-form-row">
         <input className="input" value={name} maxLength={RPG.nameMax} placeholder="Zumbi, Porta, Baú…" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && loose()} />
         <button className="mesa-tool is-primary" onClick={loose} disabled={!name.trim()}>
           Pôr
         </button>
       </div>
-    </div>
+    </>
   );
 }
 
 function TokenPop({ scene, token, gm, serverId, onClose }: { scene: RpgScene; token: RpgToken; gm: boolean; serverId: ID; onClose: () => void }) {
+  const cast = useRpg((st) => st.data[serverId]?.cast);
+  const source = token.castId ? cast?.find((c) => c.id === token.castId) : undefined;
+  const [name, setName] = useState(token.name);
+  useEffect(() => setName(token.name), [token.name]);
+  const rename = () => {
+    const n = name.trim();
+    if (n && n !== token.name) void moveToken(scene, token, { name: n });
+    else setName(token.name);
+  };
   return (
     <div className="mesa-tokenpop" onPointerDown={(e) => e.stopPropagation()}>
-      <b>{token.name}</b>
+      {gm && !token.sheetId ? (
+        <input
+          className="mesa-tokenpop-name"
+          value={name}
+          maxLength={RPG.nameMax}
+          aria-label="Nome da peça"
+          onChange={(e) => setName(e.target.value)}
+          onBlur={rename}
+          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+        />
+      ) : (
+        <b>{token.name}</b>
+      )}
       {token.sheetId && (
         <button onClick={() => openRpgSide(serverId, token.sheetId!)} data-tip="Abrir a ficha">
           Ficha
@@ -651,6 +955,15 @@ function TokenPop({ scene, token, gm, serverId, onClose }: { scene: RpgScene; to
           <button onClick={() => void moveToken(scene, token, { size: Math.min(RPG.tokenSizeMax, token.size + 0.5) })} aria-label="Aumentar" data-tip="Aumentar">
             <Plus size={13} weight="bold" />
           </button>
+          {source && (
+            <button
+              onClick={() => void addToken(scene, { castId: source.id, x: Math.min(scene.grid.cols - token.size, token.x + token.size), y: token.y, size: token.size, hidden: token.hidden })}
+              aria-label="Outro igual"
+              data-tip="Pôr outro igual do lado"
+            >
+              <Copy size={14} weight="bold" />
+            </button>
+          )}
           <button onClick={() => void moveToken(scene, token, { hidden: !token.hidden })} data-tip={token.hidden ? 'Mostrar para o grupo' : 'Esconder do grupo'} aria-label={token.hidden ? 'Mostrar' : 'Esconder'}>
             {token.hidden ? <EyeSlash size={14} weight="bold" /> : <Eye size={14} weight="bold" />}
           </button>

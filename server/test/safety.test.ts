@@ -581,6 +581,7 @@ describe('banco antigo', () => {
 /** Volta o banco para antes dos cargos (v7) — e, antes disso, dos canais fechados (v12), da privacidade (v11), dos apelidos e GIFs (v10), dos anúncios (v9) e da foto animada e do banner (v8). */
 function undoRoles(s: Store) {
   for (const t of ['rpg_scenes', 'rpg_sheets']) s.db.exec(`DROP TABLE ${t}`);
+  s.db.exec('ALTER TABLE servers DROP COLUMN rpg_cast');
   s.db.exec('ALTER TABLE servers DROP COLUMN rpg');
   for (const t of ['messages', 'dm_messages']) {
     for (const k of ['add', 'del', 'edit']) s.db.exec(`DROP TRIGGER ${t}_fts_${k}`);

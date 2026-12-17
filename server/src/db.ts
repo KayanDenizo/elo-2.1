@@ -41,7 +41,7 @@ import type {
 } from '../../shared/protocol.ts';
 import type { ChatRoll } from '../../shared/commands.ts';
 import type { Stroke } from '../../shared/board.ts';
-import type { RpgConfig, RpgScene, RpgSheet } from '../../shared/rpg.ts';
+import type { RpgCast, RpgConfig, RpgScene, RpgSheet } from '../../shared/rpg.ts';
 import { DEFAULT_PORTAL_COLOR, isFirstWave, LIMITS, OPEN_PRIVACY, VOICE_EFFECTS } from '../../shared/protocol.ts';
 import {
   DEFAULT_BASE_PERMS,
@@ -512,6 +512,13 @@ const MIGRATIONS: string[] = [
     updated_at INTEGER NOT NULL
   );
   CREATE INDEX rpg_scenes_server ON rpg_scenes(server_id, position);
+  `,
+
+  // v21 (4.0.2): a biblioteca de personagens do mestre. Fica fora de
+  // servers.rpg porque aquele vai para todo mundo do servidor, e a lista de
+  // monstros é segredo do mestre.
+  `
+  ALTER TABLE servers ADD COLUMN rpg_cast TEXT;
   `,
 ];
 
@@ -1237,6 +1244,15 @@ export class Store {
   setRpg(serverId: string, cfg: RpgConfig) {
     this.run('UPDATE servers SET rpg = ? WHERE id = ?', JSON.stringify(cfg), serverId);
     return this.updateServer(serverId, {});
+  }
+
+  /** A biblioteca de personagens do mestre. */
+  rpgCast(serverId: string): RpgCast[] {
+    return parseJson<RpgCast[]>(this.serverRow(serverId)?.rpg_cast) ?? [];
+  }
+
+  setRpgCast(serverId: string, cast: RpgCast[]) {
+    this.run('UPDATE servers SET rpg_cast = ? WHERE id = ?', JSON.stringify(cast), serverId);
   }
 
   private toSheet(r: Row): RpgSheet {

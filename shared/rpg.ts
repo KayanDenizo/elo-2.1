@@ -38,6 +38,8 @@ export const RPG = {
   sheetsPerPlayer: 3,
   scenes: 20,
   tokens: 80,
+  /** personagens guardados na biblioteca do mestre */
+  cast: 120,
   tokenSizeMax: 4,
   cellMin: 24,
   cellMax: 400,
@@ -170,6 +172,23 @@ export interface RpgToken {
   y: number;
   size: number;
   hidden: boolean;
+  /** a imagem da peça sem ficha (peças antigas não têm) */
+  image?: RpgImage | null;
+  /** veio deste personagem da biblioteca */
+  castId?: ID | null;
+}
+
+/**
+ * Um personagem da biblioteca do mestre (como os "Characters" do Owlbear): a
+ * imagem fica guardada e vira peça em qualquer cena. Só o mestre vê a lista.
+ */
+export interface RpgCast {
+  id: ID;
+  name: string;
+  image: RpgImage & { width: number; height: number };
+  color: string;
+  /** tamanho da peça, em casas */
+  size: number;
 }
 
 export interface RpgScene {

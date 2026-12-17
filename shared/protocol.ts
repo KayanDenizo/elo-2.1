@@ -7,7 +7,7 @@ import type { ChatRoll } from './commands.ts';
 import type { BotLevel } from './chessBot.ts';
 import type { BoardRule, BoardState, Stroke } from './board.ts';
 import type { SnakeDir, SnakeGame, SnakeTick } from './snake.ts';
-import type { RpgConfig, RpgScene, RpgSheet, RpgToken } from './rpg.ts';
+import type { RpgCast, RpgConfig, RpgScene, RpgSheet, RpgToken } from './rpg.ts';
 
 export type ID = string;
 
@@ -911,5 +911,7 @@ export type ServerEvent =
   /** Uma peça que andou ou mudou. */
   | { t: 'rpg.token'; serverId: ID; sceneId: ID; token: RpgToken }
   | { t: 'rpg.token.delete'; serverId: ID; sceneId: ID; id: ID }
+  /** a biblioteca de personagens mudou (só vai para o mestre) */
+  | { t: 'rpg.cast'; serverId: ID; cast: RpgCast[] }
   /** Alguém apontou um lugar do mapa. */
   | { t: 'rpg.ping'; serverId: ID; sceneId: ID; x: number; y: number; userId: ID };

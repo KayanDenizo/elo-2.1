@@ -31,6 +31,7 @@ import {
   skillOf,
   statOf,
   type RpgAction,
+  type RpgCast,
   type RpgConfig,
   type RpgRoll,
   type RpgScene,
@@ -165,6 +166,8 @@ const sceneBody = z.object({
 });
 const tokenBody = z.object({
   sheetId: key.nullable().optional(),
+  /** a peça sai deste personagem da biblioteca (só o mestre) */
+  castId: key.optional(),
   name: name('à peça').optional(),
   color: hex.optional(),
   x: z.number().min(-2).max(RPG.gridMax + 2).optional(),
@@ -257,6 +260,16 @@ export function mountRpg(app: Hono<Env>, { store, hub, requireMember }: Deps) {
     return { keep: false as const, image };
   }
 
+  /** A arte de um personagem só é solta quando nada mais usa: nem a biblioteca, nem peça de cena nenhuma. */
+  const freeArt = (serverId: string, imageIds: (string | undefined)[]) => {
+    const cast = store.rpgCast(serverId);
+    const scenes = store.rpgScenes(serverId);
+    for (const id of new Set(imageIds.filter(Boolean) as string[])) {
+      const used = cast.some((x) => x.image.id === id) || scenes.some((s) => s.tokens.some((t) => t.image?.id === id));
+      if (!used) store.claimRpgImage(id, null);
+    }
+  };
+
   // ----------------------------------------------------- o modo ---------
   app.get('/servers/:id/rpg', (c) => {
     const me = c.get('user');
@@ -265,6 +278,7 @@ export function mountRpg(app: Hono<Env>, { store, hub, requireMember }: Deps) {
     return c.json({
       sheets: store.rpgSheets(id).filter((s) => canSeeSheet(s, me.id)),
       scenes: store.rpgScenes(id).map((s) => sceneFor(s, cfg, me.id)).filter(Boolean),
+      cast: isGm(id, me.id) ? store.rpgCast(id) : [],
     });
   });
 
@@ -592,6 +606,7 @@ export function mountRpg(app: Hono<Env>, { store, hub, requireMember }: Deps) {
     const { scene, cfg } = requireScene(c.req.param('id'), me.id);
     store.deleteRpgScene(scene.id);
     if (scene.map) store.claimRpgImage(scene.map.id, null);
+    freeArt(scene.serverId, scene.tokens.map((t) => t.image?.id));
     hub.toServer(scene.serverId, { t: 'rpg.scene.delete', serverId: scene.serverId, id: scene.id });
     if (cfg.scene === scene.id) publish(scene.serverId, { ...cfg, scene: store.rpgScenes(scene.serverId)[0]?.id ?? null });
     return c.json({ ok: true });
@@ -626,16 +641,21 @@ export function mountRpg(app: Hono<Env>, { store, hub, requireMember }: Deps) {
       if (!sheet || sheet.ownerId !== me.id) fail(403, 'forbidden', 'Você só põe na mesa a peça da sua ficha.');
       if (scene.tokens.some((t) => t.sheetId === sheet!.id)) fail(400, 'already', 'Sua peça já está na mesa.');
     }
-    if (!input.sheetId && !input.name) fail(400, 'invalid', 'Dê um nome à peça.', 'name');
+    const cast = input.castId && !sheet ? store.rpgCast(scene.serverId).find((x) => x.id === input.castId) : null;
+    if (input.castId && !sheet && (!gm || !cast)) fail(404, 'not_found', 'Esse personagem não está mais na biblioteca.');
+    if (!input.sheetId && !input.name && !cast) fail(400, 'invalid', 'Dê um nome à peça.', 'name');
+    const size = input.size ?? cast?.size ?? 1;
     const token: RpgToken = {
       id: newId(),
       sheetId: sheet?.id ?? null,
-      name: sheet?.name ?? input.name!,
-      color: sheet?.color ?? input.color ?? '#bcb4a4',
-      x: roundHalf(input.x ?? Math.floor(scene.grid.cols / 2)),
-      y: roundHalf(input.y ?? Math.floor(scene.grid.rows / 2)),
-      size: input.size ?? 1,
+      name: sheet?.name ?? input.name ?? cast!.name,
+      color: sheet?.color ?? input.color ?? cast?.color ?? '#bcb4a4',
+      x: Math.max(0, Math.min(scene.grid.cols - size, roundHalf(input.x ?? Math.floor(scene.grid.cols / 2)))),
+      y: Math.max(0, Math.min(scene.grid.rows - size, roundHalf(input.y ?? Math.floor(scene.grid.rows / 2)))),
+      size,
       hidden: gm ? (input.hidden ?? false) : false,
+      image: cast ? { id: cast.image.id, url: cast.image.url } : null,
+      castId: cast?.id ?? null,
     };
     const saved = store.saveRpgScene({ ...scene, tokens: [...scene.tokens, token] });
     sendToken(saved, token);
@@ -669,9 +689,71 @@ export function mountRpg(app: Hono<Env>, { store, hub, requireMember }: Deps) {
     const me = c.get('user');
     const { scene } = requireScene(c.req.param('sid'), me.id);
     const tid = c.req.param('tid');
-    if (!scene.tokens.some((t) => t.id === tid)) fail(404, 'not_found', 'Essa peça não está mais na mesa.');
+    const gone = scene.tokens.find((t) => t.id === tid);
+    if (!gone) fail(404, 'not_found', 'Essa peça não está mais na mesa.');
     store.saveRpgScene({ ...scene, tokens: scene.tokens.filter((t) => t.id !== tid) });
+    freeArt(scene.serverId, [gone!.image?.id]);
     hub.toServer(scene.serverId, { t: 'rpg.token.delete', serverId: scene.serverId, sceneId: scene.id, id: tid });
+    return c.json({ ok: true });
+  });
+
+  // ------------------------------------------ biblioteca de personagens --
+  /** A lista vai só para quem é mestre: monstro novo não estraga surpresa. */
+  const sendCast = (serverId: string, cast: RpgCast[]) => {
+    for (const u of store.memberIds(serverId)) if (isGm(serverId, u)) hub.toUser(u, { t: 'rpg.cast', serverId, cast });
+  };
+  const castBody = z.object({
+    name: name('ao personagem'),
+    /** id do upload da imagem */
+    image: key,
+    color: hex.optional(),
+    size: z.number().min(0.5).max(RPG.tokenSizeMax).optional(),
+  });
+
+  app.post('/servers/:id/rpg/cast', async (c) => {
+    const me = c.get('user');
+    const id = c.req.param('id');
+    requireGm(id, me.id);
+    if (!allow(`rpg-cast:${me.id}`, 40, 2)) fail(429, 'slow_down', 'Calma! Muitas imagens de uma vez.');
+    const input = await body(c, castBody);
+    const cast = store.rpgCast(id);
+    if (cast.length >= RPG.cast) fail(400, 'too_many', `A biblioteca guarda até ${RPG.cast} personagens. Tire alguns antes.`);
+    const pic = takeImage(id, me.id, input.image, null);
+    if (pic.keep || !pic.image) fail(400, 'bad_attachment', 'Essa imagem não está mais disponível. Envie de novo.');
+    const item: RpgCast = { id: newId(), name: input.name, image: pic.image!, color: input.color ?? '#bcb4a4', size: input.size ?? 1 };
+    const next = [...cast, item];
+    store.setRpgCast(id, next);
+    sendCast(id, next);
+    return c.json(item, 201);
+  });
+
+  app.patch('/servers/:id/rpg/cast/:cid', async (c) => {
+    const me = c.get('user');
+    const id = c.req.param('id');
+    requireGm(id, me.id);
+    const input = await body(c, castBody.omit({ image: true }).partial());
+    const cast = store.rpgCast(id);
+    const item = cast.find((x) => x.id === c.req.param('cid'));
+    if (!item) fail(404, 'not_found', 'Esse personagem não está mais na biblioteca.');
+    const changed = { ...item!, ...input };
+    const next = cast.map((x) => (x.id === changed.id ? changed : x));
+    store.setRpgCast(id, next);
+    sendCast(id, next);
+    return c.json(changed);
+  });
+
+  app.delete('/servers/:id/rpg/cast/:cid', (c) => {
+    const me = c.get('user');
+    const id = c.req.param('id');
+    requireGm(id, me.id);
+    const cast = store.rpgCast(id);
+    const item = cast.find((x) => x.id === c.req.param('cid'));
+    if (!item) fail(404, 'not_found', 'Esse personagem não está mais na biblioteca.');
+    const next = cast.filter((x) => x.id !== item!.id);
+    store.setRpgCast(id, next);
+    // as peças que já estão nas cenas continuam com a imagem
+    freeArt(id, [item!.image.id]);
+    sendCast(id, next);
     return c.json({ ok: true });
   });
 

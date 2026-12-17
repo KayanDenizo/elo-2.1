@@ -32,6 +32,40 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '4.0.2',
+    at: Date.parse('2026-12-18T20:00:00-03:00'),
+    items: [
+      {
+        kind: 'new',
+        title: 'Personagens na Mesa',
+        text: 'O mestre sobe as imagens dos personagens, monstros e objetos uma vez só e arrasta para o mapa em qualquer cena. Os jogadores não veem a lista.',
+      },
+      {
+        kind: 'new',
+        title: 'Soltar imagens no mapa',
+        text: 'Arraste imagens do computador direto para a Mesa: viram personagens onde você soltou. Numa cena sem mapa, o app pergunta se a imagem é o mapa.',
+      },
+      {
+        kind: 'better',
+        title: 'Peças com a arte inteira',
+        text: 'A peça de um personagem mostra a imagem inteira, sem cortar em círculo. Dá para mudar o nome dela e pôr outra igual do lado com um clique.',
+      },
+    ],
+    post: `**Sintonia 4.0.2 · Personagens na Mesa**
+
+**Para o mestre**
+• Na Mesa, o botão **Personagens** abre a sua biblioteca: suba as imagens dos personagens, monstros, NPCs e objetos (várias de uma vez) e elas ficam guardadas para todas as cenas.
+• Arraste da biblioteca para o mapa, ou clique para pôr no meio da tela. Marque *entram escondidos* para preparar a emboscada antes de mostrar.
+• Também dá para arrastar imagens do computador direto para o mapa. Numa cena sem mapa, o app pergunta se a imagem é o mapa ou um personagem.
+• Clique numa peça para mudar o nome dela ("Goblin 2") ou pôr outra igual do lado.
+• Só o mestre vê a biblioteca. Tirar alguém dela não tira as peças que já estão nas cenas.
+
+**Para todo mundo**
+• As peças dos personagens aparecem com a arte inteira, sem cortar em círculo.
+
+A aba **Fichas** continua lá, para pôr as peças das fichas dos jogadores.`,
+  },
+  {
     version: '4.0.1',
     at: Date.parse('2026-12-17T00:55:00-03:00'),
     items: [
