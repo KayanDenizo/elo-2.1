@@ -33,6 +33,8 @@ import { activeMention, mentionOptions, MentionPicker, ReachStrip, useReach, typ
 import { decodeRoleMentions, encodeRoleMentions } from '../../../shared/perms.ts';
 import { canI, colorRole, lockTip } from '../../lib/perms.ts';
 import type { CSSProperties } from 'react';
+import { RpgSideButton } from '../rpg/RpgSide.tsx';
+import { rpgOn } from '../../lib/rpg.ts';
 
 // Rascunho por canal: trocar de canal (ou de servidor) não perde o que estava escrito.
 const drafts = new Map<ID, string>();
@@ -65,6 +67,7 @@ export function ChatView({ channelId }: { channelId: ID }) {
   const drop = useImageDrop(channelId);
   const pinned = useStore((s) => s.pins.includes(channelId));
   const news = useStore((s) => s.updatesChannel === channelId);
+  const rpg = useStore((s) => rpgOn(s, channel?.serverId));
   if (!channel) return null;
   return (
     <div className="chat" {...drop.props}>
@@ -87,6 +90,7 @@ export function ChatView({ channelId }: { channelId: ID }) {
           </>
         )}
         <span className="grow" />
+        {rpg && <RpgSideButton serverId={channel.serverId} />}
         <SearchButton />
         <PinsButton />
         <IconButton label={pinned ? 'Desafixar canal' : 'Fixar no topo da lista'} active={pinned} tipSide="bottom" onClick={() => togglePin(channelId)}>
@@ -647,6 +651,7 @@ export function Composer({
   const ref = useRef<HTMLTextAreaElement>(null);
   const lastTyping = useRef(0);
   const serverId = useStore((s) => s.channels[channelId]?.serverId);
+  const rpgHere = useStore((s) => rpgOn(s, serverId));
   const canWrite = useStore((s) => !serverId || canI(s, serverId, 'send'));
   const canAttach = useStore((s) => !serverId || canI(s, serverId, 'attach'));
 
@@ -945,7 +950,16 @@ export function Composer({
       )}
       {!compact && (
       <p className="composer-hint">
-        <b>Enter</b> envia · <b>Shift+Enter</b> quebra linha · <b>↑</b> edita a última · <b>@</b> marca alguém · <b>/</b> comandos · <code>**negrito**</code> <code>||spoiler||</code> <code># título</code>
+        <b>Enter</b> envia · <b>Shift+Enter</b> quebra linha · <b>↑</b> edita a última · <b>@</b> marca alguém · <b>/</b> comandos ·{' '}
+        {rpgHere ? (
+          <>
+            <code>d20</code> <code>2d6+3</code> <code>1d20+FOR</code> rolam o dado
+          </>
+        ) : (
+          <>
+            <code>**negrito**</code> <code>||spoiler||</code> <code># título</code>
+          </>
+        )}
       </p>
       )}
     </div>

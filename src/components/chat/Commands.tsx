@@ -8,6 +8,7 @@ import { plural } from '../../lib/format.ts';
 import { canI } from '../../lib/perms.ts';
 import { get, nameOf, openModal, toast } from '../../lib/store.ts';
 import { openPollModal, readPollArgs } from './Poll.tsx';
+import { RpgRollCard } from '../rpg/RpgRollCard.tsx';
 
 const ICON: Record<CommandName, Icon> = { dado: DiceFive, moeda: CoinVertical, sortear: Shuffle, eu: PersonSimpleRun, enquete: ChartBar, limpar: Broom };
 
@@ -152,6 +153,7 @@ function Die({ value, sides, i }: { value: number; sides: number; i: number }) {
 
 /** `fresh`: acabou de chegar, então os dados caem e a moeda gira. */
 export function RollCard({ roll, text, name, color, fresh }: { roll: ChatRoll; text: React.ReactNode; name: string; color?: string; fresh: boolean }) {
+  if (roll.kind === 'rpg') return <RpgRollCard roll={roll} fresh={fresh} />;
   if (roll.kind === 'eu') {
     return (
       <p className="roll-eu">

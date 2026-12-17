@@ -72,6 +72,7 @@ import { HomeHello } from '../home/HomeView.tsx';
 import { BotFace } from '../voice/BotFace.tsx';
 import { TuningNeedle } from './TuningNeedle.tsx';
 import { InstallStrip } from './InstallStrip.tsx';
+import { RpgNav } from '../rpg/RpgNav.tsx';
 
 // =========================================================== servidor ====
 export function ServerSidebar({ serverId }: { serverId: ID }) {
@@ -109,6 +110,7 @@ export function ServerSidebar({ serverId }: { serverId: ID }) {
 
       <div className="sidebar-scroll has-dial view-fade" key={serverId}>
         <TuningNeedle selector=".ch-row.is-active" />
+        <RpgNav serverId={serverId} />
         {canInvite && (
           <button className="invite-cta" onClick={() => openModal({ kind: 'invite', serverId })}>
             <UserPlus size={16} weight="bold" />

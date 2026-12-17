@@ -42,6 +42,26 @@ export const RELEASES: Release[] = [
       },
       {
         kind: 'new',
+        title: 'Modo RPG',
+        text: 'Em Configurações do servidor, Modo RPG: o servidor perde o sinal, cai numa frequência proibida e volta com cara de mesa de terror, com fichas, a Mesa e dado direto no chat.',
+      },
+      {
+        kind: 'new',
+        title: 'Dado sem comando',
+        text: 'No modo RPG, é só escrever d20, 2d6+3 ou 1d20+FOR ataque no chat. Os dados aparecem no formato de cada um, e crítico e falha vêm em destaque.',
+      },
+      {
+        kind: 'new',
+        title: 'Fichas que gastam sozinhas',
+        text: 'O mestre monta o modelo: barras como Vida e Energia, atributos, perícias e ações com custo. Clicar numa ação rola e já tira a energia. O mestre dá dano, cura, manda descansar, esconde e trava fichas. Elas também saem e entram em arquivo.',
+      },
+      {
+        kind: 'new',
+        title: 'A Mesa',
+        text: 'Suba qualquer mapa, ajuste a grade e ponha as peças das fichas. Cada um arrasta a sua ao vivo; o mestre esconde peças, pinta a névoa e escolhe a cena que vai para o grupo. Clique duplo aponta um lugar para todo mundo.',
+      },
+      {
+        kind: 'new',
         title: 'Reações',
         text: 'Passe o mouse numa mensagem e reaja com um emoji (no celular, segure o dedo nela). Os que você mais usa ficam à mão.',
       },
@@ -135,10 +155,16 @@ export const RELEASES: Release[] = [
 
 **Conversa**
 • **Reações**: passe o mouse na mensagem (no celular, segure o dedo) e reaja com um emoji.
-• **Busca**: Ctrl+F ou a lupa procura no servidor todo ou no privado, mesmo sem acento. Filtra por pessoa, canal, imagem, link, GIF e recado.
-• **Recado de voz**: o microfone do campo grava até 3 minutos. Dá para pular pela onda e ouvir em 1,5× ou 2×.
+• **Busca**: Ctrl+F ou a lupa procura no servidor todo ou no privado, mesmo sem acento, com filtros.
+• **Recado de voz**: o microfone do campo grava até 3 minutos, que tocam em 1,5× ou 2×.
 • **Enquetes**: no **+** do campo ou com /enquete. O resultado aparece depois de votar.
 • **Fixadas**: fixe regras e links pelo menu da mensagem; o alfinete no alto mostra todas.
+
+**Modo RPG**
+• Ligue em **Configurações do servidor, Modo RPG** e o servidor muda de cara.
+• **Dado direto no chat**: d20, 2d6+3, 1d20+FOR ataque.
+• **Fichas** no modelo do mestre: ações rolam e **gastam a energia sozinhas**; o mestre dá dano, cura e manda descansar.
+• **Mesa**: mapa, grade, peças ao vivo e **névoa** que o mestre pinta.
 
 **Efeitos sonoros**
 • Quem cuida do servidor sobe os sons em **Configurações do servidor, Sons** (até 5 segundos).

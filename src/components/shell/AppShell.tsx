@@ -6,6 +6,11 @@ import { goBack, inPage, openServer, rememberedServer, setState, useStore, type 
 import { ChatView } from '../chat/ChatView.tsx';
 import { closeSearch, openSearch, scopeOf, SearchPanel, useSearchHere } from '../chat/Search.tsx';
 import { closePins, PinsPanel, usePinsHere } from '../chat/Pins.tsx';
+import { isMesa } from '../../lib/rpg.ts';
+import { closeRpgSide } from '../../lib/rpg.ts';
+import { RpgAtmosphere } from '../rpg/RpgAtmosphere.tsx';
+import { RpgSidePanel, useRpgSideHere } from '../rpg/RpgSide.tsx';
+import { RpgTable } from '../rpg/RpgTable.tsx';
 import { DmView } from '../dm/DmView.tsx';
 import { HomeView } from '../home/HomeView.tsx';
 import { PaneGrip, usePaneStyle } from '../ui/PaneGrip.tsx';
@@ -50,11 +55,13 @@ export function AppShell() {
   useBack(phone && inPage(view), goBack);
 
   const channel = useStore((s) => (view.kind === 'server' && view.channelId ? s.channels[view.channelId] : null));
-  const hasMembers = view.kind === 'server' && channel?.type !== 'voice';
+  const mesa = view.kind === 'server' && isMesa(view.channelId);
+  const hasMembers = view.kind === 'server' && channel?.type !== 'voice' && !mesa;
   // a busca aberta ocupa o lugar dos membros (ou vira gaveta, em tela estreita)
   const searching = useSearchHere();
   const pinsOpen = usePinsHere();
-  const side = searching ? 'search' : pinsOpen ? 'pins' : null;
+  const rpgSide = useRpgSideHere();
+  const side = searching ? 'search' : pinsOpen ? 'pins' : rpgSide ? 'rpg' : null;
   const beside = ((hasMembers && memberList) || side) && !narrow;
 
   // Ctrl+F: busca no servidor ou na conversa aberta
@@ -80,11 +87,12 @@ export function AppShell() {
           <Page view={page.item} />
         </main>
       )}
-      {beside && (side === 'search' ? <SearchPanel /> : side === 'pins' ? <PinsPanel /> : view.kind === 'server' && <MemberList serverId={view.serverId} />)}
+      {beside && (side === 'search' ? <SearchPanel /> : side === 'pins' ? <PinsPanel /> : side === 'rpg' ? <RpgSidePanel /> : view.kind === 'server' && <MemberList serverId={view.serverId} />)}
       {hasMembers && narrow && <MembersDrawer serverId={view.serverId} />}
       {side && narrow && <SideDrawer side={side} />}
       {!phone && <PaneGrip pane="sidebar" label="Largura da lista de canais" />}
       {beside && <PaneGrip pane="members" label="Largura da lista de membros" />}
+      <RpgAtmosphere />
     </div>
   );
 }
@@ -93,11 +101,13 @@ function Page({ view }: { view: View }) {
   const channel = useStore((s) => (view.kind === 'server' && view.channelId ? s.channels[view.channelId] : null));
   return (
     // A chave troca a cada canal: o conteúdo novo entra com um fade curto.
-    <div className="view view-fade" key={view.kind === 'home' ? 'home' : view.kind === 'dm' ? view.threadId : (channel?.id ?? view.serverId)}>
+    <div className="view view-fade" key={view.kind === 'home' ? 'home' : view.kind === 'dm' ? view.threadId : (view.channelId ?? view.serverId)}>
       {view.kind === 'home' ? (
         <HomeView />
       ) : view.kind === 'dm' ? (
         <DmView threadId={view.threadId} />
+      ) : isMesa(view.channelId) ? (
+        <RpgTable serverId={view.serverId} />
       ) : channel?.type === 'voice' ? (
         <VoiceStage channelId={channel.id} />
       ) : channel?.type === 'tasks' ? (
@@ -114,16 +124,16 @@ function Page({ view }: { view: View }) {
   );
 }
 
-/** A busca ou as fixadas em tela estreita: entram pela direita, por cima. */
-function SideDrawer({ side }: { side: 'search' | 'pins' }) {
+/** A busca, as fixadas ou as fichas em tela estreita: entram pela direita, por cima. */
+function SideDrawer({ side }: { side: 'search' | 'pins' | 'rpg' }) {
   const { item, leaving } = usePresence(true, PAGE_MS);
   const ref = useRef<HTMLDivElement>(null);
-  useDismiss(ref, true, side === 'search' ? closeSearch : closePins);
+  useDismiss(ref, true, side === 'search' ? closeSearch : side === 'pins' ? closePins : closeRpgSide);
   if (!item) return null;
   return (
     <div className={`drawer${leaving ? ' is-leaving' : ''}`}>
-      <div ref={ref} className="drawer-panel is-search" role="dialog" aria-label={side === 'search' ? 'Busca' : 'Mensagens fixadas'} data-swipe-back>
-        {side === 'search' ? <SearchPanel /> : <PinsPanel />}
+      <div ref={ref} className="drawer-panel is-search" role="dialog" aria-label={side === 'search' ? 'Busca' : side === 'pins' ? 'Mensagens fixadas' : 'Fichas'} data-swipe-back>
+        {side === 'search' ? <SearchPanel /> : side === 'pins' ? <PinsPanel /> : <RpgSidePanel />}
       </div>
     </div>
   );

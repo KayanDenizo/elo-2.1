@@ -7,6 +7,7 @@ import type { ChatRoll } from './commands.ts';
 import type { BotLevel } from './chessBot.ts';
 import type { BoardRule, BoardState, Stroke } from './board.ts';
 import type { SnakeDir, SnakeGame, SnakeTick } from './snake.ts';
+import type { RpgConfig, RpgScene, RpgSheet, RpgToken } from './rpg.ts';
 
 export type ID = string;
 
@@ -329,6 +330,8 @@ export interface Server {
   sounds?: ServerSounds;
   /** os efeitos sonoros do servidor (desde a 4.0) */
   soundboard?: BoardSound[];
+  /** o modo RPG (desde a 4.0). null = nunca foi ligado */
+  rpg?: RpgConfig | null;
 }
 
 /** Onde fica o rosto na imagem do edit, em % do quadro: centro e raio. */
@@ -898,4 +901,15 @@ export type ServerEvent =
   | { t: 'board.live'; channelId: ID; stroke: Stroke }
   | { t: 'board.erase'; channelId: ID; ids: ID[] }
   | { t: 'board.clear'; channelId: ID }
-  | { t: 'board.end'; channelId: ID };
+  | { t: 'board.end'; channelId: ID }
+  /** Modo RPG: uma ficha nova ou mudada (só chega para quem pode ver). */
+  | { t: 'rpg.sheet'; serverId: ID; sheet: RpgSheet }
+  | { t: 'rpg.sheet.delete'; serverId: ID; id: ID }
+  /** Uma cena da mesa inteira (o mestre vê todas; os jogadores, a que está na mesa). */
+  | { t: 'rpg.scene'; serverId: ID; scene: RpgScene }
+  | { t: 'rpg.scene.delete'; serverId: ID; id: ID }
+  /** Uma peça que andou ou mudou. */
+  | { t: 'rpg.token'; serverId: ID; sceneId: ID; token: RpgToken }
+  | { t: 'rpg.token.delete'; serverId: ID; sceneId: ID; id: ID }
+  /** Alguém apontou um lugar do mapa. */
+  | { t: 'rpg.ping'; serverId: ID; sceneId: ID; x: number; y: number; userId: ID };

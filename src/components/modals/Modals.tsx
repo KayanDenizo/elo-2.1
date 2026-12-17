@@ -1,5 +1,5 @@
 import type { ChannelType } from '../../../shared/protocol.ts';
-import { Copy, Hash, ListChecks, ImageSquare, SpeakerHigh, Trash, SlidersHorizontal, Tag, UsersThree, Prohibit, CrownSimple, Waveform } from '@phosphor-icons/react';
+import { Copy, Hash, ListChecks, ImageSquare, SpeakerHigh, Trash, SlidersHorizontal, Tag, UsersThree, Prohibit, CrownSimple, Waveform, Sword } from '@phosphor-icons/react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { ACCENTS, LIMITS, type ID, type Member, type Invite, type InvitePreview, type ServerBan } from '../../../shared/protocol.ts';
@@ -40,6 +40,7 @@ import { Crown } from '@phosphor-icons/react';
 import { isTouch } from '../../lib/device.ts';
 import { TuningNeedle } from '../shell/TuningNeedle.tsx';
 import { PollModal } from '../chat/Poll.tsx';
+import { RpgSettings } from '../rpg/RpgSettings.tsx';
 
 export function Modals() {
   const current = useStore((s) => s.modal);
@@ -497,7 +498,7 @@ function ChannelModal({ onClose, serverId, type, channelId }: { onClose: () => v
 }
 
 // ------------------------------------------------ configurações servidor -
-type SettingsTab = 'overview' | 'roles' | 'members' | 'bans' | 'sounds' | 'mate';
+type SettingsTab = 'overview' | 'roles' | 'members' | 'bans' | 'sounds' | 'mate' | 'rpg';
 
 function ServerSettings({ onClose, serverId, initialTab, roleId }: { onClose: () => void; serverId: ID; initialTab?: SettingsTab; roleId?: ID }) {
   const server = useStore((s) => s.servers[serverId]);
@@ -509,6 +510,7 @@ function ServerSettings({ onClose, serverId, initialTab, roleId }: { onClose: ()
       bans: canI(s, serverId, 'ban'),
       sounds: canI(s, serverId, 'manageSounds'),
       mate: canI(s, serverId, 'manageServer'),
+      rpg: canI(s, serverId, 'manageServer') || canI(s, serverId, 'rpgMaster'),
     })),
   );
   const tabs = (
@@ -519,6 +521,7 @@ function ServerSettings({ onClose, serverId, initialTab, roleId }: { onClose: ()
       { value: 'bans', label: 'Banidos', icon: <Prohibit size={17} /> },
       { value: 'sounds', label: 'Sons', icon: <Waveform size={17} /> },
       { value: 'mate', label: 'Xeque-mate', icon: <CrownSimple size={17} /> },
+      { value: 'rpg', label: 'Modo RPG', icon: <Sword size={17} /> },
     ] as { value: SettingsTab; label: string; icon: React.ReactNode }[]
   ).filter((t) => can[t.value]);
   const [picked, setTab] = useState<SettingsTab>(initialTab ?? 'overview');
@@ -618,6 +621,8 @@ function ServerSettings({ onClose, serverId, initialTab, roleId }: { onClose: ()
         </div>
       ) : tab === 'mate' ? (
         <ServerMateEditor serverId={serverId} />
+      ) : tab === 'rpg' ? (
+        <RpgSettings serverId={serverId} />
       ) : tab === 'sounds' ? (
         <ServerSoundsEditor serverId={serverId} />
       ) : tab === 'members' ? (

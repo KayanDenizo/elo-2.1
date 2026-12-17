@@ -71,7 +71,7 @@ export type Modal =
   | { kind: 'invite'; serverId: ID }
   | { kind: 'create-channel'; serverId: ID; type: ChannelType }
   | { kind: 'edit-channel'; channelId: ID }
-  | { kind: 'server-settings'; serverId: ID; tab?: 'overview' | 'roles' | 'members' | 'bans' | 'sounds' | 'mate'; roleId?: ID }
+  | { kind: 'server-settings'; serverId: ID; tab?: 'overview' | 'roles' | 'members' | 'bans' | 'sounds' | 'mate' | 'rpg'; roleId?: ID }
   /** swap: já está ao vivo e vai trocar o que transmite, sem parar */
   | { kind: 'go-live'; swap?: boolean }
   | { kind: 'profile'; userId: ID }

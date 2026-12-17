@@ -1,5 +1,7 @@
 import '@fontsource-variable/archivo/wdth.css';
 import '@fontsource-variable/martian-mono/wdth.css';
+import '@fontsource-variable/eb-garamond/wght.css';
+import '@fontsource-variable/eb-garamond/wght-italic.css';
 import './styles/tokens.css';
 import './styles/base.css';
 import './styles/ui.css';
@@ -34,6 +36,7 @@ import './styles/sounds.css';
 import './styles/search.css';
 import './styles/voice-note.css';
 import './styles/poll.css';
+import './styles/rpg.css';
 import './styles/phone.css';
 import { startDevice } from './lib/device.ts';
 import { startBack } from './lib/back.ts';

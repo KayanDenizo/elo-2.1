@@ -1,0 +1,2121 @@
+/* ==========================================================================
+   MODO RPG
+   O mesmo rádio, numa estação que não devia existir. O grafite vira madeira
+   queimada, o papel vira osso, a agulha verde vira vermelho de lacre, e os
+   títulos passam para uma serifa de livro velho (EB Garamond). Continua sem
+   degradê de enfeite e sem brilho: a textura é a tinta e o traço fino.
+   ========================================================================== */
+
+html[data-rpg] {
+  background: #0a0807;
+}
+
+html[data-rpg] body {
+  --ink-0: #0a0807;
+  --ink-1: #100d0b;
+  --ink-2: #14100d;
+  --ink-3: #1d1713;
+  --ink-4: #282019;
+  --ink-5: #382d24;
+
+  --hair: rgba(236, 224, 204, 0.07);
+  --hair-2: rgba(236, 224, 204, 0.12);
+  --hair-3: rgba(236, 224, 204, 0.2);
+
+  --paper-1: #ece2cf;
+  --paper-2: #c6b9a2;
+  --paper-3: #a69a85;
+  --paper-4: #958873;
+
+  --brand: #d3404a;
+  --brand-2: #ea6a6f;
+  --brand-ink: #1c0507;
+  --brand-wash: rgba(211, 64, 74, 0.13);
+  --brand-line: rgba(211, 64, 74, 0.45);
+
+  --phosphor: #d9b45a;
+  --phosphor-wash: rgba(217, 180, 90, 0.13);
+  --phosphor-line: rgba(217, 180, 90, 0.45);
+  --phosphor-ink: #1d1404;
+
+  --signal: #ff7a3c;
+  --signal-2: #ff8d55;
+  --signal-text: #ffa070;
+  --signal-soft: #ffc2a2;
+  --signal-ink: #210b02;
+  --signal-wash: rgba(255, 122, 60, 0.13);
+  --signal-line: rgba(255, 122, 60, 0.42);
+
+  --online: #9fc7a4;
+
+  --font-book: 'EB Garamond Variable', 'EB Garamond', Georgia, 'Times New Roman', serif;
+  color-scheme: dark;
+}
+
+:root {
+  --font-book: 'EB Garamond Variable', 'EB Garamond', Georgia, 'Times New Roman', serif;
+}
+
+/* títulos e nomes em serifa: a lista, o topo do canal, quem escreveu */
+html[data-rpg] :is(.sidebar-title, .ch-name, .chat-title, .msg-author, .channel-start h2, .stage-title, .modal-title, .member-name) {
+  font-family: var(--font-book);
+  letter-spacing: 0.005em;
+}
+html[data-rpg] .sidebar-title {
+  font-size: 17px;
+  font-weight: 600;
+}
+html[data-rpg] .ch-name {
+  font-size: 15.5px;
+}
+html[data-rpg] .chat-title {
+  font-size: 21px;
+  font-weight: 600;
+  font-style: italic;
+}
+html[data-rpg] .msg-author {
+  font-size: 15.5px;
+  font-weight: 600;
+}
+html[data-rpg] .channel-start h2 {
+  font-size: 40px;
+  font-weight: 500;
+  font-style: italic;
+}
+/* as legendas de seção viram versalete */
+html[data-rpg] .ch-section-head .label {
+  font-family: var(--font-book);
+  font-size: 12.5px;
+  font-variant: small-caps;
+  text-transform: lowercase;
+  letter-spacing: 0.12em;
+}
+/* fio duplo no lugar do fio simples, como num livro impresso */
+html[data-rpg] :is(.chat-head, .sidebar-head) {
+  box-shadow:
+    0 1px 0 var(--hair-2),
+    0 4px 0 -3px var(--hair);
+}
+/* textura de papel queimado, bem de leve, só na área principal */
+html[data-rpg] .main {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .93 0 0 0 0 .88 0 0 0 0 .8 0 0 0 .035 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* ------------------------------------------------------------- passagem -- */
+.rpgx {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.rpgx-static {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  mix-blend-mode: screen;
+  opacity: 0;
+  animation: rpgx-static 1100ms linear forwards;
+}
+.rpgx.is-out .rpgx-static {
+  animation-duration: 900ms;
+}
+@keyframes rpgx-static {
+  0% { opacity: 0; }
+  12% { opacity: 0.32; }
+  40% { opacity: 0.5; }
+  70% { opacity: 0.62; }
+  100% { opacity: 0; }
+}
+
+/* a escala do rádio, com a agulha passando do fim */
+.rpgx-dial {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: min(560px, 80vw);
+  height: 54px;
+  transform: translate(-50%, -50%);
+  border-top: 1px solid rgba(236, 226, 207, 0.5);
+  border-bottom: 1px solid rgba(236, 226, 207, 0.5);
+  background: rgba(10, 8, 7, 0.82);
+  opacity: 0;
+  animation: rpgx-dial 1000ms var(--ease-out) forwards;
+}
+.rpgx.is-out .rpgx-dial {
+  animation-duration: 900ms;
+}
+@keyframes rpgx-dial {
+  0% { opacity: 0; transform: translate(-50%, -50%) scaleX(0.94); }
+  15% { opacity: 1; transform: translate(-50%, -50%) scaleX(1); }
+  80% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -50%) scaleX(1.03); }
+}
+.rpgx-scale {
+  position: absolute;
+  inset: 0 8% 0 4%;
+  display: flex;
+  justify-content: space-between;
+}
+.rpgx-mark {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding-top: 6px;
+  color: rgba(236, 226, 207, 0.75);
+}
+.rpgx-mark i {
+  width: 1px;
+  height: 14px;
+  background: currentColor;
+}
+.rpgx-mark b {
+  font-size: 10px;
+  font-weight: 500;
+}
+.rpgx-mark.is-beyond {
+  color: #e2525b;
+  translate: 60% 0;
+}
+.rpgx-needle {
+  position: absolute;
+  top: -10px;
+  bottom: -10px;
+  width: 2px;
+  left: 30%;
+  background: #e2525b;
+  animation: rpgx-needle-in 900ms cubic-bezier(0.55, 0, 0.3, 1) forwards;
+}
+.rpgx.is-out .rpgx-needle {
+  left: 104%;
+  animation-name: rpgx-needle-out;
+}
+@keyframes rpgx-needle-in {
+  0% { left: 30%; }
+  55% { left: 84%; }
+  70% { left: 82%; }
+  100% { left: 104%; }
+}
+@keyframes rpgx-needle-out {
+  0% { left: 104%; }
+  60% { left: 46%; }
+  100% { left: 52%; }
+}
+
+/* o escuro, que depois abre do centro para fora */
+@property --rpgx-r {
+  syntax: '<length-percentage>';
+  inherits: false;
+  initial-value: 0%;
+}
+.rpgx-dark {
+  position: absolute;
+  inset: 0;
+  background: #070605;
+  opacity: 0;
+  --rpgx-r: 0%;
+  -webkit-mask: radial-gradient(circle at 50% 50%, transparent var(--rpgx-r), #000 calc(var(--rpgx-r) + 1px));
+  mask: radial-gradient(circle at 50% 50%, transparent var(--rpgx-r), #000 calc(var(--rpgx-r) + 1px));
+  animation:
+    rpgx-dark 2700ms linear forwards,
+    rpgx-open 1000ms 1700ms cubic-bezier(0.6, 0, 0.2, 1) forwards;
+}
+@keyframes rpgx-dark {
+  0%, 22% { opacity: 0; }
+  36% { opacity: 1; }
+  100% { opacity: 1; }
+}
+@keyframes rpgx-open {
+  to { --rpgx-r: 75%; }
+}
+/* a borda do buraco: um anel de lacre que corre com ele */
+.rpgx-ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  translate: -50% -50%;
+  box-shadow: 0 0 0 1.5px #d3404a;
+  opacity: 0;
+  animation: rpgx-ring 1000ms 1700ms cubic-bezier(0.6, 0, 0.2, 1) forwards;
+}
+@keyframes rpgx-ring {
+  0% { opacity: 1; width: 0; height: 0; }
+  85% { opacity: 0.8; }
+  100% { opacity: 0; width: 150vmax; height: 150vmax; }
+}
+
+.rpgx-center {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  text-align: center;
+  color: #ece2cf;
+  animation: rpgx-center-out 600ms 1750ms var(--ease-in) forwards;
+}
+@keyframes rpgx-center-out {
+  to { opacity: 0; transform: scale(1.12); filter: blur(2px); }
+}
+.rpgx-sigil {
+  color: #d3404a;
+  overflow: visible;
+}
+.rpgx-sigil > * {
+  stroke-dasharray: 400;
+  stroke-dashoffset: 400;
+  animation: rpgx-draw 760ms var(--ease-out) forwards;
+}
+.rpgx-sigil .sg-a { animation-delay: 620ms; }
+.rpgx-sigil .sg-b { animation-delay: 720ms; stroke-dasharray: 2 4; stroke-dashoffset: 0; opacity: 0; animation-name: rpgx-fade; }
+.rpgx-sigil .sg-t { animation-delay: 760ms; stroke-dasharray: none; stroke-dashoffset: 0; opacity: 0; animation-name: rpgx-fade; }
+.rpgx-sigil .sg-c { animation-delay: 820ms; }
+.rpgx-sigil .sg-d { animation-delay: 920ms; }
+.rpgx-sigil .sg-e { animation-delay: 1000ms; }
+.rpgx-sigil .sg-f { animation-delay: 1080ms; }
+.rpgx-sigil .sg-g { animation-delay: 1180ms; stroke-dasharray: none; opacity: 0; animation-name: rpgx-fade; }
+@keyframes rpgx-draw {
+  to { stroke-dashoffset: 0; }
+}
+@keyframes rpgx-fade {
+  to { opacity: 1; }
+}
+.rpgx-title {
+  font-family: var(--font-book);
+  font-size: clamp(30px, 5vw, 52px);
+  font-weight: 500;
+  font-style: italic;
+  letter-spacing: 0.04em;
+  line-height: 1.05;
+  max-width: 80vw;
+  opacity: 0;
+  animation: rpgx-title 700ms 1000ms var(--ease-out) forwards;
+}
+@keyframes rpgx-title {
+  from { opacity: 0; letter-spacing: 0.22em; }
+  to { opacity: 1; letter-spacing: 0.04em; }
+}
+.rpgx-sub {
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(236, 226, 207, 0.55);
+  opacity: 0;
+  animation: rpgx-fade 400ms 1200ms forwards;
+}
+.rpgx-back {
+  position: absolute;
+  top: calc(50% + 48px);
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(236, 226, 207, 0.8);
+  opacity: 0;
+  animation: rpgx-back 1300ms forwards;
+}
+@keyframes rpgx-back {
+  0%, 45% { opacity: 0; }
+  60%, 85% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* ----------------------------------------------------- dado no chat ------ */
+.rr {
+  --who: var(--paper-3);
+  position: relative;
+  display: grid;
+  gap: 8px;
+  width: fit-content;
+  min-width: min(300px, 100%);
+  max-width: 100%;
+  margin-top: 4px;
+  padding: 10px 14px 10px 16px;
+  border: 1px solid var(--hair-2);
+  border-radius: var(--r-md);
+  background: var(--ink-3);
+}
+.rr::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--who);
+}
+.rr-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  font-family: var(--font-book);
+  font-size: 16px;
+  line-height: 1.2;
+}
+.rr-who {
+  color: var(--who);
+  font-weight: 600;
+  font-style: italic;
+}
+.rr-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--paper-4);
+  align-self: center;
+}
+.rr-label {
+  color: var(--paper-1);
+  overflow-wrap: anywhere;
+}
+.rr-body {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.rr-dice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.rr-mod {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  font-size: 13px;
+  color: var(--paper-2);
+}
+.rr-mod small {
+  font-size: 9.5px;
+  color: var(--paper-4);
+  letter-spacing: 0.06em;
+}
+.rr-total {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-left: auto;
+  padding-left: 14px;
+  border-left: 1px solid var(--hair-2);
+}
+.rr-eq {
+  color: var(--paper-4);
+  font-size: 15px;
+}
+.rr-total strong {
+  font-family: var(--font-book);
+  font-size: 38px;
+  font-weight: 600;
+  line-height: 0.9;
+  color: var(--paper-1);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.rr.is-crit-hi .rr-total strong {
+  color: var(--phosphor);
+}
+.rr.is-crit-lo .rr-total strong {
+  color: var(--brand);
+}
+.rr-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  font-size: var(--t-xs);
+  color: var(--paper-4);
+}
+.rr-ask {
+  font-size: 10.5px;
+  cursor: help;
+}
+.rr-crit {
+  font-family: var(--font-book);
+  font-style: italic;
+  font-size: 14px;
+  color: var(--phosphor);
+}
+.rr-crit.is-low {
+  color: var(--brand);
+}
+.rr-spent {
+  --bar: var(--paper-3);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--paper-2);
+}
+.rr-spent i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--bar);
+}
+.rr-spent small {
+  font-size: 9.5px;
+  color: var(--paper-4);
+}
+.rr.is-use {
+  min-width: 0;
+  padding-block: 8px;
+}
+
+/* os dados: cada um no seu formato, com um contorno fino de osso */
+.rd {
+  --die: var(--paper-1);
+  --die-ink: var(--ink-0);
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  background: var(--hair-3);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.rd.is-lg {
+  width: 44px;
+  height: 44px;
+  font-size: 15px;
+}
+.rd-face {
+  position: absolute;
+  inset: 1.5px;
+  display: grid;
+  place-items: center;
+  background: var(--ink-1);
+  color: var(--paper-1);
+  clip-path: inherit;
+  border-radius: inherit;
+}
+.rd.is-top {
+  background: var(--phosphor);
+}
+.rd.is-top .rd-face {
+  background: var(--phosphor);
+  color: var(--phosphor-ink);
+}
+.rd.is-low {
+  background: var(--brand);
+}
+.rd.is-low .rd-face {
+  color: var(--brand-2);
+}
+.rd.is-out {
+  opacity: 0.38;
+}
+.rd.is-out .rd-face {
+  text-decoration: line-through;
+}
+.rd-d4 { clip-path: polygon(50% 2%, 98% 94%, 2% 94%); }
+.rd-d4 .rd-face { padding-top: 9px; }
+.rd-d6 { border-radius: 5px; }
+.rd-d8 { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.rd-d10 { clip-path: polygon(50% 0, 100% 40%, 50% 100%, 0 40%); }
+.rd-d10 .rd-face { padding-bottom: 4px; }
+.rd-d12 { clip-path: polygon(50% 0, 98% 36%, 80% 97%, 20% 97%, 2% 36%); }
+.rd-d20 { clip-path: polygon(50% 0, 96% 25%, 96% 75%, 50% 100%, 4% 75%, 4% 25%); }
+.rd-dx { border-radius: 50%; }
+
+.rr.is-fresh .rd {
+  animation: rd-roll 620ms calc(var(--i) * 45ms) var(--ease-out) both;
+}
+@keyframes rd-roll {
+  0% { opacity: 0; transform: translate(-14px, -10px) rotate(-200deg) scale(0.6); }
+  60% { opacity: 1; transform: translate(2px, 1px) rotate(12deg) scale(1.04); }
+  100% { transform: none; }
+}
+.rr.is-fresh .rr-total strong {
+  animation: rr-total 420ms 380ms var(--ease-out) both;
+}
+@keyframes rr-total {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rr.is-fresh .rd,
+  .rr.is-fresh .rr-total strong {
+    animation: none;
+  }
+}
+
+/* --------------------------------------------- campanha na lista --------- */
+.rpg-nav {
+  margin-bottom: 6px;
+}
+.rpg-nav-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 8px;
+}
+.rpg-nav-sigil {
+  color: var(--brand);
+  flex: none;
+}
+.rpg-nav-text {
+  display: grid;
+  min-width: 0;
+  line-height: 1.15;
+}
+.rpg-nav-text b {
+  font-family: var(--font-book);
+  font-size: 17px;
+  font-weight: 600;
+  font-style: italic;
+  color: var(--paper-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rpg-nav-text small {
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--paper-4);
+}
+.rpg-nav .ch-row.is-on {
+  color: var(--paper-1);
+  background: var(--ink-3);
+}
+.rpg-nav .ch-row.is-on .ch-icon {
+  color: var(--brand);
+}
+.rpg-nav .ch-count {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--paper-4);
+}
+
+/* ------------------------------------------------- painel do grupo ------- */
+.rpg-side {
+  --who: var(--paper-3);
+}
+.rpg-head {
+  gap: 10px;
+  padding-left: 14px;
+  box-shadow: inset 0 -1px 0 var(--hair);
+  padding-bottom: 10px;
+}
+.rpg-head.is-sheet {
+  padding-left: 8px;
+  gap: 2px;
+}
+.rpg-head-sigil {
+  color: var(--brand);
+  flex: none;
+}
+.rpg-head-title {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  line-height: 1.15;
+}
+.rpg-head-title b {
+  font-family: var(--font-book);
+  font-size: 18px;
+  font-weight: 600;
+  font-style: italic;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rpg-head-title small {
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--paper-4);
+}
+.rpg-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 12px 4px;
+}
+.rpg-tool {
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--paper-2);
+  box-shadow: inset 0 0 0 1px var(--hair-2);
+  transition: background var(--d-fast) var(--ease), color var(--d-fast) var(--ease);
+}
+.rpg-tool:hover {
+  background: var(--ink-3);
+  color: var(--paper-1);
+}
+.rpg-tool.is-icon {
+  width: 28px;
+  padding: 0;
+  justify-content: center;
+}
+.rpg-tool.is-primary {
+  background: var(--brand);
+  color: var(--brand-ink);
+  box-shadow: none;
+}
+.rpg-tool.is-primary:hover {
+  background: var(--brand-2);
+}
+.rpg-legend {
+  margin-top: 10px;
+  padding: 0 6px;
+}
+.rpg-legend .label {
+  font-family: var(--font-book);
+  font-variant: small-caps;
+  text-transform: lowercase;
+  letter-spacing: 0.1em;
+  font-size: 13px;
+}
+.rpg-empty b {
+  font-family: var(--font-book);
+  font-size: 17px;
+  font-style: italic;
+  color: var(--paper-1);
+}
+.rpg-cards {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.rpg-card {
+  --who: var(--paper-3);
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 8px 10px;
+  border-radius: var(--r-md);
+  text-align: left;
+  position: relative;
+  transition: background var(--d-fast) var(--ease);
+}
+.rpg-card::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--who);
+  opacity: 0.8;
+}
+.rpg-card:hover {
+  background: var(--ink-3);
+}
+.rpg-card.is-hidden {
+  opacity: 0.66;
+}
+.rpg-card-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.rpg-card-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--paper-4);
+}
+.rpg-card-name b {
+  font-family: var(--font-book);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--paper-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rpg-card-main > small {
+  font-size: var(--t-xs);
+  color: var(--paper-4);
+}
+.rpg-card-go {
+  color: var(--paper-4);
+  flex: none;
+}
+.rpg-minibars {
+  display: grid;
+  gap: 3px;
+  margin-top: 4px;
+}
+.rpg-minibar {
+  --bar: var(--paper-3);
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--ink-4);
+  overflow: hidden;
+}
+.rpg-minibar i {
+  display: block;
+  height: 100%;
+  width: var(--fill);
+  background: var(--bar);
+  transition: width var(--d-slow) var(--ease-out);
+}
+
+.rpg-portrait {
+  --who: var(--paper-3);
+  --who-ink: var(--ink-0);
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--who);
+  color: var(--who-ink);
+  box-shadow:
+    0 0 0 1.5px var(--ink-1),
+    0 0 0 3px var(--who);
+}
+.rpg-portrait img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.rpg-portrait b {
+  font-family: var(--font-book);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.rpg-quick {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 10px 10px;
+  padding: 0 4px 0 10px;
+  height: 38px;
+  border-radius: var(--r-md);
+  background: var(--ink-3);
+  box-shadow: inset 0 0 0 1px var(--hair-2);
+}
+.rpg-quick:focus-within {
+  box-shadow: inset 0 0 0 1px var(--brand-line);
+}
+.rpg-quick-icon {
+  color: var(--paper-3);
+  flex: none;
+}
+.rpg-quick input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  background: none;
+  border: 0;
+  outline: 0;
+  color: var(--paper-1);
+  font-size: 12px;
+}
+.rpg-quick button {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--r-sm);
+  background: var(--brand);
+  color: var(--brand-ink);
+  font-size: var(--t-sm);
+  font-weight: 700;
+}
+.rpg-quick button:disabled {
+  background: var(--ink-4);
+  color: var(--paper-4);
+}
+
+/* -------------------------------------------------------------- a ficha -- */
+.rpg-sheet {
+  padding: 12px 14px 20px;
+}
+.rpg-id {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+.rpg-id-pic {
+  position: relative;
+  flex: none;
+  border-radius: 50%;
+  margin: 3px;
+}
+.rpg-id-pic-edit {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: var(--paper-1);
+  font-size: var(--t-xs);
+  font-weight: 600;
+  opacity: 0;
+  transition: opacity var(--d-fast) var(--ease);
+}
+.rpg-id-pic:hover .rpg-id-pic-edit,
+.rpg-id-pic:focus-visible .rpg-id-pic-edit {
+  opacity: 1;
+}
+.rpg-id-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  padding-top: 4px;
+}
+.rpg-name {
+  margin: 0;
+  font-family: var(--font-book);
+  font-size: 26px;
+  font-weight: 600;
+  font-style: italic;
+  line-height: 1.05;
+  color: var(--paper-1);
+  overflow-wrap: anywhere;
+}
+.rpg-name-input {
+  width: 100%;
+  font-family: var(--font-book);
+  font-size: 24px;
+  font-weight: 600;
+  font-style: italic;
+  color: var(--paper-1);
+  background: var(--ink-3);
+  border: 0;
+  border-radius: var(--r-sm);
+  padding: 2px 8px;
+  box-shadow: inset 0 0 0 1px var(--hair-2);
+  outline: 0;
+}
+.rpg-name-input:focus {
+  box-shadow: inset 0 0 0 1px var(--brand-line);
+}
+.rpg-owner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--t-sm);
+  color: var(--paper-3);
+}
+.rpg-flag {
+  font: 500 9.5px/1 var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 3px 6px;
+  border-radius: var(--r-xs);
+  color: var(--paper-2);
+  box-shadow: inset 0 0 0 1px var(--hair-3);
+}
+.rpg-owner-pick {
+  height: 30px;
+  font-size: var(--t-sm);
+}
+.rpg-colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+.rpg-colors button {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4) inset;
+}
+.rpg-colors button.is-on {
+  box-shadow:
+    0 0 0 2px var(--ink-1),
+    0 0 0 3.5px var(--paper-1);
+}
+.rpg-secret {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: var(--t-xs);
+  color: var(--paper-3);
+  cursor: pointer;
+}
+.rpg-secret input {
+  accent-color: var(--brand);
+}
+.rpg-last {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 8px 6px 8px 12px;
+  border-radius: var(--r-md);
+  background: var(--ink-3);
+  box-shadow: inset 2px 0 0 var(--who);
+  animation: rpg-last-in var(--d-slow) var(--ease-out);
+}
+@keyframes rpg-last-in {
+  from { opacity: 0; transform: translateY(-4px); }
+}
+.rpg-last-label {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-book);
+  font-size: 15px;
+  font-style: italic;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rpg-last-dice {
+  display: flex;
+  gap: 3px;
+}
+.rpg-last-dice .rd {
+  width: 22px;
+  height: 22px;
+  font-size: 9.5px;
+}
+.rpg-last b {
+  font-family: var(--font-book);
+  font-size: 26px;
+  line-height: 1;
+  min-width: 30px;
+  text-align: right;
+}
+.rpg-last.is-crit-hi b {
+  color: var(--phosphor);
+}
+.rpg-last.is-crit-lo b {
+  color: var(--brand);
+}
+.rpg-last-x {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-xs);
+  color: var(--paper-4);
+}
+.rpg-last-x:hover {
+  color: var(--paper-1);
+  background: var(--ink-4);
+}
+
+/* barras: número de rádio, régua em casas */
+.rpg-bars {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin-top: 16px;
+}
+.rpg-sheet > *,
+.rpg-bar,
+.rpg-stat {
+  min-width: 0;
+}
+.rpg-bar {
+  --bar: var(--paper-3);
+  display: grid;
+  gap: 5px;
+}
+.rpg-bar-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.rpg-bar-name {
+  font-family: var(--font-book);
+  font-size: 15.5px;
+  font-weight: 600;
+  color: var(--paper-1);
+}
+.rpg-bar-num {
+  font-size: 11px;
+  color: var(--paper-3);
+}
+.rpg-bar-num b {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--paper-1);
+}
+.rpg-bar.is-low .rpg-bar-num b {
+  color: var(--signal-text);
+}
+.rpg-bar.is-empty .rpg-bar-num b {
+  color: var(--paper-4);
+}
+.rpg-bar-track {
+  position: relative;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--ink-4);
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+.rpg-bar-track > i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--bar);
+  transition: width var(--d-slow) var(--ease-out);
+}
+.rpg-bar-cells {
+  position: absolute;
+  inset: 0;
+  background-image: repeating-linear-gradient(to right, transparent 0 calc(100% / var(--n) - 1px), var(--ink-2) calc(100% / var(--n) - 1px) calc(100% / var(--n)));
+}
+.rpg-bar-ctl {
+  display: flex;
+  gap: 4px;
+}
+.rpg-bar-ctl button {
+  width: 30px;
+  height: 26px;
+  border-radius: var(--r-sm);
+  font: 600 15px/1 var(--font-mono);
+  color: var(--paper-2);
+  box-shadow: inset 0 0 0 1px var(--hair-2);
+}
+.rpg-bar-ctl button:hover {
+  background: var(--ink-3);
+  color: var(--paper-1);
+}
+.rpg-bar-ctl input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--r-sm);
+  border: 0;
+  outline: 0;
+  background: var(--ink-3);
+  color: var(--paper-1);
+  font-size: 11px;
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+.rpg-bar-ctl input:focus {
+  box-shadow: inset 0 0 0 1px var(--bar);
+}
+
+.rpg-block {
+  margin-top: 14px;
+}
+.rpg-block .rpg-legend {
+  margin: 0 0 8px;
+  padding: 0;
+}
+.rpg-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(60px, 100%), 1fr));
+  gap: 6px;
+}
+.rpg-stat {
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  padding: 8px 4px 7px;
+  border-radius: var(--r-md);
+  background: var(--ink-3);
+  box-shadow: inset 0 0 0 1px var(--hair);
+  transition: background var(--d-fast) var(--ease), box-shadow var(--d-fast) var(--ease);
+}
+button.rpg-stat:hover:not(:disabled) {
+  background: var(--ink-4);
+  box-shadow: inset 0 0 0 1px var(--who);
+}
+.rpg-stat > .mono {
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  color: var(--paper-3);
+}
+.rpg-stat b {
+  font-family: var(--font-book);
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--paper-1);
+}
+.rpg-stat small {
+  font-size: 10px;
+  color: var(--paper-4);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rpg-num {
+  width: 52px;
+  height: 30px;
+  text-align: center;
+  font-size: 15px;
+  border: 0;
+  outline: 0;
+  border-radius: var(--r-sm);
+  background: var(--ink-1);
+  color: var(--paper-1);
+  box-shadow: inset 0 0 0 1px var(--hair-2);
+}
+.rpg-num:focus {
+  box-shadow: inset 0 0 0 1px var(--brand-line);
+}
+.rpg-skills {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 2px 8px;
+}
+.rpg-skill {
+  width: 100%;
+  min-height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border-radius: var(--r-sm);
+  font-size: var(--t-sm);
+  color: var(--paper-2);
+  text-align: left;
+}
+button.rpg-skill:hover:not(:disabled) {
+  background: var(--ink-3);
+  color: var(--paper-1);
+}
+.rpg-skill > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rpg-skill small {
+  font-size: 9px;
+  color: var(--paper-4);
+}
+.rpg-skill b {
+  font-size: 12px;
+  color: var(--paper-3);
+  min-width: 26px;
+  text-align: right;
+}
+.rpg-skill.has-bonus b {
+  color: var(--paper-1);
+}
+.rpg-skill.is-edit .rpg-num {
+  width: 46px;
+  height: 26px;
+  font-size: 13px;
+}
+.rpg-actions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.rpg-action {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas: 'name roll' 'costs costs';
+  gap: 3px 10px;
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  text-align: left;
+  background: var(--ink-3);
+  box-shadow: inset 0 0 0 1px var(--hair);
+  transition: background var(--d-fast) var(--ease), box-shadow var(--d-fast) var(--ease);
+}
+.rpg-action:hover:not(:disabled) {
+  background: var(--ink-4);
+  box-shadow: inset 0 0 0 1px var(--who);
+}
+.rpg-action.is-own {
+  box-shadow: inset 2px 0 0 var(--who), inset 0 0 0 1px var(--hair);
+}
+.rpg-action.is-short {
+  opacity: 0.55;
+}
+.rpg-action-name {
+  grid-area: name;
+  font-family: var(--font-book);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--paper-1);
+}
+.rpg-action > small {
+  grid-area: roll;
+  align-self: center;
+  font-size: 10.5px;
+  color: var(--paper-3);
+}
+.rpg-action-costs {
+  grid-area: costs;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.rpg-action-costs:empty {
+  display: none;
+}
+.rpg-action-costs span {
+  --bar: var(--paper-3);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--t-xs);
+  color: var(--paper-2);
+}
+.rpg-action-costs i {
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--bar);
+}
+.rpg-own {
+  margin-top: 10px;
+  display: grid;
+  gap: 8px;
+}
+.rpg-own .field-hint {
+  margin: 0;
+}
+.rpg-own-save {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+}
+.rpg-conds {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+.rpg-conds.is-mini {
+  margin-top: 3px;
+}
+.rpg-conds.is-mini span {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: var(--r-xs);
+  color: var(--paper-2);
+  box-shadow: inset 0 0 0 1px var(--hair-2);
+}
+.rpg-cond {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 4px 0 9px;
+  border-radius: var(--r-sm);
+  font-family: var(--font-book);
+  font-size: 14px;
+  font-style: italic;
+  color: var(--paper-1);
+  background: var(--brand-wash);
+  box-shadow: inset 0 0 0 1px var(--brand-line);
+}
+.rpg-cond button {
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-xs);
+  color: var(--paper-3);
+}
+.rpg-cond button:hover {
+  color: var(--paper-1);
+  background: var(--brand-wash);
+}
+.rpg-cond-add {
+  flex: 1;
+  min-width: 120px;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  outline: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--paper-1);
+  font-size: var(--t-sm);
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+.rpg-cond-add:focus {
+  box-shadow: inset 0 0 0 1px var(--brand-line);
+}
+.rpg-none {
+  font-size: var(--t-sm);
+  color: var(--paper-4);
+}
+.rpg-notes {
+  width: 100%;
+  resize: vertical;
+  min-height: 90px;
+  padding: 10px 12px;
+  border: 0;
+  outline: 0;
+  border-radius: var(--r-md);
+  background: var(--ink-3);
+  color: var(--paper-1);
+  font-family: var(--font-book);
+  font-size: 15.5px;
+  line-height: 1.45;
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+.rpg-notes:focus {
+  box-shadow: inset 0 0 0 1px var(--brand-line);
+}
+.rpg-notes.is-read {
+  margin: 0;
+  white-space: pre-wrap;
+  color: var(--paper-2);
+  min-height: 0;
+}
+
+/* --------------------------------------------- editor do modelo --------- */
+.rpgs-hero {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px;
+  border-radius: var(--r-lg);
+  background: var(--ink-3);
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+.rpgs-sigil {
+  color: var(--brand);
+  flex: none;
+}
+.rpgs-hero .switch-row {
+  padding: 0;
+}
+.rpgs-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+}
+.rpgs-template {
+  display: grid;
+  gap: 14px;
+  margin-top: 6px;
+}
+.rpgs-template > .field-hint {
+  margin: -6px 0 0;
+}
+.rpgs-part {
+  display: grid;
+  gap: 6px;
+}
+.rpgs-part > .field-hint {
+  margin: 0;
+}
+.rpgs-legend {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0 0;
+  font-size: var(--t-sm);
+  font-weight: 650;
+  color: var(--paper-1);
+}
+.rpgs-legend i {
+  flex: 1;
+  height: 1px;
+  background: var(--hair);
+}
+.rpgs-legend b {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--paper-4);
+}
+.rpgs-list {
+  display: grid;
+  gap: 6px;
+}
+.rpgs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 6px;
+}
+.rpgs-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.rpgs-item .input,
+.rpgs-item .select {
+  height: 34px;
+  min-width: 0;
+  font-size: var(--t-sm);
+}
+.rpgs-item > .rpgs-grow {
+  flex: 1 1 auto;
+}
+.rpgs-item .select {
+  flex: none;
+  width: 188px;
+  padding: 0 30px 0 10px;
+  background-position: right 10px center;
+}
+.rpgs-item .rpgs-stat {
+  width: 96px;
+}
+.rpgs-cost .select {
+  height: 28px;
+  width: auto;
+  padding: 0 28px 0 8px;
+  background-position: right 9px center;
+  font-size: var(--t-sm);
+}
+/* a barra de salvar encosta nas bordas do painel; sem rolagem para o lado */
+.ss-pane:has(.rpg-settings) {
+  overflow-x: hidden;
+}
+.rpgs-color {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  cursor: pointer;
+}
+.rpgs-color::-webkit-color-swatch-wrapper {
+  padding: 3px;
+}
+.rpgs-color::-webkit-color-swatch {
+  border: 0;
+  border-radius: 4px;
+}
+.rpgs-short {
+  width: 64px !important;
+  flex: none !important;
+  text-align: center;
+  text-transform: uppercase;
+}
+.rpgs-num {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  font-size: var(--t-xs);
+  color: var(--paper-4);
+}
+.rpgs-num .input {
+  width: 72px;
+  text-align: center;
+}
+.rpgs-action {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border-radius: var(--r-md);
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+.rpgs-action .rpgs-item > .input.mono {
+  flex: 0 1 260px;
+}
+.rpgs-costs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.rpgs-costs > .label {
+  font-size: var(--t-micro);
+}
+.rpgs-cost {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.rpgs-cost .input {
+  height: 28px;
+  font-size: var(--t-sm);
+}
+.rpgs-cost input.input {
+  width: 58px;
+  text-align: center;
+}
+.rpgs-x {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-xs);
+  color: var(--paper-4);
+}
+.rpgs-x:hover {
+  color: var(--paper-1);
+  background: var(--ink-4);
+}
+.rpgs-free {
+  font-size: var(--t-xs);
+  color: var(--paper-4);
+}
+.rpgs-note {
+  flex: 1 1 180px;
+  height: 28px !important;
+  font-size: var(--t-sm);
+}
+.rpgs-add {
+  justify-self: start;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--paper-2);
+  box-shadow: inset 0 0 0 1px dashed;
+  outline: 1px dashed var(--hair-3);
+  outline-offset: -1px;
+}
+.rpgs-add:hover {
+  color: var(--paper-1);
+  background: var(--ink-3);
+}
+/* gruda no pé do painel (que tem 24px de lado e 28px embaixo de respiro) */
+.rpgs-save {
+  position: sticky;
+  bottom: -28px;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 4px -24px -28px;
+  padding: 12px 24px 16px;
+  background: var(--ink-2);
+  box-shadow: 0 -1px 0 var(--hair);
+}
+
+/* ---------------------------------------------------------------- mesa --- */
+.mesa {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.mesa-scene-pick {
+  height: 30px;
+  max-width: 220px;
+  padding: 0 8px;
+  border-radius: var(--r-sm);
+  border: 0;
+  background: var(--ink-3);
+  color: var(--paper-1);
+  font-family: var(--font-book);
+  font-size: 15px;
+  box-shadow: inset 0 0 0 1px var(--hair-2);
+}
+.mesa-live {
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--phosphor);
+  padding: 3px 6px;
+  border-radius: var(--r-xs);
+  box-shadow: inset 0 0 0 1px var(--phosphor-line);
+}
+.mesa-live-btn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  font-size: var(--t-sm);
+  font-weight: 700;
+  background: var(--brand);
+  color: var(--brand-ink);
+}
+.mesa-live-btn:hover {
+  background: var(--brand-2);
+}
+.mesa-board {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--ink-0);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.mesa-board:active {
+  cursor: grabbing;
+}
+.mesa-board.is-painting {
+  cursor: crosshair;
+}
+.mesa-world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+.mesa-map {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+.mesa-blank {
+  position: absolute;
+  inset: 0;
+  background: var(--ink-2);
+  box-shadow: inset 0 0 0 1px var(--hair-2);
+}
+.mesa-grid {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, rgba(236, 226, 207, 0.16) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(236, 226, 207, 0.16) 1px, transparent 1px);
+  background-size: var(--cell) var(--cell);
+  box-shadow: inset -1px -1px 0 rgba(236, 226, 207, 0.16);
+}
+.mesa-fog {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  image-rendering: pixelated;
+  filter: brightness(0);
+}
+.mesa-fog.is-gm {
+  opacity: 0.6;
+}
+.mesa-token {
+  --who: var(--paper-3);
+  position: absolute;
+  display: block;
+  padding: 0;
+  border-radius: 50%;
+  transition:
+    left var(--d-slow) var(--ease-out),
+    top var(--d-slow) var(--ease-out);
+  cursor: default;
+}
+.mesa-token.is-movable {
+  cursor: grab;
+}
+.mesa-token.is-dragging {
+  transition: none;
+  cursor: grabbing;
+  z-index: 3;
+}
+.mesa-token .rpg-portrait {
+  position: absolute;
+  inset: 8%;
+  width: auto !important;
+  height: auto !important;
+  box-shadow:
+    0 0 0 2px var(--ink-0),
+    0 0 0 4px var(--who),
+    0 6px 14px rgba(0, 0, 0, 0.55);
+}
+.mesa-token.is-picked .rpg-portrait {
+  box-shadow:
+    0 0 0 2px var(--ink-0),
+    0 0 0 4px var(--who),
+    0 0 0 7px var(--paper-1);
+}
+.mesa-token.is-hidden {
+  opacity: 0.5;
+}
+.mesa-token.is-hidden .rpg-portrait {
+  outline: 2px dashed var(--paper-2);
+  outline-offset: 6px;
+}
+.mesa-token-name {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  translate: -50% 2px;
+  max-width: 220%;
+  padding: 1px 6px;
+  border-radius: var(--r-xs);
+  background: rgba(10, 8, 7, 0.82);
+  color: var(--paper-1);
+  font-family: var(--font-book);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.mesa-token-bar {
+  --bar: var(--brand);
+  position: absolute;
+  left: 12%;
+  right: 12%;
+  bottom: -3px;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(10, 8, 7, 0.85);
+  overflow: hidden;
+  pointer-events: none;
+}
+.mesa-token-bar i {
+  display: block;
+  height: 100%;
+  background: var(--bar);
+  transition: width var(--d-slow) var(--ease-out);
+}
+.mesa-ping {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+.mesa-ping i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(80px * var(--s));
+  height: calc(80px * var(--s));
+  translate: -50% -50%;
+  border-radius: 50%;
+  box-shadow: 0 0 0 calc(2px * var(--s)) var(--phosphor);
+  animation: mesa-ping 1300ms var(--ease-out) 2 both;
+}
+.mesa-ping i + i {
+  animation-delay: 250ms;
+}
+@keyframes mesa-ping {
+  from { transform: scale(0.1); opacity: 1; }
+  to { transform: scale(1); opacity: 0; }
+}
+.mesa-ping b {
+  position: absolute;
+  left: calc(14px * var(--s));
+  top: calc(-28px * var(--s));
+  font: 600 calc(12px * var(--s)) / 1 var(--font-ui);
+  white-space: nowrap;
+  padding: calc(3px * var(--s)) calc(6px * var(--s));
+  border-radius: calc(4px * var(--s));
+  background: var(--phosphor);
+  color: var(--phosphor-ink);
+  animation: rpgx-fade 200ms both;
+}
+.mesa-tools {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+.mesa-tools > * {
+  pointer-events: auto;
+}
+.mesa-zoom {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 2px;
+  border-radius: var(--r-md);
+  background: rgba(16, 13, 11, 0.9);
+  box-shadow: inset 0 0 0 1px var(--hair-2);
+}
+.mesa-zoom button {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-sm);
+  color: var(--paper-2);
+}
+.mesa-zoom button:hover {
+  color: var(--paper-1);
+  background: var(--ink-4);
+}
+.mesa-zoom .mono {
+  min-width: 42px;
+  text-align: center;
+  font-size: 10.5px;
+  color: var(--paper-3);
+}
+.mesa-tool {
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 11px;
+  border-radius: var(--r-md);
+  background: rgba(16, 13, 11, 0.9);
+  color: var(--paper-2);
+  font-size: var(--t-sm);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--hair-2);
+}
+.mesa-tool:hover {
+  color: var(--paper-1);
+  background: var(--ink-4);
+}
+.mesa-tool.is-on {
+  color: var(--paper-1);
+  box-shadow: inset 0 0 0 1px var(--brand-line);
+  background: var(--brand-wash);
+}
+.mesa-tool.is-icon {
+  width: 32px;
+  padding: 0;
+  justify-content: center;
+}
+.mesa-tool.is-danger:hover {
+  color: var(--signal-text);
+}
+.mesa-tool.is-primary {
+  background: var(--brand);
+  color: var(--brand-ink);
+  box-shadow: none;
+}
+.mesa-tool.is-primary:hover {
+  background: var(--brand-2);
+}
+.mesa-tool:disabled {
+  opacity: 0.5;
+}
+.mesa-fogbar {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 3px;
+  gap: 2px;
+  border-radius: var(--r-md);
+  background: rgba(16, 13, 11, 0.9);
+  box-shadow: inset 0 0 0 1px var(--hair-2);
+}
+.mesa-fogbar button {
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px;
+  border-radius: var(--r-sm);
+  font-size: var(--t-xs);
+  font-weight: 600;
+  color: var(--paper-3);
+}
+.mesa-fogbar button:hover {
+  color: var(--paper-1);
+  background: var(--ink-4);
+}
+.mesa-fogbar button.is-on {
+  color: var(--brand-ink);
+  background: var(--brand);
+}
+.mesa-pop {
+  position: absolute;
+  top: 40px;
+  left: 0;
+  width: min(300px, calc(100vw - 40px));
+  padding: 12px;
+  border-radius: var(--r-lg);
+  background: var(--ink-1);
+  box-shadow: var(--lift), inset 0 0 0 1px var(--hair-2);
+  z-index: 5;
+}
+.mesa-form {
+  display: grid;
+  gap: 10px;
+}
+.mesa-form label {
+  display: grid;
+  gap: 5px;
+}
+.mesa-form .input {
+  height: 32px;
+}
+.mesa-form-row {
+  display: flex;
+  gap: 8px;
+}
+.mesa-form-row > * {
+  flex: 1;
+  min-width: 0;
+}
+.mesa-form-row .mesa-tool {
+  flex: none;
+}
+.mesa-check {
+  display: flex !important;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--t-sm);
+  color: var(--paper-2);
+}
+.mesa-check input {
+  accent-color: var(--brand);
+}
+.mesa-sheets {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.mesa-sheets button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  font-family: var(--font-book);
+  font-size: 15px;
+  color: var(--paper-1);
+  text-align: left;
+}
+.mesa-sheets button span {
+  flex: 1;
+}
+.mesa-sheets button:hover {
+  background: var(--ink-3);
+}
+.mesa-sheets .rpg-portrait {
+  box-shadow: 0 0 0 1.5px var(--who);
+}
+.mesa-tokenpop {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 4px 4px 12px;
+  border-radius: var(--r-md);
+  background: var(--ink-1);
+  box-shadow: var(--lift), inset 0 0 0 1px var(--hair-2);
+  z-index: 5;
+  animation: rpg-last-in var(--d-mid) var(--ease-out);
+}
+.mesa-tokenpop b {
+  font-family: var(--font-book);
+  font-size: 16px;
+  margin-right: 8px;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mesa-tokenpop button {
+  min-width: 28px;
+  height: 28px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0 6px;
+  border-radius: var(--r-sm);
+  color: var(--paper-2);
+  font-size: var(--t-sm);
+  font-weight: 600;
+}
+.mesa-tokenpop button:hover {
+  color: var(--paper-1);
+  background: var(--ink-4);
+}
+.mesa-tokenpop button.is-danger:hover {
+  color: var(--signal-text);
+}
+.mesa-tokenpop .mono {
+  font-size: 10.5px;
+  color: var(--paper-3);
+  min-width: 28px;
+  text-align: center;
+}
+.mesa-help {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  margin: 0;
+  font: 500 9.5px/1 var(--font-mono);
+  letter-spacing: 0.04em;
+  color: var(--paper-4);
+  pointer-events: none;
+}
+.mesa-feed {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 4;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  width: min(360px, calc(100% - 24px));
+  pointer-events: none;
+}
+.mesa-feed li {
+  animation: mesa-feed 14s var(--ease-out) both;
+}
+.mesa-feed .rr {
+  margin: 0;
+  width: 100%;
+  background: rgba(20, 16, 13, 0.94);
+  box-shadow: var(--lift);
+}
+@keyframes mesa-feed {
+  0% { opacity: 0; transform: translateY(8px); }
+  3%, 90% { opacity: 1; transform: none; }
+  100% { opacity: 0; }
+}
+@media (max-width: 640px) {
+  .mesa-help {
+    display: none;
+  }
+  .mesa-scene-pick {
+    max-width: 130px;
+  }
+}
+.phone .rpgs-save {
+  bottom: -24px;
+  margin: 4px -16px -24px;
+  padding: 12px 16px 14px;
+}
+/* no celular a linha da barra quebra: nome em cima, números embaixo */
+.phone .rpgs-item {
+  flex-wrap: wrap;
+}
+.phone .rpgs-item > .rpgs-grow {
+  flex: 1 1 140px;
+}
+.phone .rpgs-item .select {
+  flex: 1 1 120px;
+  width: auto;
+}

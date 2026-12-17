@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { isAnimatedImage } from '../../shared/animated.ts';
 import { ACCENTS, BANNER_RATIO, LIMITS, PAUSE_MS, PORTAL_COLORS, SERVER_SOUND_SLOTS, TERMS_VERSION, VOICE_EFFECTS, pollClosed, type ApiError, type Mentions, type Message, type ProfileMedia, type ServerSoundSlot } from '../../shared/protocol.ts';
 import { isGifUrl } from '../../shared/gifs.ts';
-import { CLEAR_MAX } from '../../shared/commands.ts';
+import { CLEAR_MAX, rollText } from '../../shared/commands.ts';
 import { runCommand } from './commands.ts';
 import { BOT_LEVELS } from '../../shared/chessBot.ts';
 import { BOT_ELO, nextElo } from '../../shared/elo.ts';
@@ -26,6 +26,7 @@ import { body, clientKey, fail, HttpError, type Env } from './http.ts';
 import type { Hub } from './hub.ts';
 import { validSub } from './push.ts';
 import { expel, mountSafety, removeMessage } from './safety.ts';
+import { chatRoll, mountRpg } from './rpg.ts';
 import { detectAudio, detectImage, wavSeconds, type Uploads } from './uploads.ts';
 import { CatalogError, catalogAvailable, catalogTrack, searchCatalog } from './spotify.ts';
 
@@ -1052,6 +1053,13 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
     const original = replyTarget(input.replyTo, store.message(input.replyTo ?? ''), ch.id);
     const ping = Boolean(original && input.replyPing && original.authorId !== me.id);
     const mentions = withPing(input.gif ? undefined : store.resolveMentions(ch.serverId, me.id, input.content), ping ? original!.authorId : null);
+    // modo RPG: "d20", "2d6+3", "1d20+FOR ataque" já rolam o dado
+    const roll = input.gif || input.attachments.length ? null : chatRoll(store, ch.serverId, me.id, input.content);
+    if (roll) {
+      const message = store.createMessage(ch.id, me.id, rollText(roll), undefined, { ...extraOf(undefined, original, ping), roll });
+      hub.toChannel(ch.id, { t: 'message.create', message, author: store.publicUser(me.id)! });
+      return c.json(message, 201);
+    }
     const created = store.createMessage(ch.id, me.id, input.content, mentions, extraOf(input.gif, original, ping));
     store.claimAttachments(input.attachments, me.id, created.id);
     const message = store.message(created.id)!;
@@ -1686,6 +1694,7 @@ export function createApi(store: Store, hub: Hub, uploads: Uploads) {
   });
 
   mountSafety(app, { store, hub, uploads, requireMember, requireAbove });
+  mountRpg(app, { store, hub, requireMember });
 
   return app;
 }

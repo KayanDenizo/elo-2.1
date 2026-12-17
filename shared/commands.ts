@@ -2,6 +2,8 @@
 // ninguém escolhe o próprio resultado. Aqui fica o que os dois lados precisam
 // ler igual: a lista, as regras de cada um e o texto do resultado.
 
+import { rpgRollText, type RpgRoll } from './rpg.ts';
+
 export type CommandName = 'dado' | 'moeda' | 'sortear' | 'eu' | 'enquete' | 'limpar';
 
 /** O resultado, guardado junto da mensagem (o texto dela diz a mesma coisa). */
@@ -9,7 +11,9 @@ export type ChatRoll =
   | { kind: 'dado'; ask: string; sides: number; rolls: number[]; mod: number; total: number }
   | { kind: 'moeda'; face: 'cara' | 'coroa' }
   | { kind: 'sorteio'; options: string[]; pick: number }
-  | { kind: 'eu' };
+  | { kind: 'eu' }
+  /** dado do modo RPG: escrito direto no chat ("1d20+FOR") ou de uma ação da ficha */
+  | RpgRoll;
 
 export interface CommandInfo {
   name: CommandName;
@@ -87,6 +91,7 @@ export function commandProblem(name: CommandName, args: string): string | null {
 
 /** O resultado em texto: é o que aparece na notificação, na resposta e em versão antiga. */
 export function rollText(r: Exclude<ChatRoll, { kind: 'eu' }>): string {
+  if (r.kind === 'rpg') return rpgRollText(r);
   if (r.kind === 'moeda') return `🪙 ${r.face === 'cara' ? 'Cara' : 'Coroa'}`;
   if (r.kind === 'sorteio') return `🎯 ${r.options[r.pick]} (de ${r.options.length} opções)`;
   const parts = r.rolls.length > 1 || r.mod ? ` (${r.rolls.join(' + ')}${r.mod ? ` ${r.mod > 0 ? '+' : '−'} ${Math.abs(r.mod)}` : ''})` : '';

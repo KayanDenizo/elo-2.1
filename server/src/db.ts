@@ -41,6 +41,7 @@ import type {
 } from '../../shared/protocol.ts';
 import type { ChatRoll } from '../../shared/commands.ts';
 import type { Stroke } from '../../shared/board.ts';
+import type { RpgConfig, RpgScene, RpgSheet } from '../../shared/rpg.ts';
 import { DEFAULT_PORTAL_COLOR, isFirstWave, LIMITS, OPEN_PRIVACY, VOICE_EFFECTS } from '../../shared/protocol.ts';
 import {
   DEFAULT_BASE_PERMS,
@@ -487,6 +488,31 @@ const MIGRATIONS: string[] = [
     DELETE FROM poll_votes WHERE message_id = OLD.id;
   END;
   `,
+
+  // v20 (4.0): modo RPG. servers.rpg = o modo (ligado, nome da campanha,
+  // modelo de ficha…). As fichas e as cenas da mesa guardam o corpo em JSON:
+  // o modelo é do mestre, então cada servidor tem campos diferentes.
+  `
+  ALTER TABLE servers ADD COLUMN rpg TEXT;
+  CREATE TABLE rpg_sheets (
+    id         TEXT PRIMARY KEY,
+    server_id  TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    owner_id   TEXT REFERENCES users(id) ON DELETE SET NULL,
+    hidden     INTEGER NOT NULL DEFAULT 0,
+    data       TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX rpg_sheets_server ON rpg_sheets(server_id, created_at);
+  CREATE TABLE rpg_scenes (
+    id         TEXT PRIMARY KEY,
+    server_id  TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    position   INTEGER NOT NULL,
+    data       TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX rpg_scenes_server ON rpg_scenes(server_id, position);
+  `,
 ];
 
 /** Um aparelho que pediu para ser avisado com a Sintonia fechada. */
@@ -573,6 +599,9 @@ function toSounds(s: Row): ServerSounds {
 const toBoardSound = (r: Row): BoardSound => ({ id: r.id, name: r.name, emoji: r.emoji, url: r.url, seconds: r.seconds, by: r.created_by ?? null });
 /** Marca de "preso aos sons do servidor" no message_id do upload. */
 const soundClaim = (serverId: string) => `sound:${serverId}`;
+/** Marca de "foto de ficha ou mapa da mesa" no message_id do upload. */
+export const rpgClaim = (serverId: string) => `rpg:${serverId}`;
+const toRpg = (s: Row): RpgConfig | null => parseJson<RpgConfig>(s.rpg) ?? null;
 
 /** As partes do edit do xeque-mate que o dono troca, e a coluna de cada uma. */
 export type MateSlot = 'music' | 'image' | 'wall' | 'shot3' | 'shot4';
@@ -1162,6 +1191,7 @@ export class Store {
       mate: toMate(s),
       sounds: toSounds(s),
       soundboard: this.soundboardOf(serverId),
+      rpg: toRpg(s),
     };
   }
 
@@ -1195,7 +1225,98 @@ export class Store {
       mate: toMate(s),
       sounds: toSounds(s),
       soundboard: this.soundboardOf(id),
+      rpg: toRpg(s),
     };
+  }
+
+  // -------------------------------------------------------------- modo RPG ---
+  rpgOf(serverId: string): RpgConfig | null {
+    return toRpg(this.serverRow(serverId) ?? {});
+  }
+
+  setRpg(serverId: string, cfg: RpgConfig) {
+    this.run('UPDATE servers SET rpg = ? WHERE id = ?', JSON.stringify(cfg), serverId);
+    return this.updateServer(serverId, {});
+  }
+
+  private toSheet(r: Row): RpgSheet {
+    const d = JSON.parse(r.data);
+    return { ...d, id: r.id, serverId: r.server_id, ownerId: r.owner_id ?? null, hidden: Boolean(r.hidden), createdAt: r.created_at, updatedAt: r.updated_at };
+  }
+
+  rpgSheets(serverId: string): RpgSheet[] {
+    return this.all('SELECT * FROM rpg_sheets WHERE server_id = ? ORDER BY created_at', serverId).map((r) => this.toSheet(r));
+  }
+
+  rpgSheet(id: string): RpgSheet | null {
+    const r = this.get('SELECT * FROM rpg_sheets WHERE id = ?', id);
+    return r ? this.toSheet(r) : null;
+  }
+
+  rpgSheetCount(serverId: string, ownerId?: string): number {
+    return Number(
+      ownerId
+        ? this.get('SELECT COUNT(*) AS n FROM rpg_sheets WHERE server_id = ? AND owner_id = ?', serverId, ownerId)!.n
+        : this.get('SELECT COUNT(*) AS n FROM rpg_sheets WHERE server_id = ?', serverId)!.n,
+    );
+  }
+
+  /** Grava a ficha inteira (nova ou mudada). */
+  saveRpgSheet(sheet: RpgSheet): RpgSheet {
+    const { id, serverId, ownerId, hidden, createdAt, updatedAt: _, ...data } = sheet;
+    const now = Date.now();
+    this.run(
+      `INSERT INTO rpg_sheets (id, server_id, owner_id, hidden, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET owner_id = excluded.owner_id, hidden = excluded.hidden, data = excluded.data, updated_at = excluded.updated_at`,
+      id,
+      serverId,
+      ownerId,
+      hidden ? 1 : 0,
+      JSON.stringify(data),
+      createdAt,
+      now,
+    );
+    return this.rpgSheet(id)!;
+  }
+
+  deleteRpgSheet(id: string) {
+    this.run('DELETE FROM rpg_sheets WHERE id = ?', id);
+  }
+
+  private toScene(r: Row): RpgScene {
+    return { ...JSON.parse(r.data), id: r.id, serverId: r.server_id, position: r.position, updatedAt: r.updated_at };
+  }
+
+  rpgScenes(serverId: string): RpgScene[] {
+    return this.all('SELECT * FROM rpg_scenes WHERE server_id = ? ORDER BY position', serverId).map((r) => this.toScene(r));
+  }
+
+  rpgScene(id: string): RpgScene | null {
+    const r = this.get('SELECT * FROM rpg_scenes WHERE id = ?', id);
+    return r ? this.toScene(r) : null;
+  }
+
+  saveRpgScene(scene: RpgScene): RpgScene {
+    const { id, serverId, position, updatedAt: _, ...data } = scene;
+    this.run(
+      `INSERT INTO rpg_scenes (id, server_id, position, data, updated_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET position = excluded.position, data = excluded.data, updated_at = excluded.updated_at`,
+      id,
+      serverId,
+      position,
+      JSON.stringify(data),
+      Date.now(),
+    );
+    return this.rpgScene(id)!;
+  }
+
+  deleteRpgScene(id: string) {
+    this.run('DELETE FROM rpg_scenes WHERE id = ?', id);
+  }
+
+  /** Prende uma imagem enviada à ficha ou à mesa (ou solta, com null no servidor). */
+  claimRpgImage(uploadId: string, serverId: string | null) {
+    this.run('UPDATE attachments SET message_id = ? WHERE id = ?', serverId ? rpgClaim(serverId) : null, uploadId);
   }
 
   // --------------------------------------------------- sons do servidor ---
@@ -2072,6 +2193,8 @@ export class Store {
               AND NOT (message_id LIKE 'mate:%' AND substr(message_id, 6) IN (SELECT id FROM servers))
               -- sons e efeitos sonoros de um servidor que existe
               AND NOT (message_id LIKE 'sound:%' AND substr(message_id, 7) IN (SELECT id FROM servers))
+              -- foto de ficha e mapa da mesa de RPG de um servidor que existe
+              AND NOT (message_id LIKE 'rpg:%' AND substr(message_id, 5) IN (SELECT id FROM servers))
               -- foto/banner antigo de perfil denunciado: fica até a denúncia ser avaliada
               AND NOT (message_id LIKE 'old-profile:%'
                        AND uploader_id IN (SELECT object_id FROM reports WHERE status = 'open' AND kind = 'user'))

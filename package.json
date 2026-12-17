@@ -34,6 +34,7 @@
     "release:fly": "node scripts/release-fly.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/eb-garamond": "^5.3.1",
     "@hono/node-server": "^2.1.11",
     "electron-updater": "^6.8.11",
     "hono": "^4.13.23",

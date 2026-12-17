@@ -76,7 +76,9 @@ function whoosh(c: AudioContext, at: number, dur: number, from: number, to: numb
   lfo.stop(at + dur + 0.02);
 }
 
-export type Sound = 'join' | 'leave' | 'selfJoin' | 'selfLeave' | 'mute' | 'unmute' | 'message' | 'mention' | 'live' | 'liveEnd' | 'portal' | RpsSound | ChessSound | SnakeSound;
+export type Sound = 'join' | 'leave' | 'selfJoin' | 'selfLeave' | 'mute' | 'unmute' | 'message' | 'mention' | 'live' | 'liveEnd' | 'portal' | RpsSound | ChessSound | SnakeSound | RpgSound;
+/** Modo RPG: entrar e sair da frequência proibida, e os dados rolando na mesa. */
+export type RpgSound = 'rpgIn' | 'rpgOut' | 'dice' | 'diceCrit';
 /** Pedra, papel e tesoura. */
 export type RpsSound = 'rpsInvite' | 'rpsPick' | 'rpsShake' | 'rpsWin' | 'rpsLose' | 'rpsDraw' | 'rpsChampion' | 'rpsDefeat';
 export type ChessSound = 'chessMove' | 'chessCapture' | 'chessCheck' | 'chessMate' | 'chessEdit';
@@ -104,6 +106,115 @@ function env(c: AudioContext, at: number, attack: number, dur: number, peak: num
   g.gain.linearRampToValueAtTime(peak, at + attack);
   g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
   return g;
+}
+
+/**
+ * Modo RPG: o rádio passa do fim da escala e cai numa estação que não devia
+ * existir. Chiado varrendo, o assobio de batimento despencando, um corte seco,
+ * e no silêncio entra um zumbido grave (dois senos quase iguais, que "batem") e
+ * um sino de partes desafinadas, de metal velho. Saindo (`on` = false): o sino
+ * ao contrário não existe, então o zumbido escorrega, o chiado volta e a chave
+ * estala numa estação comum, com o bipe limpo da portadora.
+ */
+function forbiddenBand(c: AudioContext, t: number, on: boolean) {
+  const out = c.createGain();
+  out.gain.value = 0.9;
+  out.connect(c.destination);
+  // chiado de sintonia: ruído num filtro que anda pela escala
+  const hiss = noise(c, on ? 1.0 : 0.7);
+  const band = c.createBiquadFilter();
+  band.type = 'bandpass';
+  band.Q.value = 2.2;
+  const span = on ? 1.0 : 0.7;
+  band.frequency.setValueAtTime(on ? 700 : 2600, t);
+  band.frequency.exponentialRampToValueAtTime(on ? 2800 : 600, t + span * 0.55);
+  band.frequency.exponentialRampToValueAtTime(on ? 1200 : 1800, t + span);
+  const hg = c.createGain();
+  hg.gain.value = 0;
+  hg.gain.setValueAtTime(0, t);
+  hg.gain.linearRampToValueAtTime(0.12, t + 0.08);
+  // o sinal some e volta, como rádio mal sintonizado
+  for (let i = 1; i < 7; i++) hg.gain.linearRampToValueAtTime(0.05 + ((i * 37) % 9) / 90, t + (span * i) / 7);
+  hg.gain.linearRampToValueAtTime(0, t + span);
+  hiss.connect(band).connect(hg).connect(out);
+  hiss.start(t);
+  hiss.stop(t + span + 0.02);
+  // o assobio de batimento
+  const whistle = c.createOscillator();
+  whistle.type = 'sine';
+  whistle.frequency.setValueAtTime(on ? 3400 : 260, t + 0.1);
+  whistle.frequency.exponentialRampToValueAtTime(on ? 180 : 3000, t + span - 0.05);
+  const wg = env(c, t + 0.1, 0.12, span - 0.1, 0.035);
+  whistle.connect(wg).connect(out);
+  whistle.start(t + 0.1);
+  whistle.stop(t + span);
+
+  if (!on) {
+    // de volta ao normal: a chave estala e a portadora dá um bipe limpo
+    blip(c, t + span + 0.02, 2600, 0.02, 0.08, 'square');
+    blip(c, t + span + 0.12, 880, 0.18, 0.06, 'sine');
+    return;
+  }
+  const at = t + span + 0.12;
+  // zumbido grave que bate
+  for (const [f, g] of [
+    [55, 0.11],
+    [55.7, 0.1],
+    [110.4, 0.035],
+  ] as const) {
+    const o = c.createOscillator();
+    o.type = f > 100 ? 'triangle' : 'sine';
+    o.frequency.value = f;
+    const og = c.createGain();
+    og.gain.value = 0;
+    og.gain.setValueAtTime(0, at);
+    og.gain.linearRampToValueAtTime(g, at + 0.5);
+    og.gain.setValueAtTime(g, at + 1.4);
+    og.gain.exponentialRampToValueAtTime(0.0001, at + 2.6);
+    o.connect(og).connect(out);
+    o.start(at);
+    o.stop(at + 2.7);
+  }
+  // o sino: parciais fora da série harmônica, cada uma morrendo no seu tempo
+  const bell = at + 0.42;
+  for (const [f, g, d] of [
+    [196, 0.07, 2.6],
+    [471, 0.045, 1.9],
+    [739, 0.03, 1.4],
+    [1013, 0.02, 1.0],
+    [1564, 0.012, 0.6],
+  ] as const) {
+    const o = c.createOscillator();
+    o.type = 'sine';
+    o.frequency.value = f;
+    o.connect(env(c, bell, 0.004, d, g)).connect(out);
+    o.start(bell);
+    o.stop(bell + d + 0.05);
+  }
+}
+
+/** Dados rolando na madeira: batidinhas secas, cada vez mais perto uma da outra. */
+function diceRattle(c: AudioContext, t: number, crit: boolean) {
+  let at = t;
+  let gap = 0.075;
+  for (let i = 0; i < 7; i++) {
+    const tick = noise(c, 0.03);
+    const bp = c.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1800 + ((i * 523) % 1400);
+    bp.Q.value = 6;
+    tick.connect(bp).connect(env(c, at, 0.001, 0.028, 0.16 * (1 - i * 0.09))).connect(c.destination);
+    tick.start(at);
+    tick.stop(at + 0.035);
+    // o corpo da madeira
+    blip(c, at, 210 + ((i * 71) % 90), 0.03, 0.05 * (1 - i * 0.1), 'triangle');
+    at += gap;
+    gap *= 0.78;
+  }
+  if (crit) {
+    blip(c, at + 0.06, 784, 0.12, 0.06, 'triangle');
+    blip(c, at + 0.16, 1175, 0.22, 0.05, 'triangle');
+  }
 }
 
 /**
@@ -797,6 +908,16 @@ export function play(sound: Sound, effect: VoiceEffect = 'portal') {
       blip(c, t + 0.045, 1568, 0.07, 0.04);
       break;
     // te chamaram: o "bip-bip" de chamada do rádio, subindo
+    case 'rpgIn':
+      forbiddenBand(c, t, true);
+      break;
+    case 'rpgOut':
+      forbiddenBand(c, t, false);
+      break;
+    case 'dice':
+    case 'diceCrit':
+      diceRattle(c, t, sound === 'diceCrit');
+      break;
     case 'mention':
       blip(c, t, 880, 0.06, 0.07, 'triangle');
       blip(c, t + 0.09, 1175, 0.06, 0.07, 'triangle');

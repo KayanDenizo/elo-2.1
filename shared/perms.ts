@@ -31,6 +31,8 @@ export const PERM = {
   soundboard: 1 << 15,
   /** adicionar e tirar efeitos sonoros e trocar os sons da sala (desde a 4.0) */
   manageSounds: 1 << 16,
+  /** mestre do modo RPG: liga o modo, monta o modelo, mexe em qualquer ficha e na mesa (desde a 4.0) */
+  rpgMaster: 1 << 17,
 } as const;
 
 export type PermKey = keyof typeof PERM;
@@ -75,6 +77,12 @@ export const PERM_GROUPS: { title: string; perms: { key: PermKey; label: string;
       { key: 'moveMembers', label: 'Mover pessoas', hint: 'Arrasta quem está numa sala para outra.' },
       { key: 'soundboard', label: 'Tocar efeitos sonoros', hint: 'Toca os efeitos sonoros do servidor para todo mundo da sala.' },
       { key: 'manageSounds', label: 'Cuidar dos sons', hint: 'Adiciona e tira efeitos sonoros e troca os sons de entrar, sair e mutar do servidor.' },
+    ],
+  },
+  {
+    title: 'RPG',
+    perms: [
+      { key: 'rpgMaster', label: 'Mestre do RPG', hint: 'Liga o modo RPG, monta o modelo de ficha, mexe em qualquer ficha, controla a mesa e vê o que está escondido.' },
     ],
   },
 ];
