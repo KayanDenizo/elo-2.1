@@ -62,6 +62,8 @@ interface VoiceUi {
   stream: StreamInfo | null;
   remote: Record<ID, RemoteMedia>;
   peerState: Record<ID, RTCPeerConnectionState>;
+  /** quantas vezes o app já recomeçou sozinho a ligação com cada pessoa */
+  peerTries: Record<ID, number>;
   ping: number | null;
   route: 'direct' | 'relay' | null;
   streamVolumes: Record<ID, number>;
@@ -89,6 +91,7 @@ export const useVoice = create<VoiceUi>(() => ({
   stream: null,
   remote: {},
   peerState: {},
+  peerTries: {},
   ping: null,
   route: null,
   streamVolumes: {},
@@ -119,8 +122,8 @@ const WATCH = {
   resetLate: 20_000,
   /** cada tentativa seguida espera mais um pouco */
   backoff: 15_000,
-  /** depois disso desiste; sair e entrar ainda funciona */
-  maxResets: 6,
+  /** a espera para de crescer aqui: o app nunca desiste, só tenta com mais calma */
+  backoffCap: 3,
 };
 
 const GAME_HINT = 'Se for um jogo em tela cheia, deixe ele em modo janela (ou janela sem bordas) ou transmita a tela inteira.';
@@ -298,6 +301,8 @@ class VoiceEngine {
       if (state().channelId && settings().inputDeviceId === 'default') this.restartMic();
     });
     document.addEventListener('visibilitychange', () => void this.wakeAudio());
+    window.addEventListener('online', () => this.onNetworkChange());
+    (navigator as Navigator & { connection?: EventTarget }).connection?.addEventListener?.('change', () => this.onNetworkChange());
     useStore.subscribe((s, prev) => {
       if (s.blocked !== prev.blocked) this.applyVolumes();
     });
@@ -373,6 +378,7 @@ class VoiceEngine {
       localScreen: null,
       remote: {},
       peerState: {},
+  peerTries: {},
       ping: null,
       route: null,
       focus: null,
@@ -918,6 +924,33 @@ class VoiceEngine {
     });
   }
 
+  /**
+   * A internet mudou (caiu e voltou, trocou de Wi-Fi para o 4G): as rotas
+   * antigas morreram. O lado educado de cada ligação procura outra na hora, em
+   * vez de esperar o vigia perceber.
+   */
+  private onNetworkChange() {
+    if (!state().channelId || !this.joinedConfirmed) return;
+    for (const p of this.peers.values()) {
+      if (!p.polite || !p.pc.remoteDescription || p.pc.signalingState !== 'stable') continue;
+      p.iceRestarted = true;
+      p.since ||= Date.now();
+      try {
+        p.pc.restartIce();
+      } catch {}
+    }
+  }
+
+  /** A pessoa saiu de verdade: a próxima ligação com ela começa do zero. */
+  private forgetTries(sessionId: ID) {
+    if (!state().peerTries[sessionId]) return;
+    ui((s) => {
+      const peerTries = { ...s.peerTries };
+      delete peerTries[sessionId];
+      return { peerTries };
+    });
+  }
+
   private wire(p: Peer) {
     const { pc } = p;
     const offer = () => {
@@ -970,6 +1003,7 @@ class VoiceEngine {
         p.since = 0;
         p.resets = 0;
         p.iceRestarted = false;
+        if (state().peerTries[p.sessionId]) ui((s) => ({ peerTries: { ...s.peerTries, [p.sessionId]: 0 } }));
       } else if (!p.since) {
         // Estava conectado e caiu: o vigia começa a contar de agora.
         p.since = Date.now();
@@ -1198,8 +1232,7 @@ class VoiceEngine {
         p.iceRestarted = true;
         p.pc.restartIce();
       }
-      if (p.resets >= WATCH.maxResets) continue;
-      const limit = (p.polite ? WATCH.reset : WATCH.resetLate) + p.resets * WATCH.backoff;
+      const limit = (p.polite ? WATCH.reset : WATCH.resetLate) + Math.min(p.resets, WATCH.backoffCap) * WATCH.backoff;
       if (stuck > limit) this.resetPeer(p.sessionId, p.userId, true);
     }
   }
@@ -1219,7 +1252,7 @@ class VoiceEngine {
     const p = this.ensurePeer(sessionId, userId);
     p.resets = (old?.resets ?? 0) + (mine ? 1 : 0);
     if (mine) p.resetAt = Date.now();
-    if (focus === sessionId) ui({ focus });
+    ui((s) => ({ peerTries: { ...s.peerTries, [sessionId]: (s.peerTries[sessionId] ?? 0) + 1 }, ...(focus === sessionId ? { focus } : {}) }));
   }
 
   private async collectStats() {
@@ -1262,7 +1295,7 @@ class VoiceEngine {
         } else if (mine) {
           for (const id of [...this.peers.keys()]) this.closePeer(id);
           this.joinedConfirmed = false;
-          ui({ status: 'connecting' });
+          ui({ status: 'connecting', peerTries: {} });
           send({ op: 'voice.join', channelId: mine });
         }
         break;
@@ -1279,6 +1312,7 @@ class VoiceEngine {
       case 'voice.leave':
         if (this.peers.has(e.sessionId)) {
           this.closePeer(e.sessionId);
+          this.forgetTries(e.sessionId);
           roomSound('leave', e.userId, state().serverId);
           announce(`${this.nameOf(e.userId)} saiu da ${getStore().channels[e.channelId] ? 'sala' : 'ligação'}.`, 'voice');
         }
@@ -1342,6 +1376,7 @@ class VoiceEngine {
       }
     } else if (this.peers.has(v.sessionId)) {
       this.closePeer(v.sessionId);
+      this.forgetTries(v.sessionId);
       roomSound('leave', v.userId, state().serverId);
       announce(`${this.nameOf(v.userId)} saiu da sala.`, 'voice');
     }

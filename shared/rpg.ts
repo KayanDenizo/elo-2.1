@@ -19,7 +19,10 @@ export const RPG = {
   shortMax: 4,
   formulaMax: 80,
   noteMax: 4000,
-  actionNoteMax: 200,
+  actionNoteMax: 600,
+  /** campos de texto do topo da ficha (idade, classe, origem…) */
+  info: 10,
+  infoMax: 60,
   bars: 6,
   stats: 10,
   skills: 40,
@@ -82,6 +85,12 @@ export interface RpgCost {
   amount: number;
 }
 
+/** Um campo de texto do topo da ficha: Idade, Classe, Origem… */
+export interface RpgInfo {
+  id: string;
+  name: string;
+}
+
 export interface RpgAction {
   id: string;
   name: string;
@@ -101,6 +110,8 @@ export interface RpgTemplate {
   skills: RpgSkill[];
   /** ações que toda ficha tem */
   actions: RpgAction[];
+  /** campos de texto do topo (modelos antigos não têm) */
+  info?: RpgInfo[];
 }
 
 /** O modo RPG de um servidor. Desligar guarda tudo para quando ligar de novo. */
@@ -142,6 +153,8 @@ export interface RpgSheet {
   actions: RpgAction[];
   conditions: string[];
   notes: string;
+  /** o que está escrito em cada campo de texto do modelo (fichas antigas não têm) */
+  info?: Record<string, string>;
   createdAt: number;
   updatedAt: number;
 }
@@ -205,41 +218,52 @@ export interface RpgRoll {
 // --------------------------------------------------------- modelo padrão --
 export const BAR_COLORS = ['#d6454e', '#e2b145', '#8f7cf0', '#4fb0d8', '#6cc46a', '#e0874a', '#d277b8', '#bcb4a4'];
 
+/**
+ * O modelo do RPG Energia, igual à ficha do Canva: seis atributos no círculo,
+ * as perícias agrupadas pelo atributo, Vida, Energia vital e Estamina, e o
+ * topo com origem, classe, elemento e patente. O mestre muda tudo depois.
+ */
 export const DEFAULT_TEMPLATE: RpgTemplate = {
   name: 'Energia',
   test: '1d20+{ATR}+{BON}',
   bars: [
-    { id: 'vida', name: 'Vida', color: '#d6454e', max: 20, rest: 'half' },
-    { id: 'energia', name: 'Energia', color: '#e2b145', max: 10, rest: 'full' },
-    { id: 'sanidade', name: 'Sanidade', color: '#8f7cf0', max: 15, rest: 'none' },
+    { id: 'vida', name: 'Vida', color: '#d6454e', max: 100, rest: 'half' },
+    { id: 'energia', name: 'Energia vital', color: '#e2b145', max: 100, rest: 'full' },
+    { id: 'estamina', name: 'Estamina', color: '#6cc46a', max: 50, rest: 'full' },
   ],
   stats: [
     { id: 'for', name: 'Força', short: 'FOR', value: 1 },
     { id: 'agi', name: 'Agilidade', short: 'AGI', value: 1 },
     { id: 'int', name: 'Intelecto', short: 'INT', value: 1 },
     { id: 'pre', name: 'Presença', short: 'PRE', value: 1 },
-    { id: 'vig', name: 'Vigor', short: 'VIG', value: 1 },
+    { id: 'res', name: 'Resistência', short: 'RES', value: 1 },
+    { id: 'ener', name: 'Energia vital', short: 'ENER', value: 1 },
   ],
   skills: [
-    { id: 'luta', name: 'Luta', stat: 'for' },
-    { id: 'atletismo', name: 'Atletismo', stat: 'for' },
-    { id: 'pontaria', name: 'Pontaria', stat: 'agi' },
-    { id: 'furtividade', name: 'Furtividade', stat: 'agi' },
-    { id: 'reflexos', name: 'Reflexos', stat: 'agi' },
-    { id: 'investigacao', name: 'Investigação', stat: 'int' },
-    { id: 'conhecimento', name: 'Conhecimento', stat: 'int' },
-    { id: 'percepcao', name: 'Percepção', stat: 'pre' },
-    { id: 'vontade', name: 'Vontade', stat: 'pre' },
-    { id: 'persuasao', name: 'Persuasão', stat: 'pre' },
-    { id: 'resistencia', name: 'Resistência', stat: 'vig' },
+    ...skillGroup('for', ['Luta', 'Atletismo', 'Força bruta']),
+    ...skillGroup('ener', ['Potência', 'Resistência vital', 'Alcance', 'Vitalidade', 'Pureza']),
+    ...skillGroup('pre', ['Adestramento', 'Diplomacia', 'Enganação', 'Intimidação', 'Intuição', 'Percepção', 'Religião', 'Vontade', 'Medo']),
+    ...skillGroup('res', ['Fortitude', 'Mental', 'Astúcia']),
+    ...skillGroup('int', ['Atualidades', 'Ciências', 'Investigação', 'Medicina', 'Escrita', 'Sobrevivência', 'Tática/BQI', 'Tecnologia', 'Pontaria']),
+    ...skillGroup('agi', ['Acrobacia', 'Furtividade', 'Iniciativa', 'Reflexo', 'Pilotagem']),
   ],
-  actions: [
-    { id: 'atacar', name: 'Atacar', roll: '1d20+{FOR}', costs: [], note: 'Ataque simples, sem gastar nada.' },
-    { id: 'golpe', name: 'Golpe carregado', roll: '1d20+{FOR}+2', costs: [{ bar: 'energia', amount: 2 }], note: '+2 no acerto.' },
-    { id: 'esquivar', name: 'Esquivar', roll: '1d20+{AGI}', costs: [{ bar: 'energia', amount: 1 }], note: '' },
-    { id: 'focar', name: 'Focar', roll: '1d20+{INT}+{PRE}', costs: [{ bar: 'energia', amount: 3 }], note: 'Concentra tudo numa tentativa só.' },
+  actions: [],
+  info: [
+    { id: 'jogador', name: 'Jogador' },
+    { id: 'idade', name: 'Idade' },
+    { id: 'altura', name: 'Altura' },
+    { id: 'origem', name: 'Origem' },
+    { id: 'classe', name: 'Classe' },
+    { id: 'elemento', name: 'Elemento' },
+    { id: 'patente', name: 'Pontos de patente' },
   ],
 };
+
+function skillGroup(stat: string, names: string[]): RpgSkill[] {
+  // (o fold() fica mais embaixo e ainda não existe quando este modelo é montado)
+  const id = (name: string) => name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  return names.map((name) => ({ id: id(name), name, stat }));
+}
 
 export function defaultConfig(now = Date.now()): RpgConfig {
   return { on: false, title: '', template: structuredClone(DEFAULT_TEMPLATE), rolls: null, scene: null, at: now };

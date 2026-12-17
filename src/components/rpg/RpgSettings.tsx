@@ -142,6 +142,7 @@ function TemplateEditor({ template, onSave, busy }: { template: RpgTemplate; onS
   const set = <K extends keyof RpgTemplate>(k: K, v: RpgTemplate[K]) => setDraft((d) => ({ ...d, [k]: v }));
   const edit = <T extends { id: string }>(k: 'bars' | 'stats' | 'skills' | 'actions', id: string, patch: Partial<T>) =>
     setDraft((d) => ({ ...d, [k]: (d[k] as unknown as T[]).map((x) => (x.id === id ? { ...x, ...patch } : x)) }));
+  const info = draft.info ?? [];
   const drop = (k: 'bars' | 'stats' | 'skills' | 'actions', id: string) => setDraft((d) => ({ ...d, [k]: (d[k] as { id: string }[]).filter((x) => x.id !== id) }));
 
   const importIt = async () => {
@@ -171,6 +172,26 @@ function TemplateEditor({ template, onSave, busy }: { template: RpgTemplate; onS
           <input id="rpg-test" className="input mono" value={draft.test} maxLength={RPG.formulaMax} onChange={(e) => set('test', e.target.value)} />
         </Field>
       </div>
+
+      <Part title="Topo da ficha" count={`${info.length}/${RPG.info}`} hint="Campos de texto que ficam embaixo do nome: Jogador, Idade, Classe, Origem, Elemento…">
+        <div className="rpgs-grid">
+          {info.map((f) => (
+            <div key={f.id} className="rpgs-item is-skill">
+              <input
+                className="input rpgs-grow"
+                value={f.name}
+                maxLength={RPG.nameMax}
+                onChange={(e) => set('info', info.map((x) => (x.id === f.id ? { ...x, name: e.target.value } : x)))}
+                aria-label="Nome do campo"
+              />
+              <IconButton label="Tirar campo" onClick={() => set('info', info.filter((x) => x.id !== f.id))}>
+                <X size={14} weight="bold" />
+              </IconButton>
+            </div>
+          ))}
+        </div>
+        {info.length < RPG.info && <AddRow onClick={() => set('info', [...info, { id: newKey(), name: 'Novo campo' }])}>Campo</AddRow>}
+      </Part>
 
       <Part title="Barras" count={`${draft.bars.length}/${RPG.bars}`} hint="Vida, Energia, Sanidade… O descanso do mestre recupera cada uma do jeito escolhido.">
         {draft.bars.map((b) => (
@@ -314,7 +335,7 @@ export function ActionsEditor({ actions, bars, onChange }: { actions: RpgAction[
               </button>
             )}
             {!a.costs.length && <span className="rpgs-free">nada</span>}
-            <input className="input rpgs-note" value={a.note} maxLength={RPG.actionNoteMax} onChange={(e) => edit(a.id, { note: e.target.value })} placeholder="Nota (opcional)" aria-label="Nota" />
+            <textarea className="input rpgs-note" rows={2} value={a.note} maxLength={RPG.actionNoteMax} onChange={(e) => edit(a.id, { note: e.target.value })} placeholder="O que faz (opcional)" aria-label="O que a ação faz" />
           </div>
         </div>
       ))}

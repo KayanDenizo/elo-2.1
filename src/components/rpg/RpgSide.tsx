@@ -128,7 +128,13 @@ function PartyView({ serverId }: { serverId: ID }) {
     if (!body) return toast('Esse arquivo não tem uma ficha da Sintonia.', 'error');
     const sheet = await createSheet(serverId, body);
     if (sheet) {
-      toast(`Ficha de ${sheet.name} importada.`, 'ok');
+      const left = leftOut(raw, cfg.template);
+      toast(
+        left.length
+          ? `Ficha de ${sheet.name} importada, mas ${left.length} ${left.length === 1 ? 'campo não existe' : 'campos não existem'} no modelo deste servidor (${left.slice(0, 3).join(', ')}${left.length > 3 ? '…' : ''}). O mestre pode usar o "Modelo padrão" nas configurações do RPG.`
+          : `Ficha de ${sheet.name} importada.`,
+        left.length ? 'info' : 'ok',
+      );
       openRpgSide(serverId, sheet.id);
     }
   };
@@ -422,6 +428,8 @@ function SheetView({ serverId, sheetId }: { serverId: ID; sheetId: ID }) {
           </div>
         </section>
 
+        <InfoFields sheet={sheet} template={t} editing={editing} onSave={(id, value) => void save({ info: { [id]: value } })} />
+
         {gm && (
           <label className="rpg-secret">
             <input type="checkbox" checked={secret} onChange={(e) => setSecret(e.target.checked)} />
@@ -463,28 +471,33 @@ function SheetView({ serverId, sheetId }: { serverId: ID; sheetId: ID }) {
         {t.skills.length > 0 && (
           <section className="rpg-block">
             <Legend label="Perícias" count={t.skills.length} />
-            <ul className="rpg-skills">
-              {t.skills.map((s) => {
-                const bonus = skillOf(sheet, s);
-                const stat = t.stats.find((x) => x.id === s.stat);
-                return (
-                  <li key={s.id}>
-                    {editing ? (
-                      <label className="rpg-skill is-edit">
-                        <span>{s.name}</span>
-                        <NumInput value={bonus} min={RPG.statMin} max={RPG.statMax} onCommit={(n) => void save({ skills: { [s.id]: n } })} label={`Bônus de ${s.name}`} />
-                      </label>
-                    ) : (
-                      <button className={`rpg-skill${bonus ? ' has-bonus' : ''}`} disabled={!canUse} onClick={() => void roll({ kind: 'skill', id: s.id })}>
-                        <span>{s.name}</span>
-                        {stat && <small className="mono">{stat.short}</small>}
-                        <b className="mono">{bonus >= 0 ? `+${bonus}` : `−${Math.abs(bonus)}`}</b>
-                      </button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
+            {skillGroups(t).map((g) => (
+              <div key={g.key} className="rpg-skill-group">
+                {g.title && <h4 className="rpg-skill-head">{g.title}</h4>}
+                <ul className="rpg-skills">
+                  {g.skills.map((s) => {
+                    const bonus = skillOf(sheet, s);
+                    const stat = t.stats.find((x) => x.id === s.stat);
+                    return (
+                      <li key={s.id}>
+                        {editing ? (
+                          <label className="rpg-skill is-edit">
+                            <span>{s.name}</span>
+                            <NumInput value={bonus} min={RPG.statMin} max={RPG.statMax} onCommit={(n) => void save({ skills: { [s.id]: n } })} label={`Bônus de ${s.name}`} />
+                          </label>
+                        ) : (
+                          <button className={`rpg-skill${bonus ? ' has-bonus' : ''}`} disabled={!canUse} onClick={() => void roll({ kind: 'skill', id: s.id })}>
+                            <span>{s.name}</span>
+                            {stat && !g.title && <small className="mono">{stat.short}</small>}
+                            <b className="mono">{bonus >= 0 ? `+${bonus}` : `−${Math.abs(bonus)}`}</b>
+                          </button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
           </section>
         )}
 
@@ -521,6 +534,51 @@ function SheetView({ serverId, sheetId }: { serverId: ID; sheetId: ID }) {
         </section>
       </div>
     </>
+  );
+}
+
+/** As perícias em blocos, um por atributo (como na ficha de papel). Com um atributo só, fica uma lista. */
+function skillGroups(t: RpgTemplate) {
+  const groups = t.stats
+    .map((st) => ({ key: st.id, title: st.name, skills: t.skills.filter((s) => s.stat === st.id) }))
+    .filter((g) => g.skills.length);
+  const loose = t.skills.filter((s) => !s.stat || !t.stats.some((st) => st.id === s.stat));
+  if (loose.length) groups.push({ key: '_', title: 'Outras', skills: loose });
+  if (groups.length < 2) return [{ key: 'all', title: '', skills: t.skills }];
+  return groups;
+}
+
+/** Os campos de texto do topo: Jogador, Idade, Classe, Origem… */
+function InfoFields({ sheet, template, editing, onSave }: { sheet: RpgSheet; template: RpgTemplate; editing: boolean; onSave: (id: string, value: string) => void }) {
+  const fields = template.info ?? [];
+  const filled = fields.filter((f) => sheet.info?.[f.id]);
+  if (!fields.length || (!editing && !filled.length)) return null;
+  return (
+    <dl className={`rpg-info${editing ? ' is-edit' : ''}`}>
+      {(editing ? fields : filled).map((f) => {
+        const value = sheet.info?.[f.id] ?? '';
+        return (
+          <div key={f.id}>
+            <dt>{f.name}</dt>
+            <dd>
+              {editing ? (
+                <input
+                  className="rpg-info-input"
+                  defaultValue={value}
+                  key={value}
+                  maxLength={RPG.infoMax}
+                  aria-label={f.name}
+                  onBlur={(e) => e.target.value.trim() !== value && onSave(f.id, e.target.value.trim())}
+                  onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+                />
+              ) : (
+                value
+              )}
+            </dd>
+          </div>
+        );
+      })}
+    </dl>
   );
 }
 
@@ -646,9 +704,10 @@ function ActionButton({ action, sheet, template, disabled, own, onUse }: { actio
   });
   return (
     <li>
-      <button className={`rpg-action${short ? ' is-short' : ''}${own ? ' is-own' : ''}`} disabled={disabled} onClick={onUse} data-tip={action.note || undefined}>
+      <button className={`rpg-action${short ? ' is-short' : ''}${own ? ' is-own' : ''}${action.note ? ' has-note' : ''}`} disabled={disabled} onClick={onUse}>
         <span className="rpg-action-name">{action.name}</span>
         {action.roll && <small className="mono">{action.roll.replace(/[{}]/g, '')}</small>}
+        {action.note && <span className="rpg-action-note">{action.note}</span>}
         <span className="rpg-action-costs">
           {action.costs.map((c, i) => {
             const b = template.bars.find((x) => x.id === c.bar);
@@ -739,7 +798,22 @@ function sheetToFile(sheet: RpgSheet, t: RpgTemplate) {
     actions: sheet.actions,
     conditions: sheet.conditions,
     notes: sheet.notes,
+    info: (t.info ?? []).map((f) => ({ name: f.name, value: sheet.info?.[f.id] ?? '' })),
   };
+}
+
+/** Os campos do arquivo que este modelo não tem (os números deles ficam de fora). */
+function leftOut(raw: unknown, t: RpgTemplate): string[] {
+  const f = raw as Partial<ReturnType<typeof sheetToFile>>;
+  const names = (list: unknown) => (Array.isArray(list) ? (list as { name?: unknown }[]) : []).map((x) => String(x?.name ?? '')).filter(Boolean);
+  const has = (pool: { name: string }[], name: string) => pool.some((x) => fold(x.name) === fold(name));
+  return [
+    ...names(f.bars).filter((n) => !has(t.bars, n)),
+    ...(Array.isArray(f.stats) ? (f.stats as { name?: unknown; short?: unknown }[]) : [])
+      .filter((x) => x && !t.stats.some((s) => fold(s.name) === fold(String(x.name ?? '')) || fold(s.short) === fold(String(x.short ?? ''))))
+      .map((x) => String(x.name ?? '')),
+    ...names(f.skills).filter((n) => !has(t.skills, n)),
+  ];
 }
 
 /** O arquivo de volta, casando cada número com o campo de mesmo nome deste modelo. */
@@ -783,5 +857,11 @@ function sheetFromFile(raw: unknown, t: RpgTemplate) {
     actions,
     conditions: (Array.isArray(f.conditions) ? f.conditions : []).map((c) => String(c).slice(0, RPG.conditionMax)).filter(Boolean).slice(0, RPG.conditions),
     notes: typeof f.notes === 'string' ? f.notes.slice(0, RPG.noteMax) : '',
+    info: Object.fromEntries(
+      (t.info ?? []).flatMap((field) => {
+        const x = byName<{ name: string; value: string }>(f.info, field.name);
+        return x && typeof x.value === 'string' && x.value.trim() ? [[field.id, x.value.trim().slice(0, RPG.infoMax)]] : [];
+      }),
+    ),
   };
 }

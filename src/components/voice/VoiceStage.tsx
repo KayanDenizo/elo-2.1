@@ -284,6 +284,7 @@ export function ParticipantTile({ state: v, isMe, leaving = false }: { state: Vo
   const remote = useVoice((s) => s.remote[v.sessionId]);
   const local = useVoice((s) => (isMe ? s.localVoice : null));
   const peerState = useVoice((s) => s.peerState[v.sessionId]);
+  const tries = useVoice((s) => s.peerTries[v.sessionId] ?? 0);
   const levelKey = isMe ? 'self' : `voice:${v.sessionId}`;
   const speaking = useSpeaking(levelKey) && !v.muted;
   const stream = isMe ? local : remote?.voice ?? null;
@@ -329,7 +330,11 @@ export function ParticipantTile({ state: v, isMe, leaving = false }: { state: Vo
           <MicrophoneSlash size={16} weight="fill" className="tile-flag" />
         ) : null}
       </div>
-      {connecting && <span className="tile-status label">conectando</span>}
+      {connecting && (
+        <span className="tile-status label" title={tries ? 'A ligação direta com essa pessoa empacou. O app está refazendo sozinho, não precisa sair.' : undefined}>
+          {tries ? 'tentando de novo' : 'conectando'}
+        </span>
+      )}
       {isMe && showVideo && isTouch() && (
         <button className="tile-flip" aria-label={backCamera ? 'Usar a câmera da frente' : 'Usar a câmera de trás'} onClick={() => void voice.flipCamera()}>
           <CameraRotate size={22} weight="bold" />

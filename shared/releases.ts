@@ -32,6 +32,50 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '4.0.1',
+    at: Date.parse('2026-12-18T12:00:00-03:00'),
+    items: [
+      {
+        kind: 'fix',
+        title: 'Chamada presa em "conectando"',
+        text: 'Quando a ligação com alguém empaca, o app refaz sozinho e não desiste mais. Enquanto isso, o quadro da pessoa mostra "tentando de novo". Não precisa sair e entrar.',
+      },
+      {
+        kind: 'better',
+        title: 'Internet que piscou',
+        text: 'Se a internet cair e voltar, ou trocar do Wi-Fi para o 4G no meio da chamada, o app procura outra rota na hora.',
+      },
+      {
+        kind: 'new',
+        title: 'Ficha do RPG Energia',
+        text: 'O modelo padrão do modo RPG agora é a ficha do Energia: seis atributos, as perícias agrupadas por atributo, Vida, Energia vital e Estamina.',
+      },
+      {
+        kind: 'new',
+        title: 'Topo da ficha',
+        text: 'Jogador, idade, origem, classe, elemento e pontos de patente embaixo do nome. O mestre escolhe os campos no modelo.',
+      },
+      {
+        kind: 'better',
+        title: 'Habilidades com descrição',
+        text: 'Cada ação mostra na ficha o que ela faz, com espaço para o texto inteiro da habilidade.',
+      },
+    ],
+    post: `**Sintonia 4.0.1 · Chamada mais firme e a ficha do Energia**
+
+**Chamada**
+• Quando a ligação com alguém empaca em "conectando", o app refaz sozinho, quantas vezes precisar. O quadro da pessoa mostra "tentando de novo" enquanto isso. Não precisa mais sair e entrar, nem arrastar ninguém de sala.
+• Se a internet piscar ou trocar do Wi-Fi para o 4G, o app procura outra rota na hora.
+
+**Modo RPG**
+• O modelo padrão agora é a ficha do Energia: Força, Agilidade, Intelecto, Presença, Resistência e Energia vital, com as perícias de cada um agrupadas, e as barras de Vida, Energia vital e Estamina.
+• O topo da ficha ganhou campos de texto: jogador, idade, altura, origem, classe, elemento e pontos de patente. O mestre escolhe os campos em **Configurações do servidor > Modo RPG**.
+• As ações mostram a descrição inteira da habilidade, direto na ficha.
+• Ao importar uma ficha, o app avisa se algum campo dela não existe no modelo do servidor.
+
+Quem já ligou o modo RPG continua com o modelo antigo. Para trocar, o mestre clica em **Modelo padrão** e depois em **Salvar modelo**.`,
+  },
+  {
     version: '4.0.0',
     at: Date.parse('2026-12-16T22:15:00-03:00'),
     items: [

@@ -33,6 +33,24 @@ async function call(method: string, path: string, body?: unknown, token?: string
 const reg = async (username: string) =>
   (await call('POST', '/auth/register', { username, password: 'teste-local-1', displayName: username, terms: TERMS_VERSION })).json.token as string;
 
+/** Um modelo do mestre com Vida, Energia e Sanidade e ações que gastam (o padrão das primeiras versões). */
+const CLASSIC = {
+  name: 'Clássico',
+  test: '1d20+{ATR}+{BON}',
+  bars: [
+    { id: 'vida', name: 'Vida', color: '#d6454e', max: 20, rest: 'half' },
+    { id: 'energia', name: 'Energia', color: '#e2b145', max: 10, rest: 'full' },
+    { id: 'sanidade', name: 'Sanidade', color: '#8f7cf0', max: 15, rest: 'none' },
+  ],
+  stats: [
+    { id: 'for', name: 'Força', short: 'FOR', value: 1 },
+    { id: 'int', name: 'Intelecto', short: 'INT', value: 1 },
+    { id: 'pre', name: 'Presença', short: 'PRE', value: 1 },
+  ],
+  skills: [{ id: 'luta', name: 'Luta', stat: 'for' }],
+  actions: [{ id: 'focar', name: 'Focar', roll: '1d20+{INT}+{PRE}', costs: [{ bar: 'energia', amount: 3 }], note: '' }],
+};
+
 async function table(tag: string) {
   const gm = await reg(`mestre_${tag}`);
   const pl = await reg(`jogador_${tag}`);
@@ -112,7 +130,7 @@ describe('modo RPG no servidor', () => {
 
   test('ação gasta energia; sem energia, não rola e não gasta', async () => {
     const t = await table('gasta');
-    await call('PUT', `/servers/${t.id}/rpg`, { on: true }, t.gm);
+    assert.equal((await call('PUT', `/servers/${t.id}/rpg`, { on: true, template: CLASSIC }, t.gm)).status, 200);
     const sheet = (await call('POST', `/servers/${t.id}/rpg/sheets`, { name: 'Davi' }, t.pl)).json;
     assert.deepEqual(sheet.bars.energia, { cur: 10, max: 10 });
     const used = await call('POST', `/servers/${t.id}/rpg/roll`, { sheetId: sheet.id, what: { kind: 'action', id: 'focar' }, channelId: t.text }, t.pl);
@@ -140,6 +158,25 @@ describe('modo RPG no servidor', () => {
     assert.equal(after.bars.energia!.cur, 10);
     assert.equal(after.bars.vida!.cur, 14);
     assert.equal(after.bars.sanidade!.cur, 5);
+  });
+
+  test('o modelo padrão é o da ficha do Energia, com os campos de texto do topo', async () => {
+    const t = await table('topo');
+    await call('PUT', `/servers/${t.id}/rpg`, { on: true }, t.gm);
+    const sheet = (await call('POST', `/servers/${t.id}/rpg/sheets`, { name: 'Hangel', info: { classe: 'Combatente Ofensivo' } }, t.pl)).json;
+    assert.deepEqual(Object.keys(sheet.bars), ['vida', 'energia', 'estamina']);
+    assert.equal(Object.keys(sheet.skills).length, 34);
+    assert.equal(sheet.stats.ener, 1);
+    assert.equal(sheet.info.classe, 'Combatente Ofensivo');
+    // muda um campo sem apagar os outros
+    const next = (await call('PATCH', `/rpg/sheets/${sheet.id}`, { info: { origem: 'Ninja' } }, t.pl)).json;
+    assert.deepEqual(next.info, { classe: 'Combatente Ofensivo', origem: 'Ninja' });
+    const long = await call('PATCH', `/rpg/sheets/${sheet.id}`, { info: { origem: 'x'.repeat(61) } }, t.pl);
+    assert.equal(long.status, 400);
+    // a perícia usa o atributo do grupo dela
+    const r = await call('POST', `/servers/${t.id}/rpg/roll`, { sheetId: sheet.id, what: { kind: 'skill', id: 'furtividade' }, channelId: t.text }, t.pl);
+    assert.equal(r.status, 200);
+    assert.match(r.json.roll.ask, /AGI/);
   });
 
   test('ficha travada e ficha dos outros: o jogador não mexe', async () => {

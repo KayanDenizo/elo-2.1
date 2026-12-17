@@ -97,10 +97,11 @@ const template = z
       .max(RPG.stats, `No máximo ${RPG.stats} atributos.`),
     skills: z.array(z.object({ id: key, name: name('à perícia'), stat: key.nullable() })).max(RPG.skills, `No máximo ${RPG.skills} perícias.`),
     actions: z.array(action).max(RPG.actions, `No máximo ${RPG.actions} ações.`),
+    info: z.array(z.object({ id: key, name: name('ao campo') })).max(RPG.info, `No máximo ${RPG.info} campos no topo.`).default([]),
   })
   .superRefine((t, ctx) => {
     const bad = (message: string) => ctx.addIssue({ code: 'custom', message });
-    if (![t.bars, t.stats, t.skills, t.actions].every(unique)) bad('Tem dois itens com o mesmo identificador.');
+    if (![t.bars, t.stats, t.skills, t.actions, t.info].every(unique)) bad('Tem dois itens com o mesmo identificador.');
     if (new Set(t.stats.map((s) => s.short.toUpperCase())).size !== t.stats.length) bad('Dois atributos com a mesma sigla.');
     if (t.skills.some((s) => s.stat && !t.stats.some((x) => x.id === s.stat))) bad('Uma perícia usa um atributo que não existe.');
     if (t.actions.some((a) => a.costs.some((c) => !t.bars.some((b) => b.id === c.bar)))) bad('Uma ação gasta de uma barra que não existe.');
@@ -138,6 +139,7 @@ const sheetBody = z.object({
   actions: z.array(action).max(RPG.actions, `No máximo ${RPG.actions} ações próprias.`),
   conditions: z.array(z.string().trim().min(1).max(RPG.conditionMax)).max(RPG.conditions, `No máximo ${RPG.conditions} condições.`),
   notes: z.string().max(RPG.noteMax, `Anotações de até ${RPG.noteMax} caracteres.`),
+  info: z.record(key, z.string().trim().max(RPG.infoMax, `Cada campo do topo tem até ${RPG.infoMax} caracteres.`)).refine((r) => Object.keys(r).length <= 20),
 });
 
 const rollBody = z.object({
@@ -321,7 +323,7 @@ export function mountRpg(app: Hono<Env>, { store, hub, requireMember }: Deps) {
     const cfg = requireRpg(id, me.id);
     if (!allow(`rpg-sheet:${me.id}`, 10, 0.2)) fail(429, 'slow_down', 'Calma! Muitas fichas de uma vez.');
     const gm = isGm(id, me.id);
-    const input = await body(c, sheetBody.partial({ color: true, portrait: true, ownerId: true, hidden: true, locked: true, bars: true, stats: true, skills: true, actions: true, conditions: true, notes: true }));
+    const input = await body(c, sheetBody.partial({ color: true, portrait: true, ownerId: true, hidden: true, locked: true, bars: true, stats: true, skills: true, actions: true, conditions: true, notes: true, info: true }));
     if (store.rpgSheetCount(id) >= RPG.sheetsPerServer) fail(400, 'too_many', `O servidor já tem ${RPG.sheetsPerServer} fichas.`);
     const ownerId = gm ? cleanOwner(id, input.ownerId === undefined ? me.id : input.ownerId) : me.id;
     if (!gm && store.rpgSheetCount(id, me.id) >= RPG.sheetsPerPlayer) fail(400, 'too_many', `Cada jogador tem até ${RPG.sheetsPerPlayer} fichas. Peça ao mestre para criar outra.`);
@@ -343,6 +345,7 @@ export function mountRpg(app: Hono<Env>, { store, hub, requireMember }: Deps) {
       actions: (input.actions ?? []) as RpgAction[],
       conditions: input.conditions ?? [],
       notes: input.notes ?? '',
+      info: input.info ?? {},
       createdAt: now,
       updatedAt: now,
     });
@@ -364,6 +367,7 @@ export function mountRpg(app: Hono<Env>, { store, hub, requireMember }: Deps) {
     if (input.actions) next.actions = input.actions as RpgAction[];
     if (input.conditions) next.conditions = input.conditions;
     if (input.notes !== undefined) next.notes = input.notes;
+    if (input.info) next.info = { ...sheet.info, ...input.info };
     if (gm) {
       if (input.hidden !== undefined) next.hidden = input.hidden;
       if (input.locked !== undefined) next.locked = input.locked;
